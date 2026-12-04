@@ -36,6 +36,12 @@ The behaviour of each route is the Java githost's; its README is the long form.
   `QITS_GITHOST_CONTENT_READERS`). There is no open mode: the service refuses to start without a
   storage client, and the guard refuses the scheme should it ever be empty. (The Java githost leaves
   the scheme open when its key is unset; this one does not, owner ruling.)
+- **The githost sync credential** (qits-3140, temporary): a token of `context_kind` `githost-sync`
+  whose `azp` names `QITS_GITHOST_SYNC_CLIENT`, whose only role is its own `clients/<sub>`, and
+  that has no `git_refs`. It reaches `/git/**` and the storage scheme (never `DELETE /git/<id>`,
+  never a content read, never the REST API) and skips the ref rules below except the sync rules. A
+  `githost-sync` token that fails any of these checks may do nothing at all. qits-idp does not stamp
+  `azp` on commissioned tokens yet, so until it does no token is the sync's.
 - **Which refs a push may move** comes from the credential's scope, never its roles: `git_refs`,
   then `git_ref_pattern` / `qits:git:external` (only `refs/heads/external/*`), then a person's CLI
   token (only `refs/heads/external/*`), then a `qits:system` client (anything), else nothing.
@@ -78,6 +84,7 @@ crash in that moment loses them, and the sync's full reconcile (qits-3140) catch
 |---|---|
 | `QITS_GITHOST_DATA_DIR` | The volume: `repositories/<id>.git` and `state/` (hooks, push scratch). Default `/data`. |
 | `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects`. |
+| `QITS_GITHOST_SYNC_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-maintenance`. Java: `qits.githost.sync-client`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |

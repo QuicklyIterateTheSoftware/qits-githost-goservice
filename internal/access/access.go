@@ -46,6 +46,8 @@ type Identity struct {
 	// Payload is the token's whole payload, for the claims auth.Claims does
 	// not name (git_refs, git_ref_pattern, context_kind).
 	Payload map[string]any
+	// SyncClient is the Authenticator's, for the sync verdict.
+	SyncClient string
 }
 
 // HasRole reports whether the caller holds role.
@@ -76,7 +78,7 @@ func (i *Identity) Credential() *refrules.Credential {
 	if i == nil {
 		return nil
 	}
-	return &refrules.Credential{Roles: i.Claims.Groups, Claims: i.Payload}
+	return &refrules.Credential{Roles: i.Claims.Groups, Claims: i.Payload, SyncClient: i.SyncClient}
 }
 
 type identityKey struct{}
@@ -95,6 +97,9 @@ func From(ctx context.Context) *Identity {
 // Authenticator identifies callers.
 type Authenticator struct {
 	Verifier Verifier
+	// SyncClient is the service client whose githost-sync token is the
+	// sync credential (config QITS_GITHOST_SYNC_CLIENT).
+	SyncClient string
 }
 
 // ErrUnavailable means the bearer could not be checked now (the idp is
@@ -116,7 +121,7 @@ func (a *Authenticator) Identify(r *http.Request) (*Identity, error) {
 		}
 		return nil, ErrUnavailable
 	}
-	return &Identity{Claims: claims, Payload: payload(raw)}, nil
+	return &Identity{Claims: claims, Payload: payload(raw), SyncClient: a.SyncClient}, nil
 }
 
 // token reads the bearer: Authorization: Bearer <jwt>, or Basic with a JWT
@@ -167,9 +172,20 @@ func Challenge(w http.ResponseWriter, msg string) {
 	http.Error(w, msg, http.StatusUnauthorized)
 }
 
-// IsSync reports the githost sync credential (qits-3140, temporary): a token
-// with no roles whose context_kind is githost-sync.
-func (i *Identity) IsSync() bool { return i != nil && refrules.IsSync(i.Payload) }
+// IsSync reports the githost sync credential (qits-3140, temporary); see
+// refrules.SyncVerdictOf.
+func (i *Identity) IsSync() bool { return i.syncVerdict() == refrules.Sync }
+
+// SyncRefused reports a githost-sync token that is not the sync's. It may
+// do nothing on any route.
+func (i *Identity) SyncRefused() bool { return i.syncVerdict() == refrules.SyncRefused }
+
+func (i *Identity) syncVerdict() refrules.SyncVerdict {
+	if i == nil {
+		return refrules.NotSync
+	}
+	return refrules.SyncVerdictOf(i.Claims.Groups, i.Payload, i.SyncClient)
+}
 
 // RequireOrSync is Require that also admits the githost sync credential. Only
 // the /git door uses it.
@@ -200,6 +216,10 @@ func (a *Authenticator) require(sync bool, roles []string) func(http.Handler) ht
 				Challenge(w, "credential required")
 				return
 			}
+			if id.SyncRefused() {
+				http.Error(w, refrules.SyncRefusal, http.StatusForbidden)
+				return
+			}
 			if !id.HasRole(auth.RoleSystem) && !id.HasAny(roles) && !(sync && id.IsSync()) {
 				http.Error(w, "the token's roles do not allow this", http.StatusForbidden)
 				return
@@ -220,6 +240,10 @@ func (a *Authenticator) Optional(next http.Handler) http.Handler {
 		}
 		if err != nil {
 			Challenge(w, "invalid credential")
+			return
+		}
+		if id.SyncRefused() {
+			http.Error(w, refrules.SyncRefusal, http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(With(r.Context(), id)))

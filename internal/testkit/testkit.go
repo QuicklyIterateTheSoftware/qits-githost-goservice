@@ -187,6 +187,10 @@ type Env struct {
 // mint its self-role clients/<StorageClient> to reach /git/<repoId>.
 const StorageClient = "dev-qits-projects"
 
+// SyncClient is the sync client a test service is configured with; a
+// githost-sync token is the sync's when its azp claim names it.
+const SyncClient = "dev-qits-maintenance"
+
 // Options change the service a test starts.
 type Options struct {
 	// Config changes the configuration before the service starts.
@@ -203,6 +207,7 @@ func Start(t testing.TB, opts Options) *Env {
 		DataDir:        data,
 		Git:            "git",
 		StorageClient:  StorageClient,
+		SyncClient:     SyncClient,
 		AuthorName:     "qits",
 		AuthorEmail:    "qits@local",
 		MaxNegotiation: 64 << 20,
@@ -241,7 +246,7 @@ func Start(t testing.TB, opts Options) *Env {
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
-		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
+		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}, SyncClient: cfg.SyncClient},
 		Announcer: &events.Announcer{Bus: bus, Log: log},
 		Log:       log,
 	}

@@ -5,13 +5,58 @@ import (
 	"testing"
 )
 
-func TestTheSyncCredentialIsItsOwnScope(t *testing.T) {
-	s := ScopeOf(cred(nil, map[string]any{ContextKindClaim: SyncContextKind, GitRefsClaim: refs("refs/heads/a")}))
-	if s.Rule != RuleSync {
-		t.Fatalf("%+v", s)
+const syncClient = "dev-qits-maintenance"
+
+func syncCred(roles []string, claims map[string]any) *Credential {
+	c := map[string]any{ContextKindClaim: SyncContextKind, CommissionedByClaim: syncClient, "sub": "dyn-1"}
+	for k, v := range claims {
+		if v == nil {
+			delete(c, k)
+		} else {
+			c[k] = v
+		}
 	}
-	if ScopeOf(cred([]string{CIRunRole}, map[string]any{ContextKindClaim: CIRunContextKind})).Rule == RuleSync {
+	return &Credential{Roles: roles, Claims: c, SyncClient: syncClient}
+}
+
+func TestTheSyncCredentialIsItsOwnScope(t *testing.T) {
+	for _, roles := range [][]string{nil, {"clients/dyn-1"}} {
+		if s := ScopeOf(syncCred(roles, nil)); s.Rule != RuleSync {
+			t.Fatalf("%v: %+v", roles, s)
+		}
+	}
+	ci := &Credential{Roles: []string{CIRunRole}, Claims: map[string]any{ContextKindClaim: CIRunContextKind}, SyncClient: syncClient}
+	if ScopeOf(ci).Rule == RuleSync {
 		t.Fatal("a ci-run token read as the sync")
+	}
+}
+
+func TestOnlyTheSyncClientsBareTokenIsTheSyncs(t *testing.T) {
+	refused := map[string]*Credential{
+		"no azp":                  syncCred(nil, map[string]any{CommissionedByClaim: nil}),
+		"another commissioner":    syncCred(nil, map[string]any{CommissionedByClaim: "dev-qits-projects"}),
+		"azp not a string":        syncCred(nil, map[string]any{CommissionedByClaim: []any{syncClient}}),
+		"a role":                  syncCred([]string{"qits:agent"}, nil),
+		"another client's role":   syncCred([]string{"clients/dev-qits-maintenance"}, nil),
+		"own role and a role":     syncCred([]string{"clients/dyn-1", "qits:system"}, nil),
+		"a role and no subject":   syncCred([]string{"clients/"}, map[string]any{"sub": nil}),
+		"a git_refs claim":        syncCred(nil, map[string]any{GitRefsClaim: refs("refs/heads/a")}),
+		"an empty git_refs claim": syncCred(nil, map[string]any{GitRefsClaim: refs()}),
+	}
+	noClient := syncCred(nil, nil)
+	noClient.SyncClient = " "
+	refused["no sync client configured"] = noClient
+	for name, c := range refused {
+		s := ScopeOf(c)
+		if s.Rule != RuleNone || s.Problem != SyncRefusal {
+			t.Errorf("%s: %+v", name, s)
+		}
+		if got := RejectOutsideScope([]Command{update("refs/heads/x")}, s); got == nil {
+			t.Errorf("%s: a push went through", name)
+		}
+	}
+	if v := SyncVerdictOf([]string{"qits:agent"}, map[string]any{CommissionedByClaim: syncClient}, syncClient); v != NotSync {
+		t.Fatalf("a token of another kind: %v", v)
 	}
 }
 

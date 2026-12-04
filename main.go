@@ -120,7 +120,7 @@ func run() error {
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
-		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
+		Auth:      &access.Authenticator{Verifier: auth.NewValidator(), SyncClient: cfg.SyncClient},
 		Announcer: &events.Announcer{Bus: bus, Log: log},
 		Log:       log,
 	}

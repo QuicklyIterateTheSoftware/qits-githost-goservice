@@ -59,10 +59,55 @@ const (
 // a token with no roles that the qits-maintenance sync task pushes with.
 const SyncContextKind = "githost-sync"
 
-// IsSync reports whether claims are the githost sync credential's.
-func IsSync(claims map[string]any) bool {
-	kind, _ := claims[ContextKindClaim].(string)
-	return kind == SyncContextKind
+// CommissionedByClaim names the service client that commissioned a token
+// (OAuth's authorized party). The sync credential counts only when it equals
+// the configured sync client. qits-idp must stamp it on a commissioned
+// token; until it does, no token is the sync's.
+const CommissionedByClaim = "azp"
+
+// SyncHolder is what a refusal calls the sync credential.
+const SyncHolder = "the githost sync credential"
+
+// SyncRefusal is the answer to a githost-sync token that is not the sync's.
+const SyncRefusal = "a githost-sync token that the sync client did not commission, or that carries a role or git_refs, may do nothing"
+
+// SyncVerdict is what one credential is, as far as the sync goes.
+type SyncVerdict int
+
+const (
+	// NotSync is any other credential: the ordinary rules decide.
+	NotSync SyncVerdict = iota
+	// Sync is the sync's own credential.
+	Sync
+	// SyncRefused is a githost-sync token that is not the sync's: it may do
+	// nothing, rather than fall to the ordinary rules.
+	SyncRefused
+)
+
+// SyncVerdictOf decides whether a token is the sync's. It is when its
+// context_kind is githost-sync, syncClient commissioned it (the azp claim),
+// its only role is its own clients/<sub> and it has no git_refs claim. A
+// githost-sync token that fails any of these is SyncRefused. An empty
+// syncClient admits no token.
+func SyncVerdictOf(roles []string, claims map[string]any, syncClient string) SyncVerdict {
+	if kind, _ := claims[ContextKindClaim].(string); kind != SyncContextKind {
+		return NotSync
+	}
+	client := strings.TrimSpace(syncClient)
+	by, _ := claims[CommissionedByClaim].(string)
+	if client == "" || by != client {
+		return SyncRefused
+	}
+	if _, ok := claims[GitRefsClaim]; ok {
+		return SyncRefused
+	}
+	sub, _ := claims["sub"].(string)
+	for _, role := range roles {
+		if sub == "" || role != "clients/"+sub {
+			return SyncRefused
+		}
+	}
+	return Sync
 }
 
 // Scope is what one push's credential may move. It is decided at the HTTP
@@ -82,6 +127,8 @@ type Credential struct {
 	Roles []string
 	// Claims is the token's whole payload.
 	Claims map[string]any
+	// SyncClient is the client whose githost-sync token is the sync's.
+	SyncClient string
 }
 
 func (c *Credential) hasRole(role string) bool { return c != nil && slices.Contains(c.Roles, role) }
@@ -106,8 +153,11 @@ func ScopeOf(c *Credential) Scope {
 	if c == nil {
 		return Nothing()
 	}
-	if IsSync(c.Claims) {
-		return Scope{Rule: RuleSync, Holder: "the githost sync credential", Refs: []string{}}
+	switch SyncVerdictOf(c.Roles, c.Claims, c.SyncClient) {
+	case Sync:
+		return Scope{Rule: RuleSync, Holder: SyncHolder, Refs: []string{}}
+	case SyncRefused:
+		return Scope{Rule: RuleNone, Holder: SyncHolder, Refs: []string{}, Problem: SyncRefusal}
 	}
 	if c.hasRole(DeskAdminRole) {
 		return Scope{Rule: RuleDeskAdmin, Holder: DeskAdminRole, Refs: []string{}, Problem: DeskAdminRefusal}

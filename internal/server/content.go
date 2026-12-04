@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
@@ -25,6 +26,10 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 			w.WriteHeader(http.StatusNotFound)
 			return true
 		case res == found:
+			if access.From(r.Context()).IsSync() {
+				app.Text(w, http.StatusForbidden, "the githost sync credential may not read content")
+				return true
+			}
 			rev, path := unescape(segs[3]), tail(segs[4:])
 			if segs[2] == "blob" {
 				g.blob(w, r, o.repo, rev, path)
