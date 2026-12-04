@@ -39,7 +39,7 @@ func start(t *testing.T, change func(*config.Config)) *fixture {
 	env := testkit.Start(t, testkit.Options{Config: change, Routes: []server.Routes{browse.Register}})
 	return &fixture{
 		Env:    env,
-		system: env.Idp.Mint(t, []string{"qits:system"}, nil),
+		system: env.Idp.Mint(t, []string{"qits:system", "clients/" + testkit.StorageClient}, nil),
 		reader: env.Idp.Mint(t, []string{"qits:admin"}, nil),
 	}
 }
