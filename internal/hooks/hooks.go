@@ -64,6 +64,10 @@ const (
 // no push events for it. Only a qits:system caller may send it.
 const SyncOption = "qits.sync"
 
+// NoVerdictRefusal is the update hook's answer when it finds no verdict of
+// pre-receive: it refuses rather than let an unchecked ref through.
+const NoVerdictRefusal = "refused: this push's checks left no verdict"
+
 // SyncRefusal is the answer to -o qits.sync from anyone but qits:system.
 const SyncRefusal = "-o " + SyncOption + " is for qits:system only; this push was refused"
 
@@ -186,6 +190,11 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 		raw, _ := json.Marshal(reasons)
 		return 0, os.WriteFile(filepath.Join(os.Getenv(EnvState), rejectFile), raw, 0o600)
 	}
+	// The verdict is always written, empty when nothing is refused: the
+	// update hook refuses every ref when it finds none.
+	if err := os.WriteFile(filepath.Join(os.Getenv(EnvState), rejectFile), []byte("{}"), 0o600); err != nil {
+		return 1, err
+	}
 	return checkMessages(commands, stderr), nil
 }
 
@@ -304,9 +313,16 @@ func updateHook(args []string, stderr io.Writer) (int, error) {
 	if len(args) < 1 {
 		return 1, errors.New("update hook without a ref")
 	}
-	raw, err := os.ReadFile(filepath.Join(os.Getenv(EnvState), rejectFile))
+	// Fail closed: no state or no verdict refuses the ref, never allows it.
+	state := os.Getenv(EnvState)
+	if state == "" {
+		fmt.Fprintln(stderr, args[0]+": "+NoVerdictRefusal)
+		return 1, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(state, rejectFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		fmt.Fprintln(stderr, args[0]+": "+NoVerdictRefusal)
+		return 1, nil
 	}
 	if err != nil {
 		return 1, err

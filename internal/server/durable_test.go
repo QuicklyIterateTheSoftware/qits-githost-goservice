@@ -17,6 +17,16 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 )
 
+// age makes dir and its files look last written long ago.
+func age(dir string) {
+	past := time.Now().Add(-2 * server.LeftoverAge)
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		os.Chtimes(filepath.Join(dir, e.Name()), past, past)
+	}
+	os.Chtimes(dir, past, past)
+}
+
 func pushDirs(t *testing.T, f *fixture) []string {
 	t.Helper()
 	dirs, _ := filepath.Glob(filepath.Join(f.Deps.Config.StateDir(), "push-*"))
@@ -41,6 +51,11 @@ func TestAPushThatCannotBeAnnouncedIsReplayed(t *testing.T) {
 		t.Fatalf("kept %v", kept)
 	}
 	f.Bus.Fail = nil
+	// Within the grace the record is left alone.
+	if n := server.Recover(context.Background(), f.Deps, f.Deps.Config.StateDir()); n != 0 || len(pushDirs(t, f)) != 1 {
+		t.Fatalf("recovered %d inside the grace", n)
+	}
+	age(kept[0])
 	if n := server.Recover(context.Background(), f.Deps, f.Deps.Config.StateDir()); n != 1 {
 		t.Fatalf("recovered %d", n)
 	}
@@ -75,7 +90,21 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	write("push-crashed", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/again\n"})
 	write("push-synced", map[string]string{transport.RecordFile: record, "sync": "", "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/copied\n"})
 	write("push-nothing", map[string]string{transport.RecordFile: record})
+	for _, d := range []string{"push-crashed", "push-synced", "push-nothing"} {
+		age(filepath.Join(state, d))
+	}
+	// The window: a push being made (not yet locked and renamed), a fresh
+	// unlocked push, and an old push directory with no record. All stay.
+	making := write(".push-tmp-making", map[string]string{})
+	age(making)
+	young := write("push-young", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/young\n"})
+	norecord := write("push-norecord", map[string]string{"received": strings.Repeat("0", 40) + " " + tip + " refs/heads/norecord\n"})
+	age(norecord)
+	staleTmp := write(".push-tmp-stale", map[string]string{})
+	age(staleTmp)
+	os.Chtimes(making, time.Now(), time.Now())
 	running := write("push-running", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/later\n"})
+	age(running)
 	lock, _ := os.OpenFile(filepath.Join(running, transport.LockFile), os.O_CREATE|os.O_RDWR, 0o600)
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
@@ -95,7 +124,8 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	if len(evs) != 1 || !strings.Contains(mustJSON(evs[0].Payload), `"branch":"again"`) || !evs[0].OccurredAt.Equal(time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", evs)
 	}
-	for dir, want := range map[string]bool{"push-crashed": false, "push-synced": false, "push-nothing": false, "push-running": true} {
+	for dir, want := range map[string]bool{"push-crashed": false, "push-synced": false, "push-nothing": false, "push-running": true,
+		filepath.Base(making): true, filepath.Base(young): true, filepath.Base(norecord): true, filepath.Base(staleTmp): false} {
 		if _, err := os.Stat(filepath.Join(state, dir)); (err == nil) != want {
 			t.Errorf("%s: exists=%v", dir, err == nil)
 		}

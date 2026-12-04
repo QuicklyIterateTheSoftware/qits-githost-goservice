@@ -36,10 +36,14 @@ func (rec Record) announce(ctx context.Context, d *app.Deps, repo *gitrepo.Repo,
 	return err
 }
 
-// LeftoverAge is how old a create or delete scratch directory must be
-// before the start-up sweep removes it: a younger one may belong to the
-// other process of a start-first deploy.
+// LeftoverAge is how old a create or delete scratch directory, or a push
+// directory never locked and renamed, must be before the sweep removes it: a
+// younger one may belong to the other process of a start-first deploy.
 const LeftoverAge = time.Hour
+
+// PushGrace is how long since its last write a push's state directory is
+// left alone even when no process holds its lock.
+const PushGrace = 5 * time.Minute
 
 // Recover finishes what a crash left behind. A push whose state directory
 // no process holds is announced again if git recorded moves, then removed;
@@ -48,8 +52,12 @@ const LeftoverAge = time.Hour
 // returns how many pushes it announced.
 func Recover(ctx context.Context, d *app.Deps, stateDir string) int {
 	announced := 0
-	pushes, _ := filepath.Glob(filepath.Join(stateDir, "push-*"))
+	pushes, _ := filepath.Glob(filepath.Join(stateDir, transport.PushPrefix+"*"))
 	for _, dir := range pushes {
+		// Only a push that wrote its record, and only past the grace.
+		if _, err := os.Stat(filepath.Join(dir, transport.RecordFile)); err != nil || time.Since(lastWrite(dir)) < PushGrace {
+			continue
+		}
 		lock, err := os.OpenFile(filepath.Join(dir, transport.LockFile), os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
 			continue
@@ -80,6 +88,12 @@ func Recover(ctx context.Context, d *app.Deps, stateDir string) int {
 		}
 		lock.Close()
 	}
+	tmps, _ := filepath.Glob(filepath.Join(stateDir, transport.TmpPrefix+"*"))
+	for _, dir := range tmps {
+		if time.Since(lastWrite(dir)) > LeftoverAge {
+			os.RemoveAll(dir)
+		}
+	}
 	entries, _ := os.ReadDir(d.Repos.Root)
 	for _, e := range entries {
 		if !strings.HasPrefix(e.Name(), ".create-") && !strings.HasPrefix(e.Name(), ".delete-") {
@@ -90,4 +104,19 @@ func Recover(ctx context.Context, d *app.Deps, stateDir string) int {
 		}
 	}
 	return announced
+}
+
+// lastWrite is the newest modification time of dir and the files in it.
+func lastWrite(dir string) time.Time {
+	var last time.Time
+	if info, err := os.Stat(dir); err == nil {
+		last = info.ModTime()
+	}
+	entries, _ := os.ReadDir(dir)
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && info.ModTime().After(last) {
+			last = info.ModTime()
+		}
+	}
+	return last
 }

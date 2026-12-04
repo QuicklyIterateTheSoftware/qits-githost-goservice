@@ -78,6 +78,13 @@ type Received struct {
 	Sync bool
 }
 
+// A push's state directory is made as TmpPrefix*, locked, then renamed to
+// PushPrefix*; only the latter is the recovery's to look at.
+const (
+	TmpPrefix  = ".push-tmp-"
+	PushPrefix = "push-"
+)
+
 // RecordFile is Push.Record in a push's state directory.
 const RecordFile = "record.json"
 
@@ -118,18 +125,25 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 	state := ""
 	keep := false
 	if op == ReceivePack {
-		dir, err := os.MkdirTemp(b.StateDir, "push-")
+		// Made under a name the recovery ignores, locked, and only then named
+		// push-*: the recovery never sees an unlocked push of a live process.
+		tmp, err := os.MkdirTemp(b.StateDir, TmpPrefix)
 		if err != nil {
 			return nil, err
 		}
-		lock, err := os.OpenFile(filepath.Join(dir, LockFile), os.O_CREATE|os.O_RDWR, 0o600)
+		lock, err := os.OpenFile(filepath.Join(tmp, LockFile), os.O_CREATE|os.O_RDWR, 0o600)
 		if err != nil {
-			os.RemoveAll(dir)
+			os.RemoveAll(tmp)
 			return nil, err
 		}
 		defer lock.Close()
 		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
-			os.RemoveAll(dir)
+			os.RemoveAll(tmp)
+			return nil, err
+		}
+		dir := filepath.Join(b.StateDir, PushPrefix+strings.TrimPrefix(filepath.Base(tmp), TmpPrefix))
+		if err := os.Rename(tmp, dir); err != nil {
+			os.RemoveAll(tmp)
 			return nil, err
 		}
 		defer func() {
