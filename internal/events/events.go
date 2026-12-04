@@ -47,6 +47,8 @@ type Announcer struct {
 	Log *slog.Logger
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// Listener hears of every move before the events go out; may be nil.
+	Listener PushListener
 }
 
 // The payloads, field for field the Java records (bus/PostReceiveEvents).
@@ -105,6 +107,7 @@ type deleteTagPayload struct {
 // (notes, for example) are not announced. A failure is logged and never
 // returned: an announcement must not fail the move it reports.
 func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command) int {
+	a.tellListener(addr, moves)
 	now := time.Now
 	if a.Now != nil {
 		now = a.Now
