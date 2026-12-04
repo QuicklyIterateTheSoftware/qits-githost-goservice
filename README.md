@@ -107,10 +107,10 @@ clones of the largest repository (525 MB) fit with about 240 MB to spare.
 
     go vet ./... && go test ./...
 
-- The tests that need Postgres skip without `QITS_TEST_DATABASE_URL`:
-
-      docker run -d --rm --name pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:17-alpine
-      QITS_TEST_DATABASE_URL='postgres://postgres:test@127.0.0.1:55432/postgres?sslmode=disable' go test ./...
+- No test skips (owner ruling): a test runs or fails. The tests that need Postgres start an
+  embedded one per package with qits-integrations-golib's `pgtest`, as the Java services do. They
+  need `QITS_DOMAIN` and go's credential for qits-mirror (`GOAUTH`, unset means netrc); see
+  `pgtest` in qits-integrations-golib's README.
 
 - The tests run real `git` (CI: Debian bookworm's 2.39) against the real handler, with a fake idp
   that signs real tokens. A test package that pushes calls `testkit.Main` from its `TestMain`,

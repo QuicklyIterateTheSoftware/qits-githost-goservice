@@ -42,14 +42,16 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
+	"qits.wohlben.eu/qits-integrations-golib/pgtest"
 )
 
-// Main runs a test binary that may also be invoked as a git hook.
+// Main runs a test binary that may also be invoked as a git hook, with the
+// package's embedded Postgres (pgtest), stopped after the tests.
 func Main(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == "hook" {
 		os.Exit(hooks.Main(os.Args[2], os.Args[3:], os.Stdin, os.Stderr))
 	}
-	os.Exit(m.Run())
+	os.Exit(pgtest.Run(m))
 }
 
 // Idp is a fake qits-idp: discovery and JWKS, and Mint for bearers.
@@ -104,14 +106,12 @@ func (i *Idp) Mint(t testing.TB, roles []string, claims map[string]any) string {
 	return s
 }
 
-// Database returns a pool on a fresh schema of QITS_TEST_DATABASE_URL with
-// the service's migrations applied, and skips the test without the variable.
+// Database returns a pool on a fresh schema of the package's embedded
+// Postgres with the service's migrations applied. A test without its
+// database fails; it never skips.
 func Database(t testing.TB) *db.Pool {
 	t.Helper()
-	url := os.Getenv("QITS_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("QITS_TEST_DATABASE_URL is not set; see README.md")
-	}
+	url := pgtest.DSN(t)
 	ctx := context.Background()
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)

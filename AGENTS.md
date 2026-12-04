@@ -6,8 +6,8 @@ The Go git host. README.md says what it does; this file is the rules for changin
 
     go vet ./... && go test ./...
 
-Postgres tests skip without `QITS_TEST_DATABASE_URL` (README.md, "Building and tests"); run them
-after any change. After editing `internal/store/queries/*.sql` or a migration, run `sqlc generate`
+No test skips: a test runs or fails. The Postgres tests start an embedded Postgres (pgtest, README.md
+"Building and tests"); a test package that needs one calls `testkit.Main` from its `TestMain`. After editing `internal/store/queries/*.sql` or a migration, run `sqlc generate`
 and `sqlc vet` and commit the generated code; CI fails on stale code.
 
 ## Rules

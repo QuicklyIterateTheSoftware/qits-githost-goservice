@@ -7,8 +7,8 @@ repository:
   # What kind of component this is; qits reads it from here, never from the name.
   archetype: SERVICE
 
-# One-shot commands runnable from the workspace. The tests that need Postgres skip without
-# QITS_TEST_DATABASE_URL, and the pact verification needs libpact_ffi (README.md, "Tests").
+# One-shot commands runnable from the workspace. The tests that need Postgres start an embedded
+# one (pgtest), and the pact verification needs libpact_ffi (README.md, "Building and tests").
 actions:
   - name: verify
     execute: go vet ./... && go test ./...
