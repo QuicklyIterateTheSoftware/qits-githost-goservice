@@ -50,7 +50,20 @@ const (
 	RuleUnscopedClient Rule = "UNSCOPED_CLIENT"
 	RuleNone           Rule = "NONE"
 	RuleDeskAdmin      Rule = "DESK_ADMIN"
+	// RuleSync is the githost sync credential (qits-3140, temporary): it
+	// bypasses every ref rule except SyncRules.
+	RuleSync Rule = "SYNC"
 )
+
+// SyncContextKind is the context_kind claim of the githost sync credential,
+// a token with no roles that the qits-maintenance sync task pushes with.
+const SyncContextKind = "githost-sync"
+
+// IsSync reports whether claims are the githost sync credential's.
+func IsSync(claims map[string]any) bool {
+	kind, _ := claims[ContextKindClaim].(string)
+	return kind == SyncContextKind
+}
 
 // Scope is what one push's credential may move. It is decided at the HTTP
 // boundary and handed to the receive hooks as a value (JSON in the
@@ -92,6 +105,9 @@ func Nothing() Scope {
 func ScopeOf(c *Credential) Scope {
 	if c == nil {
 		return Nothing()
+	}
+	if IsSync(c.Claims) {
+		return Scope{Rule: RuleSync, Holder: "the githost sync credential", Refs: []string{}}
 	}
 	if c.hasRole(DeskAdminRole) {
 		return Scope{Rule: RuleDeskAdmin, Holder: DeskAdminRole, Refs: []string{}, Problem: DeskAdminRefusal}

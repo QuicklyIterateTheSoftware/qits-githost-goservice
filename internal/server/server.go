@@ -19,7 +19,7 @@ type Routes func(mux *http.ServeMux, d *app.Deps)
 // New builds the whole handler.
 func New(d *app.Deps, backend *transport.Backend, probes *health.Registry, routes ...Routes) http.Handler {
 	mux := http.NewServeMux()
-	git := d.Auth.Require(access.GitRoles...)(&gitHandler{d: d, backend: backend})
+	git := d.Auth.RequireOrSync(access.GitRoles...)(&gitHandler{d: d, backend: backend})
 	mux.Handle("/git", git)
 	mux.Handle("/git/", git)
 	if d.Config.Bootstrap.Enabled {

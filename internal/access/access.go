@@ -167,11 +167,25 @@ func Challenge(w http.ResponseWriter, msg string) {
 	http.Error(w, msg, http.StatusUnauthorized)
 }
 
+// IsSync reports the githost sync credential (qits-3140, temporary): a token
+// with no roles whose context_kind is githost-sync.
+func (i *Identity) IsSync() bool { return i != nil && refrules.IsSync(i.Payload) }
+
+// RequireOrSync is Require that also admits the githost sync credential. Only
+// the /git door uses it.
+func (a *Authenticator) RequireOrSync(roles ...string) func(http.Handler) http.Handler {
+	return a.require(true, roles)
+}
+
 // Require admits a caller holding one of roles (qits:system always,
 // owner ruling qits-3092) and puts the identity on the request context. It
 // answers 401 without a valid credential, 403 with the wrong roles and 503
 // when the credential cannot be checked.
 func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler {
+	return a.require(false, roles)
+}
+
+func (a *Authenticator) require(sync bool, roles []string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, err := a.Identify(r)
@@ -186,7 +200,7 @@ func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler
 				Challenge(w, "credential required")
 				return
 			}
-			if !id.HasRole(auth.RoleSystem) && !id.HasAny(roles) {
+			if !id.HasRole(auth.RoleSystem) && !id.HasAny(roles) && !(sync && id.IsSync()) {
 				http.Error(w, "the token's roles do not allow this", http.StatusForbidden)
 				return
 			}

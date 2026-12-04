@@ -40,7 +40,7 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 			return false
 		}
 		blob := segs[1] == "blob"
-		g.guarded(w, r, true, func(w http.ResponseWriter, r *http.Request) {
+		g.guarded(w, r, true, false, func(w http.ResponseWriter, r *http.Request) {
 			if blob && !blobWellFormed(w, rev, path) || !blob && !treeWellFormed(w, rev, path) {
 				return
 			}

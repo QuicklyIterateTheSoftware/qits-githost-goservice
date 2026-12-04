@@ -92,34 +92,34 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case n == 0:
 		if m == http.MethodGet {
-			g.guarded(w, r, false, g.list)
+			g.guarded(w, r, false, true, g.list)
 			return
 		}
 	case n == 3 && segs[1] == "info" && segs[2] == "refs" && m == http.MethodGet:
-		g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.smart(w, r, g.byID(segs[0]), transport.InfoRefs) })
+		g.guarded(w, r, false, true, func(w http.ResponseWriter, r *http.Request) { g.smart(w, r, g.byID(segs[0]), transport.InfoRefs) })
 		return
 	case n == 2 && (segs[1] == transport.UploadPack || segs[1] == transport.ReceivePack) && m == http.MethodPost:
-		g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.smart(w, r, g.byID(segs[0]), segs[1]) })
+		g.guarded(w, r, false, true, func(w http.ResponseWriter, r *http.Request) { g.smart(w, r, g.byID(segs[0]), segs[1]) })
 		return
 	case n == 1:
 		id := unescape(segs[0])
 		switch m {
 		case http.MethodPut:
-			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.create(w, r, id) })
+			g.guarded(w, r, false, true, func(w http.ResponseWriter, r *http.Request) { g.create(w, r, id) })
 			return
 		case http.MethodGet:
-			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.describe(w, r, id) })
+			g.guarded(w, r, false, true, func(w http.ResponseWriter, r *http.Request) { g.describe(w, r, id) })
 			return
 		case http.MethodHead:
-			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.head(w, id) })
+			g.guarded(w, r, false, true, func(w http.ResponseWriter, r *http.Request) { g.head(w, id) })
 			return
 		case http.MethodDelete:
-			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.delete(w, r, id) })
+			g.guarded(w, r, false, false, func(w http.ResponseWriter, r *http.Request) { g.delete(w, r, id) })
 			return
 		}
 	case n == 2 && segs[1] == "names" && (m == http.MethodPut || m == http.MethodGet):
 		id := unescape(segs[0])
-		g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) {
+		g.guarded(w, r, false, true, func(w http.ResponseWriter, r *http.Request) {
 			if m == http.MethodPut {
 				g.putNames(w, r, id)
 			} else {
@@ -261,8 +261,10 @@ func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op
 // the two content reads. It fails closed: config.Load refuses to start
 // without a storage client, and should one still be empty here the scheme is
 // refused to everyone. (The Java githost leaves the scheme open when its key
-// is unset.)
-func (g *gitHandler) guarded(w http.ResponseWriter, r *http.Request, contentRead bool, next http.HandlerFunc) {
+// is unset.) sync also admits the githost sync credential (qits-3140): on
+// the list, describe, create, names and smart-HTTP routes, never on DELETE
+// or the content reads.
+func (g *gitHandler) guarded(w http.ResponseWriter, r *http.Request, contentRead, sync bool, next http.HandlerFunc) {
 	client := g.d.Config.StorageClient
 	if client == "" {
 		app.Text(w, http.StatusForbidden, "/git/<repoId> is qits-githost's internal storage scheme, and no storage client is configured. Clone from /git/<projectId>/<repoName>.")
@@ -270,6 +272,10 @@ func (g *gitHandler) guarded(w http.ResponseWriter, r *http.Request, contentRead
 	}
 	id := access.From(r.Context())
 	if id.HasRole(access.ClientRolePrefix + client) {
+		next(w, r)
+		return
+	}
+	if sync && id.IsSync() {
 		next(w, r)
 		return
 	}
