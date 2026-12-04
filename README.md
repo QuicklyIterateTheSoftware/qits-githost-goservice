@@ -97,8 +97,8 @@ repack yet):
 | qits-ci-service (82 MB of packs) | 17 MB | 57 MB | 65 MB | 159 MB |
 | qits-landing-app (1.45 GB of packs, 15 MB blobs) | 17 MB | 77 MB | 193 MB | 525 MB |
 
-Before the bounded caches, three landing-app clones took 4.2 GB. The cap is 384m: every ordinary
-repository has room for several clones at once; three parallel clones of the largest one do not fit.
+Before the bounded caches, three landing-app clones took 4.2 GB. The cap is 768m: three parallel
+clones of the largest repository (525 MB) fit with about 240 MB to spare.
 
 ## Building and tests
 
