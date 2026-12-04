@@ -81,6 +81,8 @@ crash in that moment loses them, and the sync's full reconcile (qits-3140) catch
 |---|---|
 | `QITS_GITHOST_DATA_DIR` | The volume: `repositories/<id>.git` and `state/` (hooks, push scratch). Default `/data`. |
 | `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects`. |
+| `QITS_GITHOST_REPACK_DEBOUNCE` | How long a repository goes without a push before it is repacked. Default `1m`. |
+| `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |
@@ -91,17 +93,39 @@ crash in that moment loses them, and the sync's full reconcile (qits-3140) catch
 ## Memory
 
 The cap in `.config/qits/deployments.yml` covers the Go process and every git process it starts.
-git gets one pack thread and bounded caches per request (`internal/transport`). Measured on
-2026-12-04, RSS of the service process plus its git processes, freshly pushed repositories (no
-repack yet):
+git gets one pack thread and bounded caches per request (`internal/transport`), and maps at most
+16 MiB of a pack at a time (`core.packedGitLimit`).
 
-| Repository | Idle | Push | One clone | Three clones at once |
-|---|---|---|---|---|
-| qits-ci-service (82 MB of packs) | 17 MB | 57 MB | 65 MB | 159 MB |
-| qits-landing-app (1.45 GB of packs, 15 MB blobs) | 17 MB | 77 MB | 193 MB | 525 MB |
+**Repositories are kept repacked** (`internal/maintenance`): every reachable object in one pack
+with a reachability bitmap, unreachable ones in a cruft pack (dropped after two weeks), refs
+packed. A clone of such a repository sends the pack as it is stored (`pack.allowPackReuse`,
+`multi` from git 2.44 on) instead of counting and compressing every object, so its memory does
+not grow with the repository. A push marks its repository, which is repacked once no push has come
+for `QITS_GITHOST_REPACK_DEBOUNCE` (1m); every `QITS_GITHOST_REPACK_INTERVAL` (6h, and at start)
+every repository that is not one bitmapped pack yet is repacked. One repack runs at a time, with
+one thread and bounded caches, never inside a request.
 
-Before the bounded caches, three landing-app clones took 4.2 GB. The cap is 768m: three parallel
-clones of the largest repository (525 MB) fit with about 240 MB to spare.
+Measured on 2026-12-04, peak RSS, the Go process and its git processes apart. *Anon* is the
+processes' own memory; *file* is mapped files (the git binary, counted once per process, and the
+pack windows), which the kernel can reclaim.
+
+| | qits-ci-service (35 MB of packs) | qits-landing-app (1.5 GB of packs, 15 MB blobs) |
+|---|---|---|
+| Go process, idle and under load | 21-33 MB | 23-32 MB |
+| git, push of the whole history | 38 MB (anon 19) | 64 MB (anon 44) |
+| git, one clone, not repacked | 47 MB (anon 22) | 62 MB (anon 31) |
+| git, three clones, not repacked | 141 MB (anon 67) | 184 MB (anon 93) |
+| git, the repack itself | 42 MB (anon 22), 0.2 s | 58 MB (anon 32), 4.6 s |
+| git, one clone, repacked | 24 MB (anon 0) | 32 MB (anon 0) |
+| git, three clones, repacked | 68 MB (anon 2) | 98 MB (anon 2) |
+
+So after a repack a clone costs about 25-30 MB whatever the repository's size, almost all of it
+the git binary's own pages. Before the pack-window limit (128 MiB) a landing-app clone took 172 MB
+and three took 510 MB, nearly all mapped pack; before the bounded caches three took 4.2 GB.
+
+The cap is 512m. The worst case is a fresh push of the largest repository while three clones of it
+run before its repack, with the repack starting: about 340 MB with the Go process, leaving about
+170 MB.
 
 ## Building and tests
 
