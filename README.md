@@ -119,3 +119,25 @@ clones of the largest repository (525 MB) fit with about 240 MB to spare.
   committed); the schema is `migrations/V<NNNN>__<name>.sql`, applied at start. Never edit an applied
   migration.
 - The pact verification links libpact_ffi (CGO); see qits-integrations-golib's README.
+
+## Contracts
+
+The Java githost's contracts, kept by qits-integrations-golib's `contracts` package; this service
+only declares them (`.config/qits/release.yml`, `contracts:`) and calls the library
+(`internal/contracts`):
+
+- **The consumers' pacts.** `provider: qits-githost-service`: the consumers pact against the Java
+  githost's name. `TestConsumerPacts` verifies the pacts they published, for every deployed and
+  rollback version (`qits artifacts fetch deployed-pacts`, so a local run needs the signed-in
+  `qits` CLI, or `QITS_DEPLOYED_PACTS_DIR`). No pact is pinned here.
+- **The golden masters.** `golden-masters/` is the Java githost's set; the release publishes it as
+  `eu.wohlben.qits:qits-githost-golden-masters` and `@qits/githost-golden-masters` when it
+  changed. `TestGoldenMasters` replays every recorded interaction against this service.
+- **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
+  `@apidocs/qits-githost`. `TestOpenAPI` holds it to the routes.
+- **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
+  publish of `eventstream`. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
+  `TestEveryCallHasAPact` fails on a call no pact covers.
+
+Rewrite golden masters and pacts with `QITS_GOLDEN_UPDATE=true go test ./internal/contracts/`, and
+review the diff.

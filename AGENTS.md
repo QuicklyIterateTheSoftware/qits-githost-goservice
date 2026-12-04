@@ -21,6 +21,10 @@ and `sqlc vet` and commit the generated code; CI fails on stale code.
   mode, no test or dev flag. Tests configure the client and sign tokens with the fake idp.
 - **Behaviour follows the Java githost** (`qits-githost-service`): routes, status codes, refusals,
   event payloads. When it changes there, change it here.
+- **Contracts are the library's.** Declare them in `.config/qits/release.yml` and call
+  qits-integrations-golib `contracts` from `internal/contracts`; keep no contract logic here. A new
+  outbound call needs a pact row or a library kit (`TestEveryCallHasAPact`); a new route needs its
+  operation in `docs/openapi.yml` (`TestOpenAPI`) and, when a consumer reads it, a golden master.
 - **Every ref move is announced**, whichever door moved it (push or REST primitive).
 - Never edit an applied migration; add `V<next>__<name>.sql`.
 - The module path is `qits.<QITS_DOMAIN>/qits-githost-goservice`; the domain is never built into

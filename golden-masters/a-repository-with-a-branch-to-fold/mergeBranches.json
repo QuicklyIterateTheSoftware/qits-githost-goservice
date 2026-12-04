@@ -1,0 +1,23 @@
+{
+  "target": "refs/heads/main",
+  "sha": "0000000000000000000000000000000000000001",
+  "outcome": "merged",
+  "parents": [
+    "0000000000000000000000000000000000000002",
+    "0000000000000000000000000000000000000003"
+  ],
+  "skipped": [],
+  "resolved": [
+    "pom.xml"
+  ],
+  "resolvedVersions": [
+    {
+      "path": "pom.xml",
+      "line": 2,
+      "ours": "1.0.1",
+      "theirs": "1.1.0",
+      "chosen": "1.1.0"
+    }
+  ],
+  "resolvedGitlinks": []
+}

@@ -1,0 +1,35 @@
+{
+  "entries": [
+    {
+      "repositoryId": "00000000-0000-4000-8000-000000000001",
+      "commitSha": "0000000000000000000000000000000000000001",
+      "status": "COUNTED",
+      "languages": [
+        {
+          "language": "Java",
+          "category": "CODE",
+          "mainLines": 3,
+          "testLines": 2
+        },
+        {
+          "language": "TypeScript",
+          "category": "CODE",
+          "mainLines": 4,
+          "testLines": 1
+        },
+        {
+          "language": "JSON",
+          "category": "DATA",
+          "mainLines": 3,
+          "testLines": 0
+        },
+        {
+          "language": "Markdown",
+          "category": "DOCS",
+          "mainLines": 1,
+          "testLines": 0
+        }
+      ]
+    }
+  ]
+}

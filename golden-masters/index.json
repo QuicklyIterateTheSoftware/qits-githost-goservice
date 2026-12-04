@@ -1,0 +1,1582 @@
+{
+  "formatVersion": 1,
+  "provider": "qits-githost",
+  "states": [
+    {
+      "name": "a repository counted at an older commit",
+      "slug": "a-repository-counted-at-an-older-commit",
+      "params": {
+        "repositoryId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "status": 200,
+          "file": "a-repository-counted-at-an-older-commit/listLoc.json",
+          "frozen": {
+            "ids": [
+              "$.entries[*].repositoryId"
+            ],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].commitSha"
+            ],
+            "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository declaring an event trigger",
+      "slug": "a-repository-declaring-an-event-trigger",
+      "params": {
+        "body": "event: BuildSuccessful\nwhen:\n  - repoId: { exact: contract-upstream }\n    branch: { exact: main }\nsteps:\n  - image: qits/build-images/java-base:latest\n    script: ./bump.sh\n",
+        "directory": ".config/qits",
+        "path": ".config/qits/ci-event-upstream.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{sha}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}/{directory}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-declaring-an-event-trigger/getTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository declaring its configuration",
+      "slug": "a-repository-declaring-its-configuration",
+      "params": {
+        "path": ".config/qits/configuration.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository declaring its deployments",
+      "slug": "a-repository-declaring-its-deployments",
+      "params": {
+        "path": ".config/qits/deployments.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository declaring no configuration",
+      "slug": "a-repository-declaring-no-configuration",
+      "params": {
+        "path": ".config/qits/configuration.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository declaring no deployments",
+      "slug": "a-repository-declaring-no-deployments",
+      "params": {
+        "path": ".config/qits/deployments.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository exists",
+      "slug": "a-repository-exists",
+      "params": {
+        "repositoryId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createRepository",
+          "method": "PUT",
+          "path": "/git/{repositoryId}",
+          "body": {
+            "defaultBranch": "main"
+          },
+          "status": 200,
+          "file": "a-repository-exists/createRepository.json",
+          "frozen": {
+            "ids": [
+              "$.repoId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "deleteRepository",
+          "method": "DELETE",
+          "path": "/git/{repositoryId}",
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "describeRepository",
+          "method": "GET",
+          "path": "/git/{repositoryId}",
+          "status": 200,
+          "file": "a-repository-exists/describeRepository.json",
+          "frozen": {
+            "ids": [
+              "$.repoId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryNames",
+          "method": "GET",
+          "path": "/git/{repositoryId}/names",
+          "status": 200,
+          "file": "a-repository-exists/getRepositoryNames.json",
+          "frozen": {
+            "ids": [
+              "$.repoId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "putRepositoryNames",
+          "method": "PUT",
+          "path": "/git/{repositoryId}/names",
+          "body": {
+            "projectId": "contract-project",
+            "projectSlug": "contract",
+            "names": [
+              "contract-service"
+            ],
+            "revision": 1
+          },
+          "status": 200,
+          "file": "a-repository-exists/putRepositoryNames.json",
+          "frozen": {
+            "ids": [
+              "$.repoId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository missing the requested commit",
+      "slug": "a-repository-missing-the-requested-commit",
+      "params": {
+        "path": ".config/qits/release.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRepositoryFile",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/file",
+          "query": {
+            "rev": "{sha}",
+            "path": "{path}"
+          },
+          "status": 404,
+          "file": "a-repository-missing-the-requested-commit/getRepositoryFile.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRootTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{sha}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRootTreeById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/tree/{sha}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository missing the requested path",
+      "slug": "a-repository-missing-the-requested-path",
+      "params": {
+        "directory": ".config/absent",
+        "path": ".config/qits/absent.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryFile",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/file",
+          "query": {
+            "rev": "{rev}",
+            "path": "{path}"
+          },
+          "status": 404,
+          "file": "a-repository-missing-the-requested-path/getRepositoryFile.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRootTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-missing-the-requested-path/getRootTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}/{directory}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTreeById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/tree/{rev}/{directory}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository not counted yet",
+      "slug": "a-repository-not-counted-yet",
+      "params": {
+        "repositoryId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "status": 200,
+          "file": "a-repository-not-counted-yet/listLoc.json",
+          "frozen": {
+            "ids": [
+              "$.entries[*].repositoryId"
+            ],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].commitSha"
+            ],
+            "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository whose main contains a commit",
+      "slug": "a-repository-whose-main-contains-a-commit",
+      "params": {
+        "commit": "0000000000000000000000000000000000000001",
+        "in": "main",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "containsCommit",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/contains",
+          "query": {
+            "commit": "{commit}",
+            "in": "{in}"
+          },
+          "status": 200,
+          "file": "a-repository-whose-main-contains-a-commit/containsCommit.json",
+          "frozen": {
+            "ids": [
+              "$.repoId"
+            ],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.commit",
+              "$.in"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with a branch that conflicts with main",
+      "slug": "a-repository-with-a-branch-that-conflicts-with-main",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "source": "feature/contract",
+        "target": "refs/heads/main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "mergeBranches",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/merges",
+          "body": {
+            "target": "{target}",
+            "sources": [
+              "{source}"
+            ],
+            "message": "fold the branch",
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}",
+            "versionPins": true,
+            "gitlinkPins": true
+          },
+          "status": 409,
+          "file": "a-repository-with-a-branch-that-conflicts-with-main/mergeBranches.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.conflicts[*].headSha",
+              "$.conflicts[*].base",
+              "$.conflicts[*].ours",
+              "$.conflicts[*].theirs"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with a branch to fold",
+      "slug": "a-repository-with-a-branch-to-fold",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "source": "feature/contract",
+        "target": "refs/heads/main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "mergeBranches",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/merges",
+          "body": {
+            "target": "{target}",
+            "sources": [
+              "{source}"
+            ],
+            "message": "fold the branch",
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}",
+            "versionPins": true,
+            "gitlinkPins": true
+          },
+          "status": 200,
+          "file": "a-repository-with-a-branch-to-fold/mergeBranches.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.sha",
+              "$.parents[*]"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with a side branch",
+      "slug": "a-repository-with-a-side-branch",
+      "params": {
+        "branch": "maintenance/contract",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteBranch",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{repositoryId}/branches/{branch}",
+          "query": {
+            "projectId": "{projectId}",
+            "repoName": "{repoName}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBranch",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/branches/{branch}",
+          "status": 200,
+          "file": "a-repository-with-a-side-branch/getBranch.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepository",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}",
+          "status": 200,
+          "file": "a-repository-with-a-side-branch/getRepository.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with an image on main",
+      "slug": "a-repository-with-an-image-on-main",
+      "params": {
+        "body": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mPQqr8CAAJUAX5kvxnrAAAAAElFTkSuQmCC",
+        "path": "docs/screenshot.png",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRaw",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/raw",
+          "query": {
+            "rev": "{rev}",
+            "path": "{path}"
+          },
+          "status": 200,
+          "responseHeaders": {
+            "Content-Type": "image/png"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Content-Type"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with counted lines",
+      "slug": "a-repository-with-counted-lines",
+      "params": {
+        "repositoryId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getLoc",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/loc",
+          "status": 200,
+          "file": "a-repository-with-counted-lines/getLoc.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.commitSha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "status": 200,
+          "file": "a-repository-with-counted-lines/listLoc.json",
+          "frozen": {
+            "ids": [
+              "$.entries[*].repositoryId"
+            ],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].commitSha"
+            ],
+            "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with files on main",
+      "slug": "a-repository-with-files-on-main",
+      "params": {
+        "directory": ".config/qits",
+        "path": ".config/qits/release.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "commitFiles",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/commits",
+          "body": {
+            "ref": "refs/heads/main",
+            "message": "release(2026.101.120000): stamp the version",
+            "files": {
+              "pom.xml": "<project>\n  <version>2026.101.120000</version>\n</project>\n"
+            },
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}"
+          },
+          "status": 200,
+          "file": "a-repository-with-files-on-main/commitFiles.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.sha",
+              "$.parent"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "createTag",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/tags",
+          "body": {
+            "name": "2026.101.120000",
+            "sha": "{sha}",
+            "message": "release 2026.101.120000",
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}"
+          },
+          "status": 201,
+          "file": "a-repository-with-files-on-main/createTag.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.sha",
+              "$.object"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryFile",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/file",
+          "query": {
+            "rev": "{rev}",
+            "path": "{path}"
+          },
+          "status": 200,
+          "file": "a-repository-with-files-on-main/getRepositoryFile.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryTree",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/tree",
+          "query": {
+            "rev": "{rev}"
+          },
+          "status": 200,
+          "file": "a-repository-with-files-on-main/getRepositoryTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.commitSha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRootTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{sha}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-with-files-on-main/getRootTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRootTreeById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/tree/{sha}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-with-files-on-main/getRootTreeById.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}/{directory}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-with-files-on-main/getTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTreeById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/tree/{rev}/{directory}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-with-files-on-main/getTreeById.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with no commit",
+      "slug": "a-repository-with-no-commit",
+      "params": {
+        "repositoryId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "status": 200,
+          "file": "a-repository-with-no-commit/listLoc.json",
+          "frozen": {
+            "ids": [
+              "$.entries[*].repositoryId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with the release tag",
+      "slug": "a-repository-with-the-release-tag",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createTag",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/tags",
+          "body": {
+            "name": "2026.101.120000",
+            "sha": "{sha}",
+            "message": "release 2026.101.120000",
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}"
+          },
+          "status": 409,
+          "file": "a-repository-with-the-release-tag/createTag.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTags",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/tags",
+          "status": 200,
+          "file": "a-repository-with-the-release-tag/listTags.json",
+          "frozen": {
+            "ids": [
+              "$.id"
+            ],
+            "instants": [
+              "$.tags[*].taggedAt"
+            ],
+            "strings": [],
+            "shas": [
+              "$.tags[*].commitSha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository without a config directory",
+      "slug": "a-repository-without-a-config-directory",
+      "params": {
+        "directory": ".config/qits",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRootTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": "a-repository-without-a-config-directory/getRootTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}/{directory}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository without the branch to fold",
+      "slug": "a-repository-without-the-branch-to-fold",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "source": "feature/contract",
+        "target": "refs/heads/main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "mergeBranches",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/merges",
+          "body": {
+            "target": "{target}",
+            "sources": [
+              "{source}"
+            ],
+            "message": "fold the branch",
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}",
+            "versionPins": true,
+            "gitlinkPins": true
+          },
+          "status": 404,
+          "file": "a-repository-without-the-branch-to-fold/mergeBranches.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository without the given branch",
+      "slug": "a-repository-without-the-given-branch",
+      "params": {
+        "branch": "maintenance/contract",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteBranch",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{repositoryId}/branches/{branch}",
+          "query": {
+            "projectId": "{projectId}",
+            "repoName": "{repoName}"
+          },
+          "status": 404,
+          "file": "a-repository-without-the-given-branch/deleteBranch.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBranch",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/branches/{branch}",
+          "status": 404,
+          "file": "a-repository-without-the-given-branch/getBranch.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a wrapper repository with a submodule",
+      "slug": "a-wrapper-repository-with-a-submodule",
+      "params": {
+        "directory": "components/qits-ci",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main",
+        "submodule": "qits-ci-service"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRootTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}",
+          "query": {
+            "recursive": "true"
+          },
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000002"
+          },
+          "file": "a-wrapper-repository-with-a-submodule/getRootTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].sha"
+            ],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getTree",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/tree/{rev}/{directory}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000002"
+          },
+          "file": "a-wrapper-repository-with-a-submodule/getTree.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].sha"
+            ],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an unnamed repository declaring its deployments",
+      "slug": "an-unnamed-repository-declaring-its-deployments",
+      "params": {
+        "path": ".config/qits/deployments.yml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getBlob",
+          "method": "GET",
+          "path": "/git/{projectId}/{repoName}/blob/{rev}/{path}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getBlobById",
+          "method": "GET",
+          "path": "/git/{repositoryId}/blob/{rev}/{path}",
+          "status": 200,
+          "responseHeaders": {
+            "Git-Commit-Sha": "0000000000000000000000000000000000000001"
+          },
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "responseHeaders": [
+              "Git-Commit-Sha"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "no repository with the given id",
+      "slug": "no-repository-with-the-given-id",
+      "params": {
+        "path": ".config/qits/release.yml",
+        "repositoryId": "00000000-0000-4000-8000-000000000001",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createRepository",
+          "method": "PUT",
+          "path": "/git/{repositoryId}",
+          "body": {
+            "defaultBranch": "main"
+          },
+          "status": 201,
+          "file": "no-repository-with-the-given-id/createRepository.json",
+          "frozen": {
+            "ids": [
+              "$.repoId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "deleteRepository",
+          "method": "DELETE",
+          "path": "/git/{repositoryId}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "describeRepository",
+          "method": "GET",
+          "path": "/git/{repositoryId}",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getLoc",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/loc",
+          "status": 404,
+          "file": "no-repository-with-the-given-id/getLoc.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryFile",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/file",
+          "query": {
+            "rev": "{rev}",
+            "path": "{path}"
+          },
+          "status": 404,
+          "file": "no-repository-with-the-given-id/getRepositoryFile.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryNames",
+          "method": "GET",
+          "path": "/git/{repositoryId}/names",
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listTags",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/tags",
+          "status": 404,
+          "file": "no-repository-with-the-given-id/listTags.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "putRepositoryNames",
+          "method": "PUT",
+          "path": "/git/{repositoryId}/names",
+          "body": {
+            "projectId": "contract-project",
+            "projectSlug": "contract",
+            "names": [
+              "contract-service"
+            ],
+            "revision": 1
+          },
+          "status": 404,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "two repositories",
+      "slug": "two-repositories",
+      "params": {
+        "firstRepositoryId": "00000000-0000-4000-8000-000000000001",
+        "secondRepositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listGitRepositories",
+          "method": "GET",
+          "path": "/git",
+          "status": 200,
+          "file": "two-repositories/listGitRepositories.json",
+          "frozen": {
+            "ids": [
+              "$.repositories[*]"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": "$.repositories"
+          }
+        },
+        {
+          "operationId": "listRepositories",
+          "method": "GET",
+          "path": "/githost/api/repositories",
+          "status": 200,
+          "file": "two-repositories/listRepositories.json",
+          "frozen": {
+            "ids": [
+              "$.repositories[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": "$.repositories"
+          }
+        }
+      ]
+    },
+    {
+      "name": "two repositories, one counted",
+      "slug": "two-repositories-one-counted",
+      "params": {
+        "countedRepositoryId": "00000000-0000-4000-8000-000000000001",
+        "pendingRepositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "status": 200,
+          "file": "two-repositories-one-counted/listLoc.json",
+          "frozen": {
+            "ids": [
+              "$.entries[*].repositoryId"
+            ],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].commitSha"
+            ],
+            "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -36,7 +36,7 @@ type api struct {
 
 // Register adds the browse routes. It also makes the line counter hear of
 // every push, so a branch tip is counted before anyone asks.
-func Register(mux *http.ServeMux, d *app.Deps) {
+func Register(mux app.Mux, d *app.Deps) {
 	store := &loc.Store{Deps: d}
 	a := &api{d: d, loc: store, indexer: &loc.Indexer{Repos: d.Repos, Store: store, Log: d.Log}}
 	if d.Announcer != nil {

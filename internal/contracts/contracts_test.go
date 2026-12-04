@@ -1,8 +1,8 @@
-// Package contracts_test verifies every consumer pact of qits-githost against
-// this service with pact-go, through qits-integrations-golib's contracts
-// helper. The pacts in testdata/pacts are the versions the Java githost pins
-// (its service/pom.xml); the consumers name the provider by the Java
-// repository, qits-githost-service, because this service takes its place.
+// Package contracts_test holds this service's contracts to the platform's
+// contract tooling (qits-integrations-golib contracts), as the Java githost
+// holds its own: the consumers' published pacts, the golden masters, the
+// OpenAPI document, this service's own consumer pacts and the call guard.
+// This service declares; the library does the work.
 package contracts_test
 
 import (
@@ -11,20 +11,29 @@ import (
 
 	"github.com/pact-foundation/pact-go/v2/models"
 	"github.com/pact-foundation/pact-go/v2/provider"
+	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
 
-// Provider is the provider name the consumer pacts carry.
-const Provider = "qits-githost-service"
-
-func TestConsumerPacts(t *testing.T) {
+// start runs the service with the provider states and a bearer that holds
+// every role a consumer's call may need.
+func start(t *testing.T) (*testkit.Env, *states, func(*http.Request)) {
 	env := testkit.Start(t, testkit.Options{Routes: api.Routes})
-	s := &states{t: t, env: env}
 	bearer := env.Idp.Mint(t, []string{"qits:admin", "qits:system", "clients/" + testkit.StorageClient}, nil)
+	return env, &states{t: t, env: env}, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+bearer) }
+}
+
+// TestConsumerPacts verifies the pacts the consumers PUBLISHED for the
+// provider .config/qits/release.yml names (qits-githost-service, which this
+// service stands in for): every deployed and rollback version.
+func TestConsumerPacts(t *testing.T) {
+	env, s, prepare := start(t)
 	handlers := models.StateHandlers{}
 	for name, setup := range s.handlers() {
 		handlers[name] = func(setUp bool, _ models.ProviderState) (models.ProviderStateResponse, error) {
@@ -35,19 +44,59 @@ func TestConsumerPacts(t *testing.T) {
 			return models.ProviderStateResponse(setup()), nil
 		}
 	}
-	contracts.Verify(t, contracts.Options{
-		Provider: Provider,
-		Request: provider.VerifyRequest{
-			ProviderBaseURL: env.URL,
-			StateHandlers:   handlers,
-			RequestFilter: func(next http.Handler) http.Handler {
-				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					r.Header.Set("Authorization", "Bearer "+bearer)
-					next.ServeHTTP(w, r)
-				})
-			},
+	contracts.Verify(t, contracts.Options{Request: provider.VerifyRequest{
+		ProviderBaseURL: env.URL,
+		StateHandlers:   handlers,
+		RequestFilter: func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				prepare(r)
+				next.ServeHTTP(w, r)
+			})
 		},
-		PactDirs: []string{"testdata/pacts"},
-		Required: true,
+	}})
+}
+
+// TestGoldenMasters keeps golden-masters/ current: the set the Java githost
+// published, which the consumers write their pacts against.
+func TestGoldenMasters(t *testing.T) {
+	env, s, prepare := start(t)
+	handlers := s.handlers()
+	contracts.CheckGoldenMasters(t, contracts.GoldenOptions{
+		BaseURL: env.URL,
+		Prepare: prepare,
+		Setup: func(t *testing.T, state string) map[string]any {
+			setup, ok := handlers[state]
+			if !ok {
+				t.Fatalf("no provider state %q", state)
+			}
+			s.reset()
+			return setup()
+		},
 	})
+}
+
+// TestOpenAPI keeps docs/openapi.yml in step with the routes.
+func TestOpenAPI(t *testing.T) {
+	env, _, _ := start(t)
+	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{Register: func(m contracts.Mux) { env.Register(app.Mux(m)) }})
+}
+
+// ownPacts are this service's calls to other services: all of them made by
+// the platform libraries, so all of them are the libraries' kits.
+func ownPacts(t *testing.T) []contracts.ConsumerPact {
+	return []contracts.ConsumerPact{
+		contracts.IdpPact(t, contracts.IdpCalls{Discover: auth.PactDiscover, JWKS: auth.PactJWKS, Mint: auth.PactMint}),
+		contracts.EventsPact(t, contracts.EventsCalls{Publish: eventstream.PactPublish, Body: eventstream.PactEventBody}),
+	}
+}
+
+func TestOwnPacts(t *testing.T) {
+	for _, p := range ownPacts(t) {
+		p.Run(t)
+	}
+}
+
+// TestEveryCallHasAPact fails when the code makes a call no pact covers.
+func TestEveryCallHasAPact(t *testing.T) {
+	contracts.Guard(t, contracts.GuardOptions{Pacts: ownPacts(t)})
 }

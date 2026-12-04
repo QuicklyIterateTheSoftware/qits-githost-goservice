@@ -181,6 +181,9 @@ type Env struct {
 	Idp  *Idp
 	Bus  *Bus
 	Data string
+	// Register registers the service's routes, as the running server has
+	// them, on another mux: the OpenAPI check's recorder.
+	Register func(mux app.Mux)
 }
 
 // StorageClient is the storage client a test service is configured with;
@@ -252,7 +255,8 @@ func Start(t testing.TB, opts Options) *Env {
 	var probes health.Registry
 	srv := httptest.NewServer(server.New(d, backend, &probes, opts.Routes...))
 	t.Cleanup(srv.Close)
-	return &Env{URL: srv.URL, Deps: d, Idp: idp, Bus: bus, Data: data}
+	register := func(mux app.Mux) { server.Register(mux, d, backend, &probes, opts.Routes...) }
+	return &Env{URL: srv.URL, Deps: d, Idp: idp, Bus: bus, Data: data, Register: register}
 }
 
 // Request sends a request with bearer (none when empty) and returns the

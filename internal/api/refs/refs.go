@@ -66,7 +66,7 @@ type handler struct {
 }
 
 // Register adds the git primitives to mux.
-func Register(mux *http.ServeMux, d *app.Deps) {
+func Register(mux app.Mux, d *app.Deps) {
 	h := &handler{d: d, attributes: mergeAttributes(d)}
 	machine := d.Auth.Require(access.MachineRole)
 	reader := d.Auth.Require(access.MachineRole, access.AgentRole)

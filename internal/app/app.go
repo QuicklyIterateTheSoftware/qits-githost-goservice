@@ -26,6 +26,13 @@ type DB interface {
 	Begin(ctx context.Context) (pgx.Tx, error)
 }
 
+// Mux is what the routes register on. *http.ServeMux is one; so is the
+// recorder the OpenAPI check (contracts.CheckOpenAPI) registers them on.
+type Mux interface {
+	Handle(pattern string, handler http.Handler)
+	HandleFunc(pattern string, handler func(http.ResponseWriter, *http.Request))
+}
+
 // Deps is everything a handler may use.
 type Deps struct {
 	Config    config.Config
