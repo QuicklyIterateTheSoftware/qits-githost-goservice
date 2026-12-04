@@ -52,6 +52,10 @@ type Config struct {
 	// RepackInterval is how often every repository is checked and the
 	// unpacked ones repacked (QITS_GITHOST_REPACK_INTERVAL, default 6h).
 	RepackInterval time.Duration
+	// DBRetryDeadline is how long a database call waits out a database that
+	// is not there yet (QITS_GITHOST_DB_RETRY_DEADLINE, the Java githost's
+	// qits.githost.db-retry-deadline; default 15s; "15S" and "PT15S" too).
+	DBRetryDeadline time.Duration
 }
 
 // Bootstrap configures the /bootstrap-git ingress a cold boot uses before
@@ -106,6 +110,9 @@ func Load() (Config, error) {
 	if c.RepackDebounce, err = duration("QITS_GITHOST_REPACK_DEBOUNCE", time.Minute); err != nil {
 		return c, err
 	}
+	if c.DBRetryDeadline, err = duration("QITS_GITHOST_DB_RETRY_DEADLINE", 15*time.Second); err != nil {
+		return c, err
+	}
 	if c.RepackInterval, err = duration("QITS_GITHOST_REPACK_INTERVAL", 6*time.Hour); err != nil {
 		return c, err
 	}
@@ -135,7 +142,8 @@ func duration(name string, def time.Duration) (time.Duration, error) {
 	if v == "" {
 		return def, nil
 	}
-	d, err := time.ParseDuration(v)
+	// Quarkus spells durations 15S or PT15S.
+	d, err := time.ParseDuration(strings.TrimPrefix(strings.ToLower(v), "pt"))
 	if err != nil || d <= 0 {
 		return def, fmt.Errorf("%s: %q is not a positive duration such as 90s or 6h", name, v)
 	}

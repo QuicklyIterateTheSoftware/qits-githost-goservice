@@ -54,6 +54,10 @@ type Repacker struct {
 	Timeout time.Duration
 	// Done, when set, is called after every repack (tests).
 	Done func(id string, err error)
+	// Lock, when set, is taken around every repack and shared with any
+	// other process on the same volume (a start-first deploy runs two), so
+	// two repacks never run at once. ok false means another holds it.
+	Lock func(ctx context.Context) (unlock func(), ok bool, err error)
 
 	once sync.Once
 	mu   sync.Mutex
@@ -163,6 +167,19 @@ func (r *Repacker) Repack(ctx context.Context, id string) error {
 	repo := r.Store.Open(id)
 	if repo == nil {
 		return nil
+	}
+	if r.Lock != nil {
+		unlock, ok, err := r.Lock(ctx)
+		if err != nil {
+			r.Mark(id, r.Debounce)
+			return err
+		}
+		if !ok {
+			// The other process repacks; try again later.
+			r.Mark(id, max(r.Debounce, time.Second))
+			return nil
+		}
+		defer unlock()
 	}
 	timeout := r.Timeout
 	if timeout <= 0 {

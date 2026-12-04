@@ -21,10 +21,15 @@ exposure: private
 
 health_path: /githost/q/health/ready
 
-# STOP-FIRST: the repositories are plain directories on one volume, and two processes must never
-# write them at once. A deploy is a short outage of this host, which carries no traffic of its own
-# until a toggle points a consumer here.
-update_order: stop-first
+# START-FIRST: a deploy causes no outage. Two processes on the one volume are safe: git itself
+# locks every ref update and writes packs and objects under temporary names, so two http-backends on
+# one bare repository are as safe as two pushes to it. What this service adds is safe too: the
+# migrations take a postgres advisory lock; a repack takes another (one at a time across both
+# processes); the hook scripts are replaced by rename; a running push holds a flock on its state
+# directory, which the start-up recovery leaves alone; and the recovery removes create/delete
+# scratch directories only when they are an hour old. Both tasks must run on the node that holds
+# the volume, as with stop-first.
+update_order: start-first
 
 # THE REPOSITORIES, on disk: <volume>/repositories/<repoId>.git, one bare repository each. Nothing
 # of a repository is in a database. A private volume is named `<application>-<name>`, so this is

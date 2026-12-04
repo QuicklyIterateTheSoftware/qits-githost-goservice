@@ -76,6 +76,7 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	pool.Patience = cfg.DBRetryDeadline
 	if _, err := db.Migrate(ctx, pool, migrations.FS, db.MigrateOptions{}); err != nil {
 		return err
 	}
@@ -89,6 +90,7 @@ func run() error {
 		return err
 	}
 	defer esdb.Close()
+	esdb.Patience = cfg.DBRetryDeadline
 	if _, err := db.Migrate(ctx, esdb, eventstream.Migrations, db.MigrateOptions{}); err != nil {
 		return err
 	}
@@ -119,6 +121,7 @@ func run() error {
 	}
 	repacker := &maintenance.Repacker{
 		Store: repos, Log: log, Debounce: cfg.RepackDebounce, Interval: cfg.RepackInterval,
+		Lock: repackLock(pool),
 	}
 	go repacker.Run(ctx)
 
@@ -132,8 +135,14 @@ func run() error {
 		Log:       log,
 	}
 
+	// What a crash left behind: unannounced pushes, scratch directories.
+	// Again every few minutes, for a push whose events could not be stored.
+	server.Recover(ctx, d, cfg.StateDir())
+	go every(ctx, 5*time.Minute, func() { server.Recover(ctx, d, cfg.StateDir()) })
+
 	var probes health.Registry
 	probes.AddReadiness("database", pool.Ping)
+	probes.AddReadiness("eventstream database", esdb.Ping)
 	probes.AddReadiness("repositories", func(context.Context) error {
 		_, err := os.Stat(cfg.ReposDir())
 		return err
@@ -155,6 +164,40 @@ func run() error {
 	stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	return srv.Shutdown(stopCtx)
+}
+
+// repackLock is a postgres advisory lock on this service's database, which
+// every process of the service shares: one repack at a time across a
+// start-first deploy's two processes.
+func repackLock(pool *db.Pool) func(context.Context) (func(), bool, error) {
+	return func(ctx context.Context) (func(), bool, error) {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		var ok bool
+		if err := conn.QueryRow(ctx, "select pg_try_advisory_lock(hashtext('qits-githost-goservice:repack'))").Scan(&ok); err != nil || !ok {
+			conn.Release()
+			return nil, false, err
+		}
+		return func() {
+			_, _ = conn.Exec(context.Background(), "select pg_advisory_unlock(hashtext('qits-githost-goservice:repack'))")
+			conn.Release()
+		}, true, nil
+	}
+}
+
+func every(ctx context.Context, interval time.Duration, fn func()) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn()
+		}
+	}
 }
 
 // newBackend installs the hook scripts and returns the smart-HTTP backend.

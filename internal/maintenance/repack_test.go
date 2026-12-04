@@ -161,3 +161,27 @@ func TestPackReuseFollowsGitsVersion(t *testing.T) {
 		t.Fatal(major, minor, err)
 	}
 }
+
+func TestALockHeldElsewhereDefersTheRepack(t *testing.T) {
+	ctx := context.Background()
+	s := store(t)
+	repo, err := s.Create(ctx, "r1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits(t, repo, 2, "")
+	held := true
+	r := &Repacker{Store: s, Debounce: time.Hour, Lock: func(context.Context) (func(), bool, error) {
+		return func() { held = false }, !held, nil
+	}}
+	if err := r.Repack(ctx, "r1"); err != nil || !NeedsRepack(repo) {
+		t.Fatalf("repacked under another's lock: %v", err)
+	}
+	if id, _ := r.next(); id != "r1" {
+		t.Fatal("not marked for later")
+	}
+	held = false
+	if err := r.Repack(ctx, "r1"); err != nil || NeedsRepack(repo) {
+		t.Fatalf("%v", err)
+	}
+}
