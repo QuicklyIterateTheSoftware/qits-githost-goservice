@@ -166,11 +166,14 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   githost's name. `TestConsumerPacts` verifies the pacts they published, for every deployed and
   rollback version (`qits artifacts fetch deployed-pacts`, so a local run needs the signed-in
   `qits` CLI, or `QITS_DEPLOYED_PACTS_DIR`). No pact is pinned here.
-- **The golden masters.** `golden-masters/` is the Java githost's set; the release publishes it as
-  `eu.wohlben.qits:qits-githost-golden-masters` and `@qits/githost-golden-masters` when it
-  changed. `TestGoldenMasters` replays every recorded interaction against this service.
+- **The golden masters.** `golden-masters/` is the Java githost's set. `TestGoldenMasters` replays
+  every recorded interaction against this service. While both githosts run, the release publishes
+  it under this service's own application, `qits-githost-goservice`
+  (`eu.wohlben.qits:qits-githost-goservice-golden-masters`, `@qits/githost-goservice-golden-masters`),
+  when it changed: the Java githost still owns `qits-githost`. At the cutover (qits-3154) this
+  service takes `qits-githost`, so the consumers keep getting them.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
-  `@apidocs/qits-githost`. `TestOpenAPI` holds it to the routes.
+  `@apidocs/qits-githost-goservice` until the cutover. `TestOpenAPI` holds it to the routes.
 - **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
   publish of `eventstream`. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.

@@ -5,22 +5,27 @@ archetype: go-service
 
 artifacts:
   - { type: docker, name: qits/qits-githost-goservice, sbom: .sbom/sbom.json }
-  # The OpenAPI document under the Java githost's name, so its readers keep reading it.
-  # contracts.CheckOpenAPI (internal/contracts) keeps it in step with the routes.
-  - { type: docs, name: "@apidocs/qits-githost", path: docs/openapi.yml }
+  # The OpenAPI document, under this service's own name while the Java githost runs and owns
+  # @apidocs/qits-githost (qits-3154 moves it at the cutover). contracts.CheckOpenAPI
+  # (internal/contracts) keeps it in step with the routes.
+  - { type: docs, name: "@apidocs/qits-githost-goservice", path: docs/openapi.yml }
 
-# THE CONTRACTS, as the Java githost declares them, because this service takes its place.
+# THE CONTRACTS, as the Java githost declares them, because this service takes its place. The
+# application is this service's own while both githosts run: the Java githost still owns
+# qits-githost, and two deployed applications cannot share one. At the cutover (qits-3154) this
+# service takes qits-githost (application, golden-master and apidocs names), so the consumers
+# keep getting them.
 # - provider: the consumers publish their pacts for qits-githost-service, so this service verifies
 #   those, as published (deployed and rollback versions): TestConsumerPacts.
-# - golden-masters: the Java githost's set, packaged as eu.wohlben.qits:qits-githost-golden-masters
-#   and @qits/githost-golden-masters, each published only when its content changed. The
-#   consumers (qits-ci, qits-deployments, qits-maintenance, qits-projects, qits-bootstrap-cli, and
-#   the frontends through @qits/githost-golden-masters) keep reading them: TestGoldenMasters.
+# - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters) and
+#   packaged for now as eu.wohlben.qits:qits-githost-goservice-golden-masters and
+#   @qits/githost-goservice-golden-masters, each published only when its content changed. The
+#   consumers read the Java githost's qits-githost-golden-masters until the cutover.
 # - pacts: this service's own calls, all made by the platform libraries, packed as
 #   eu.wohlben.qits:qits-githost-goservice-pacts-<provider>: TestOwnPacts and the call guard
 #   TestEveryCallHasAPact.
 contracts:
-  application: qits-githost
+  application: qits-githost-goservice
   provider: qits-githost-service
   golden-masters: { from: golden-masters/, packages: [maven, npm] }
   pacts:
