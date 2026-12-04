@@ -12,8 +12,10 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
@@ -54,7 +56,34 @@ type Backend struct {
 type Push struct {
 	Scope        refrules.Scope
 	ProtectedRef string
+	// System is a pusher holding qits:system: only it may send -o qits.sync.
+	System bool
+	// Record is written to the push's state directory (RecordFile) before
+	// git starts, so a restart can replay what the push moved.
+	Record []byte
+	// Announce is told what the push moved, after git has finished and
+	// before the response ends and the state directory goes. Its work must
+	// be durable when it returns; an error keeps the state directory, so a
+	// later Recover announces the push again.
+	Announce func(Received) error
 }
+
+// Received is what one push moved.
+type Received struct {
+	// PushID names the push: its state directory's name. Event ids derive
+	// from it, so a replay publishes the same ids again.
+	PushID string
+	Moves  []refrules.Command
+	// Sync is a push sent with -o qits.sync.
+	Sync bool
+}
+
+// RecordFile is Push.Record in a push's state directory.
+const RecordFile = "record.json"
+
+// LockFile is held (flock) by the process serving the push, for as long as
+// it runs. Recovery leaves a locked directory alone.
+const LockFile = "lock"
 
 // Serve answers one smart-HTTP request against repo. op is InfoRefs,
 // UploadPack or ReceivePack; push is required for ReceivePack. It returns
@@ -87,13 +116,33 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 
 	env := b.env(user)
 	state := ""
+	keep := false
 	if op == ReceivePack {
 		dir, err := os.MkdirTemp(b.StateDir, "push-")
 		if err != nil {
 			return nil, err
 		}
-		defer os.RemoveAll(dir)
+		lock, err := os.OpenFile(filepath.Join(dir, LockFile), os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+		defer lock.Close()
+		if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+			os.RemoveAll(dir)
+			return nil, err
+		}
+		defer func() {
+			if !keep {
+				os.RemoveAll(dir)
+			}
+		}()
 		state = dir
+		if push.Record != nil {
+			if err := writeSynced(filepath.Join(dir, RecordFile), push.Record); err != nil {
+				return nil, err
+			}
+		}
 		scope, err := json.Marshal(push.Scope)
 		if err != nil {
 			return nil, err
@@ -103,6 +152,7 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 			hooks.EnvScope+"="+string(scope),
 			hooks.EnvProtectedRef+"="+push.ProtectedRef,
 			hooks.EnvPushToken+"="+b.PushToken,
+			hooks.EnvSystem+"="+strconv.FormatBool(push.System),
 		)
 	}
 
@@ -131,7 +181,33 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 	if op != ReceivePack {
 		return nil, nil
 	}
-	return hooks.Received(state)
+	moved, err := hooks.Received(state)
+	if err != nil {
+		return nil, err
+	}
+	if push.Announce != nil && len(moved) > 0 {
+		if err := push.Announce(Received{PushID: filepath.Base(state), Moves: moved, Sync: hooks.IsSync(state)}); err != nil {
+			keep = true
+			b.log().Error("a push's events are not stored; its record is kept for a replay", "repository", repo.ID, "push", filepath.Base(state), "error", err)
+		}
+	}
+	return moved, nil
+}
+
+func writeSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
 }
 
 func (b *Backend) env(user string) []string {

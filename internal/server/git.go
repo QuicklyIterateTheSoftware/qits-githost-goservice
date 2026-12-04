@@ -20,6 +20,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
 )
 
 // CommitSHAHeader names the commit a content read resolved.
@@ -229,6 +230,7 @@ func (g *gitHandler) smart(w http.ResponseWriter, r *http.Request, o *opened, op
 	var push *transport.Push
 	if op == transport.ReceivePack || (op == transport.InfoRefs && r.URL.Query().Get("service") == transport.ReceivePack) {
 		push = g.push(r, o.repo, refrules.ScopeOf(id.Credential()))
+		push.System = id.HasRole(access.MachineRole)
 	}
 	g.serve(w, r, o, op, push, id.Subject())
 }
@@ -244,15 +246,26 @@ func (g *gitHandler) push(r *http.Request, repo *gitrepo.Repo, scope refrules.Sc
 }
 
 func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op string, push *transport.Push, user string) {
-	moved, err := g.backend.Serve(w, r, o.repo, op, push, user)
-	if err != nil {
-		g.d.Log.Error("git request failed", "repository", o.repo.ID, "operation", op, "error", err)
-		return
+	if push != nil && op == transport.ReceivePack {
+		// The push's record goes to disk before git runs, and the events are
+		// delivered or in the outbox before the response ends; a crash in
+		// between is replayed at the next start (Recover).
+		rec := Record{
+			RepoID: o.repo.ID, ProjectID: o.address.ProjectID, RepoName: o.address.RepoName,
+			Causation: httpx.From(r.Context()).CausationID, At: time.Now().UTC(),
+		}
+		raw, err := json.Marshal(rec)
+		if err != nil {
+			g.d.Fail(w, "push-record", err)
+			return
+		}
+		push.Record = raw
+		push.Announce = func(got transport.Received) error {
+			return rec.announce(r.Context(), g.d, o.repo, got)
+		}
 	}
-	if len(moved) > 0 {
-		// The request's context carries the push's X-Qits-Causation-Id
-		// (httpx.Middleware), which the bus stamps as each event's parent.
-		g.d.Announcer.Announce(r.Context(), o.repo, o.address, moved)
+	if _, err := g.backend.Serve(w, r, o.repo, op, push, user); err != nil {
+		g.d.Log.Error("git request failed", "repository", o.repo.ID, "operation", op, "error", err)
 	}
 }
 

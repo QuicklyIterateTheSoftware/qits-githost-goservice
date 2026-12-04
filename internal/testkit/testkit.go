@@ -150,12 +150,18 @@ type Bus struct {
 	// Causes holds the causation id on the context of each publish.
 	Causes []string
 	Cause  func(context.Context) string
+	// Fail, when set, is what every publish answers: the event is neither
+	// delivered nor stored.
+	Fail error
 }
 
 // Publish records e.
 func (b *Bus) Publish(ctx context.Context, e eventstream.Event) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if b.Fail != nil {
+		return "", b.Fail
+	}
 	b.Events = append(b.Events, e)
 	cause := e.ParentID
 	if cause == "" && b.Cause != nil {
