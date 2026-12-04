@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
+	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
@@ -115,13 +117,18 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	repacker := &maintenance.Repacker{
+		Store: repos, Log: log, Debounce: cfg.RepackDebounce, Interval: cfg.RepackInterval,
+	}
+	go repacker.Run(ctx)
+
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
 		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
-		Announcer: &events.Announcer{Bus: bus, Log: log},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker}},
 		Log:       log,
 	}
 
@@ -164,7 +171,12 @@ func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error)
 	if err := hooks.Install(hooksDir); err != nil {
 		return nil, err
 	}
+	major, minor, err := gitrepo.Version(git)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read git's version: %w", err)
+	}
 	return &transport.Backend{
+		PackReuse:      gitrepo.PackReuse(major, minor),
 		Git:            git,
 		ReposDir:       cfg.ReposDir(),
 		StateDir:       cfg.StateDir(),

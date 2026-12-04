@@ -4,6 +4,7 @@
 package transport
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -42,7 +43,10 @@ type Backend struct {
 	PushToken string
 	// MaxNegotiation bounds a fetch negotiation body.
 	MaxNegotiation int64
-	Log            *slog.Logger
+	// PackReuse is pack.allowPackReuse for upload-pack: "multi" where git
+	// has it (2.44 on), else "true". Empty is "true".
+	PackReuse string
+	Log       *slog.Logger
 }
 
 // Push is what a receive-pack request was decided to be allowed, before git
@@ -146,9 +150,13 @@ func (b *Backend) env(user string) []string {
 		{"pack.windowMemory", "64m"},
 		{"pack.deltaCacheSize", "16m"},
 		{"core.deltaBaseCacheLimit", "16m"},
-		{"core.packedGitLimit", "128m"},
-		{"core.packedGitWindowSize", "16m"},
+		{"core.packedGitLimit", "16m"},
+		{"core.packedGitWindowSize", "1m"},
 		{"core.bigFileThreshold", "8m"},
+		// A clone of a repacked repository sends the bitmapped pack as it is
+		// stored, instead of counting and compressing every object.
+		{"pack.useBitmaps", "true"},
+		{"pack.allowPackReuse", cmp.Or(b.PackReuse, "true")},
 	}
 	env := []string{
 		"GIT_PROJECT_ROOT=" + b.ReposDir,

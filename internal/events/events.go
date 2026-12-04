@@ -47,8 +47,8 @@ type Announcer struct {
 	Log *slog.Logger
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
-	// Listener hears of every move before the events go out; may be nil.
-	Listener PushListener
+	// Listeners hear of every move before the events go out.
+	Listeners []PushListener
 }
 
 // The payloads, field for field the Java records (bus/PostReceiveEvents).

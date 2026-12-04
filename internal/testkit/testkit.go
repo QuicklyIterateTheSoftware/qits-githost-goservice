@@ -249,6 +249,9 @@ func Start(t testing.TB, opts Options) *Env {
 		Git: git, ReposDir: cfg.ReposDir(), StateDir: cfg.StateDir(), HooksDir: hooksDir,
 		HookBin: bin, PushToken: cfg.PushToken, MaxNegotiation: cfg.MaxNegotiation, Log: log,
 	}
+	if major, minor, err := gitrepo.Version(git); err == nil {
+		backend.PackReuse = gitrepo.PackReuse(major, minor)
+	}
 	var probes health.Registry
 	srv := httptest.NewServer(server.New(d, backend, &probes, opts.Routes...))
 	t.Cleanup(srv.Close)
