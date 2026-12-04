@@ -3,8 +3,11 @@
 package api
 
 import (
+	"qits.wohlben.eu/qits-githost-goservice/internal/api/browse"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 )
 
 // Routes are every REST route group, in registration order.
-var Routes = []server.Routes{}
+var Routes = []server.Routes{
+	browse.Register,
+}
