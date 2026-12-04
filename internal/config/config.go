@@ -21,14 +21,19 @@ type Config struct {
 	// Git is the git binary (QITS_GITHOST_GIT, default "git").
 	Git string
 	// StorageClient is the idp client whose self-role (clients/<value>)
-	// opens the id-addressed scheme /git/<repoId>. Empty leaves the scheme
-	// open to every git role (QITS_GITHOST_STORAGE_CLIENT, default
+	// opens the id-addressed scheme /git/<repoId>. Empty refuses the scheme
+	// to everyone unless OpenStorageScheme is set (QITS_GITHOST_STORAGE_CLIENT, default
 	// <QITS_ENVIRONMENT or dev>-qits-projects, as the Java githost's prod
 	// profile).
 	StorageClient string
 	// ContentReaders are the roles also admitted to the id-addressed blob
 	// and tree reads (QITS_GITHOST_CONTENT_READERS, comma-separated).
 	ContentReaders []string
+	// OpenStorageScheme opens the id-addressed scheme to every git role when
+	// no storage client is configured. Only for development and tests
+	// (QITS_GITHOST_OPEN_STORAGE_SCHEME=true); without it an empty storage
+	// client refuses the scheme to everyone, and Load refuses to start.
+	OpenStorageScheme bool
 	// ProtectDefaultBranch is the default branch's seatbelt
 	// (QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH, default true).
 	ProtectDefaultBranch bool
@@ -86,6 +91,13 @@ func Load() (Config, error) {
 		c.StorageClient = strings.TrimSpace(v)
 	}
 	var err error
+	if c.OpenStorageScheme, err = boolean("QITS_GITHOST_OPEN_STORAGE_SCHEME", false); err != nil {
+		return c, err
+	}
+	if c.StorageClient == "" && !c.OpenStorageScheme {
+		return c, fmt.Errorf("QITS_GITHOST_STORAGE_CLIENT is empty: the id-addressed scheme would have no owner;" +
+			" name the storage client, or set QITS_GITHOST_OPEN_STORAGE_SCHEME=true for development only")
+	}
 	if c.ProtectDefaultBranch, err = boolean("QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH", true); err != nil {
 		return c, err
 	}

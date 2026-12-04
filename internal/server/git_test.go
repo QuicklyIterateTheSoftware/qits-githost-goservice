@@ -350,3 +350,18 @@ func TestTheAdvertisementSpeaksProtocolV2(t *testing.T) {
 		t.Fatalf("dumb http: %d %s", res.StatusCode, body)
 	}
 }
+
+func TestNoStorageClientRefusesTheStorageScheme(t *testing.T) {
+	f := start(t, func(c *config.Config) { c.StorageClient = "" })
+	for _, bearer := range []string{f.storage, f.system} {
+		for _, path := range []string{"/git", "/git/" + repoID, "/git/" + repoID + "/blob/main/README.md"} {
+			if res, _ := f.Request(t, "GET", path, bearer, ""); res.StatusCode != 403 {
+				t.Errorf("%s: %d, want 403", path, res.StatusCode)
+			}
+		}
+	}
+	open := start(t, func(c *config.Config) { c.StorageClient = ""; c.OpenStorageScheme = true })
+	if res, _ := open.Request(t, "GET", "/git", open.system, ""); res.StatusCode != 200 {
+		t.Errorf("development flag: %d", res.StatusCode)
+	}
+}
