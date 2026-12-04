@@ -264,14 +264,16 @@ func (r *Repo) resolve(ctx context.Context, rev, suffix string) (string, bool, e
 }
 
 // RefSHA is the object a full ref points at, or "" when there is no such ref.
+// for-each-ref matches by prefix (refs/heads/a also lists refs/heads/a/b), so
+// only the exact name counts.
 func (r *Repo) RefSHA(ctx context.Context, ref string) (string, error) {
-	out, err := r.Run(ctx, nil, "for-each-ref", "--format=%(objectname)", "--", ref)
+	out, err := r.Run(ctx, nil, "for-each-ref", "--format=%(objectname) %(refname)", "--", ref)
 	if err != nil {
 		return "", err
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		if line != "" {
-			return line, nil
+		if sha, name, ok := strings.Cut(line, " "); ok && name == ref {
+			return sha, nil
 		}
 	}
 	return "", nil
