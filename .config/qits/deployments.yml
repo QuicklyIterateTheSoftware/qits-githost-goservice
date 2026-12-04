@@ -33,8 +33,11 @@ volumes: private:data:/data
 
 # THE MEMORY CEILING. The service is one Go process and the git processes it starts (http-backend,
 # upload-pack, pack-objects, receive-pack, index-pack), all in this container's cgroup. Measured on
-# 2026-12-04 (README.md, "Memory"): see the numbers there. Raise it if the service restarts on OOM.
-memory: 256m
+# 2026-12-04 (README.md, "Memory"): idle 17 MB; qits-ci-service (82 MB of packs) push 57 MB, one
+# clone 65 MB, three at once 159 MB; qits-landing-app (1.45 GB of packs, 15 MB JSON blobs) push
+# 77 MB, one clone 193 MB, three at once 525 MB. The Java githost ran at 1536m. Raise it if the
+# service restarts on OOM.
+memory: 384m
 
 # The service's own metadata database (the name index, protection overrides, line counts), the
 # eventstream outbox's database for the four push events, and its own idp service client.

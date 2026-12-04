@@ -1,0 +1,27 @@
+# AGENTS.md: qits-githost-goservice
+
+The Go git host. README.md says what it does; this file is the rules for changing it.
+
+## Build
+
+    go vet ./... && go test ./...
+
+Postgres tests skip without `QITS_TEST_DATABASE_URL` (README.md, "Building and tests"); run them
+after any change. After editing `internal/store/queries/*.sql` or a migration, run `sqlc generate`
+and `sqlc vet` and commit the generated code; CI fails on stale code.
+
+## Rules
+
+- **Repositories live only on disk.** No repository content in Postgres; the database is metadata.
+- **git does the git.** Use the `git` CLI through `internal/gitrepo`; no go-git. CI runs git 2.39:
+  use no newer feature.
+- **The credential never reaches git.** Decide in the handler, hand the decision to the hooks in the
+  environment (`internal/hooks`), strip `Authorization` before http-backend.
+- **The storage scheme fails closed.** No storage client means no start (owner ruling): no open
+  mode, no test or dev flag. Tests configure the client and sign tokens with the fake idp.
+- **Behaviour follows the Java githost** (`qits-githost-service`): routes, status codes, refusals,
+  event payloads. When it changes there, change it here.
+- **Every ref move is announced**, whichever door moved it (push or REST primitive).
+- Never edit an applied migration; add `V<next>__<name>.sql`.
+- The module path is `qits.<QITS_DOMAIN>/qits-githost-goservice`; the domain is never built into
+  addresses, which come from the environment.
