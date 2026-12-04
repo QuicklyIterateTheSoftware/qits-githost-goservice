@@ -1,0 +1,7 @@
+# How this repository releases: the packaged go-service recipe (qits-ci-service
+# ci/src/main/resources/release-archetypes/go-service.yml). QA vets and tests every module, checks
+# the sqlc code, and builds the image; a release pushes the image with its SBOM.
+archetype: go-service
+
+artifacts:
+  - { type: docker, name: qits/qits-githost-goservice, sbom: .sbom/sbom.json }

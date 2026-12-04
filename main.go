@@ -98,6 +98,9 @@ func run() error {
 		WithCausation: httpx.WithCausation,
 		OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
 		Logger:        telemetry.Logger("eventstream"),
+		// Which githost announced a push, so the sync task (qits-3140) can tell
+		// the two apart.
+		Publisher: publisher(),
 	})
 	if err != nil {
 		return err
@@ -171,4 +174,12 @@ func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error)
 		MaxNegotiation: cfg.MaxNegotiation,
 		Log:            log,
 	}, nil
+}
+
+// publisher names this service on the events it publishes.
+func publisher() string {
+	if p := os.Getenv("QITS_EVENTSTREAM_PUBLISHER"); p != "" {
+		return p
+	}
+	return "qits-githost-goservice"
 }
