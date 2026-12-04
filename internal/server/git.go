@@ -258,16 +258,13 @@ func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op
 
 // guarded runs next when the id-addressed scheme is open to the caller:
 // only the storage client's self-role opens it, plus the content readers for
-// the two content reads. It fails closed: with no storage client the scheme
-// is refused to everyone, unless the development flag OpenStorageScheme is
-// set. (The Java githost leaves the scheme open when its key is unset.)
+// the two content reads. It fails closed: config.Load refuses to start
+// without a storage client, and should one still be empty here the scheme is
+// refused to everyone. (The Java githost leaves the scheme open when its key
+// is unset.)
 func (g *gitHandler) guarded(w http.ResponseWriter, r *http.Request, contentRead bool, next http.HandlerFunc) {
 	client := g.d.Config.StorageClient
 	if client == "" {
-		if g.d.Config.OpenStorageScheme {
-			next(w, r)
-			return
-		}
 		app.Text(w, http.StatusForbidden, "/git/<repoId> is qits-githost's internal storage scheme, and no storage client is configured. Clone from /git/<projectId>/<repoName>.")
 		return
 	}

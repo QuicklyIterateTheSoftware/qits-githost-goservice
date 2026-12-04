@@ -183,6 +183,10 @@ type Env struct {
 	Data string
 }
 
+// StorageClient is the storage client a test service is configured with;
+// mint its self-role clients/<StorageClient> to reach /git/<repoId>.
+const StorageClient = "dev-qits-projects"
+
 // Options change the service a test starts.
 type Options struct {
 	// Config changes the configuration before the service starts.
@@ -198,6 +202,7 @@ func Start(t testing.TB, opts Options) *Env {
 	cfg := config.Config{
 		DataDir:        data,
 		Git:            "git",
+		StorageClient:  StorageClient,
 		AuthorName:     "qits",
 		AuthorEmail:    "qits@local",
 		MaxNegotiation: 64 << 20,

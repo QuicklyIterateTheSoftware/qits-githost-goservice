@@ -109,6 +109,13 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 	req.Header.Del("Cookie")
 	req.URL.Path = "/" + repo.ID + ".git/" + op
 	req.URL.RawPath = ""
+	// A large push arrives chunked. net/http/cgi refuses a chunked body, but
+	// git http-backend reads to the end of its input when CONTENT_LENGTH is
+	// absent, so hand the body over as one of unknown length.
+	if len(req.TransferEncoding) > 0 {
+		req.TransferEncoding = nil
+		req.ContentLength = -1
+	}
 	handler := &cgi.Handler{
 		Path:   b.Git,
 		Args:   []string{"http-backend"},
@@ -132,9 +139,16 @@ func (b *Backend) env(user string) []string {
 		{"uploadpack.allowFilter", "true"},
 		{"uploadpack.allowAnySHA1InWant", "true"},
 		{"safe.directory", "*"},
-		// Small and steady memory is the point of this service: one pack
-		// thread per request, and the rest of git's defaults.
+		// Small and steady memory is the point of this service. Each request
+		// gets one pack thread and bounded caches, and a blob above 8 MiB is
+		// sent as it is stored rather than searched for deltas.
 		{"pack.threads", "1"},
+		{"pack.windowMemory", "64m"},
+		{"pack.deltaCacheSize", "16m"},
+		{"core.deltaBaseCacheLimit", "16m"},
+		{"core.packedGitLimit", "128m"},
+		{"core.packedGitWindowSize", "16m"},
+		{"core.bigFileThreshold", "8m"},
 	}
 	env := []string{
 		"GIT_PROJECT_ROOT=" + b.ReposDir,

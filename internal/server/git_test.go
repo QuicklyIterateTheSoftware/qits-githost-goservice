@@ -360,8 +360,4 @@ func TestNoStorageClientRefusesTheStorageScheme(t *testing.T) {
 			}
 		}
 	}
-	open := start(t, func(c *config.Config) { c.StorageClient = ""; c.OpenStorageScheme = true })
-	if res, _ := open.Request(t, "GET", "/git", open.system, ""); res.StatusCode != 200 {
-		t.Errorf("development flag: %d", res.StatusCode)
-	}
 }
