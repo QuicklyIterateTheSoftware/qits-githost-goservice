@@ -1,8 +1,13 @@
 package events
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 )
 
 func TestJavaInstant(t *testing.T) {
@@ -34,5 +39,19 @@ func TestSplitAndPerson(t *testing.T) {
 	}
 	if len(authors) != 1 || authors[0].Name != "A Person" || authors[0].Email != "a@x" || JavaInstant(authors[0].When) != "2026-01-01T00:00:00Z" {
 		t.Fatalf("%+v", authors)
+	}
+}
+
+func TestADeletedTagIsSCMDeleteTag(t *testing.T) {
+	at := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	ev, err := Build(context.Background(), nil, Address{RepoID: "r", ProjectID: "p", RepoName: "n"},
+		refrules.Command{Old: "abc", New: gitrepo.ZeroSHA, Ref: "refs/tags/v1"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(ev.Payload)
+	want := `{"repoId":"r","projectId":"p","repoName":"n","tagName":"v1","sha":"abc","receivedAt":"2026-12-04T12:00:00Z"}`
+	if ev.Name != DeleteTag || string(raw) != want {
+		t.Fatalf("%s %s", ev.Name, raw)
 	}
 }

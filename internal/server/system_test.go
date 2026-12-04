@@ -12,14 +12,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
-// syncToken is the githost sync credential (qits-3140): a token with no
-// roles whose context_kind is githost-sync.
-// syncToken is the sync's credential as qits-idp mints it: commissioned by
-// the sync client, its own self-role only, no git_refs.
-func syncToken(t *testing.T, f *fixture) string {
-	return f.Idp.Mint(t, []string{"clients/test-subject"}, map[string]any{"context_kind": "githost-sync", "azp": testkit.SyncClient})
-}
-
 func startWithBrowse(t *testing.T, change func(*config.Config)) *fixture {
 	t.Helper()
 	env := testkit.Start(t, testkit.Options{
@@ -38,9 +30,11 @@ func startWithBrowse(t *testing.T, change func(*config.Config)) *fixture {
 	}
 }
 
-func TestTheSyncReachesTheStorageScheme(t *testing.T) {
+// qits:system may use every API, the storage scheme included (owner ruling).
+// The sync (qits-3140) is one such caller.
+func TestQitsSystemUsesEveryAPI(t *testing.T) {
 	f := startWithBrowse(t, nil)
-	sync := syncToken(t, f)
+	sync := f.system
 	if res, body := f.Request(t, "PUT", "/git/"+repoID, sync, `{"defaultBranch":"main"}`); res.StatusCode != 201 || body != `{"repoId":"`+repoID+`","defaultBranch":"main"}`+"\n" {
 		t.Fatalf("create: %d %s", res.StatusCode, body)
 	}
@@ -70,90 +64,40 @@ func TestTheSyncReachesTheStorageScheme(t *testing.T) {
 	f.MustGit(t, dir, sync, "push", "-q", f.URL+"/git/"+repoID+".git", "HEAD:refs/heads/main")
 	f.MustGit(t, "", sync, "clone", "-q", "--bare", f.URL+"/git/"+repoID, filepath.Join(t.TempDir(), "c"))
 
-	// Never DELETE, never the content reads, never another REST route.
-	if res, _ := f.Request(t, "DELETE", "/git/"+repoID, sync, ""); res.StatusCode != 403 {
-		t.Errorf("DELETE: %d", res.StatusCode)
+	// The content reads, the REST API and DELETE too.
+	if res, body := f.Request(t, "GET", "/git/"+repoID+"/blob/main/README.md", sync, ""); res.StatusCode != 200 || body != "# x\n" {
+		t.Errorf("blob: %d %q", res.StatusCode, body)
 	}
-	if res, _ := f.Request(t, "GET", "/git/"+repoID+"/blob/main/README.md", sync, ""); res.StatusCode != 403 {
-		t.Errorf("blob: %d", res.StatusCode)
+	if res, _ := f.Request(t, "GET", "/git/contract/contract-service/tree/main", sync, ""); res.StatusCode != 200 {
+		t.Errorf("tree by name: %d", res.StatusCode)
 	}
-	if res, _ := f.Request(t, "GET", "/githost/api/repositories/"+repoID, sync, ""); res.StatusCode != 403 {
+	if res, _ := f.Request(t, "GET", "/githost/api/repositories/"+repoID, sync, ""); res.StatusCode != 200 {
 		t.Errorf("REST: %d", res.StatusCode)
 	}
-	if !f.Deps.Repos.Exists(repoID) {
-		t.Fatal("the repository is gone")
+	if res, _ := f.Request(t, "DELETE", "/git/"+repoID, sync, ""); res.StatusCode != 204 {
+		t.Errorf("DELETE: %d", res.StatusCode)
+	}
+	if f.Deps.Repos.Exists(repoID) {
+		t.Fatal("the repository is still there")
 	}
 }
 
-func TestTheSyncNeverReadsContentByName(t *testing.T) {
+// A made-up token kind opens nothing: roles decide.
+func TestAGithostSyncKindWithoutRolesOpensNothing(t *testing.T) {
 	f := startWithBrowse(t, nil)
-	f.provision(t)
-	f.seed(t)
-	sync := syncToken(t, f)
-	for _, path := range []string{"/git/contract/contract-service/blob/main/README.md", "/git/contract/contract-service/tree/main"} {
-		if res, body := f.Request(t, "GET", path, sync, ""); res.StatusCode != 403 {
-			t.Errorf("%s: %d %s", path, res.StatusCode, body)
-		}
-		if res, _ := f.Request(t, "GET", path, f.system, ""); res.StatusCode != 200 {
-			t.Errorf("%s as system: %d", path, res.StatusCode)
+	tok := f.Idp.Mint(t, nil, map[string]any{"context_kind": "githost-sync"})
+	for _, path := range []string{"/git", "/git/" + repoID} {
+		if res, _ := f.Request(t, "GET", path, tok, ""); res.StatusCode != 403 {
+			t.Errorf("%s: %d", path, res.StatusCode)
 		}
 	}
 }
 
-// A githost-sync token that is not the sync's may do nothing: no door, no
-// ref, rather than falling to the ordinary rules.
-func TestAnUnboundSyncTokenIsRefusedEverything(t *testing.T) {
-	f := startWithBrowse(t, nil)
-	f.provision(t)
-	f.seed(t)
-	sync := func(roles []string, claims map[string]any) string {
-		c := map[string]any{"context_kind": "githost-sync", "azp": testkit.SyncClient}
-		for k, v := range claims {
-			if v == nil {
-				delete(c, k)
-			} else {
-				c[k] = v
-			}
-		}
-		return f.Idp.Mint(t, roles, c)
-	}
-	unbound := map[string]string{
-		"no azp":                 sync(nil, map[string]any{"azp": nil}),
-		"another commissioner":   sync(nil, map[string]any{"azp": "dev-qits-projects"}),
-		"a role":                 sync([]string{"qits:agent"}, nil),
-		"another client's role":  sync([]string{"clients/dev-qits-projects"}, nil),
-		"a git_refs claim":       sync(nil, map[string]any{"git_refs": []string{"refs/heads/*"}}),
-		"a role and the storage": sync([]string{"qits:system", "clients/" + storage}, nil),
-	}
-	for name, tok := range unbound {
-		for _, req := range [][2]string{
-			{"GET", "/git"},
-			{"GET", "/git/" + repoID},
-			{"GET", "/git/contract/contract-service/info/refs?service=git-upload-pack"},
-			{"GET", "/githost/api/repositories/" + repoID},
-		} {
-			if res, _ := f.Request(t, req[0], req[1], tok, ""); res.StatusCode != 403 {
-				t.Errorf("%s: %s %s: %d", name, req[0], req[1], res.StatusCode)
-			}
-		}
-		if out, err := f.Git(t, "", tok, "ls-remote", f.url("contract-service")); err == nil {
-			t.Errorf("%s: ls-remote answered %s", name, out)
-		}
-	}
-}
-
-func TestNoSyncClientAdmitsNoSyncToken(t *testing.T) {
-	f := startWithBrowse(t, func(c *config.Config) { c.SyncClient = "" })
-	if res, _ := f.Request(t, "GET", "/git", syncToken(t, f), ""); res.StatusCode != 403 {
-		t.Fatalf("GET /git: %d", res.StatusCode)
-	}
-}
-
-func TestTheSyncSkipsTheRefRulesButNeverForces(t *testing.T) {
+func TestQitsSystemSkipsTheRefRulesButNeverForces(t *testing.T) {
 	f := startWithBrowse(t, func(c *config.Config) { c.ProtectDefaultBranch = true })
 	f.provision(t)
 	f.seed(t)
-	sync := syncToken(t, f)
+	sync := f.system
 	dir := t.TempDir()
 	f.MustGit(t, "", sync, "clone", "-q", f.url("contract-service"), dir)
 	git := func(args ...string) (string, error) { return f.Git(t, dir, sync, args...) }

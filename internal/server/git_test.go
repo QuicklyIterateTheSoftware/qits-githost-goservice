@@ -132,13 +132,17 @@ func TestAPushNamesItsCause(t *testing.T) {
 	if evs[0].Name != events.PublishTag || !strings.Contains(string(payload), `"annotated":true`) || !strings.Contains(string(payload), `"taggerName":"Test"`) {
 		t.Fatalf("%s %s", evs[0].Name, payload)
 	}
-	f.MustGit(t, dir, f.system, "push", "-q", "origin", ":refs/tags/2026.101.120000", "HEAD:refs/heads/side")
+	// No push deletes a tag (qits:system's hard limits); the whole push is refused.
+	if out, err := f.Git(t, dir, f.system, "push", "origin", ":refs/tags/2026.101.120000", "HEAD:refs/heads/side"); err == nil || !strings.Contains(out, "never deletes a protected ref: refs/tags/2026.101.120000") {
+		t.Fatalf("tag delete: %v %s", err, out)
+	}
+	f.MustGit(t, dir, f.system, "push", "-q", "origin", "HEAD:refs/heads/side")
 	f.MustGit(t, dir, f.system, "push", "-q", "origin", ":refs/heads/side")
 	var got []string
 	for _, e := range f.Bus.Take() {
 		got = append(got, e.Name)
 	}
-	if strings.Join(got, ",") != "SCMDeleteTag,SCMPublishCommit,SCMDeleteBranch" {
+	if strings.Join(got, ",") != "SCMPublishCommit,SCMDeleteBranch" {
 		t.Fatalf("events %v", got)
 	}
 }
@@ -147,7 +151,7 @@ func TestAPersonPushesOnlyExternalBranches(t *testing.T) {
 	f := start(t, nil)
 	f.provision(t)
 	f.seed(t)
-	person := f.Idp.Mint(t, []string{"qits:admin", "qits:system"}, map[string]any{"credential_type": "cli"})
+	person := f.Idp.Mint(t, []string{"qits:admin"}, map[string]any{"credential_type": "cli"})
 	dir := t.TempDir()
 	f.MustGit(t, "", person, "clone", "-q", f.url("contract-service"), dir)
 	os.WriteFile(filepath.Join(dir, "c.txt"), []byte("c\n"), 0o644)
@@ -164,7 +168,7 @@ func TestAnAgentPushesOnlyItsBranches(t *testing.T) {
 	f := start(t, nil)
 	f.provision(t)
 	f.seed(t)
-	agent := f.Idp.Mint(t, []string{"qits:agent", "qits:system"}, map[string]any{"git_refs": []string{"refs/heads/ticket/qits-1-*"}})
+	agent := f.Idp.Mint(t, []string{"qits:agent"}, map[string]any{"git_refs": []string{"refs/heads/ticket/qits-1-*"}})
 	dir := t.TempDir()
 	f.MustGit(t, "", agent, "clone", "-q", f.url("contract-service"), dir)
 	f.MustGit(t, dir, agent, "commit", "-q", "--allow-empty", "-m", "feat(qits-1): x")
@@ -174,20 +178,26 @@ func TestAnAgentPushesOnlyItsBranches(t *testing.T) {
 	f.MustGit(t, dir, agent, "push", "-q", "origin", "HEAD:refs/heads/ticket/qits-1-fix")
 }
 
+// pusher may push every branch but is not qits:system, so every rule holds.
+func pusher(t *testing.T, f *fixture) string {
+	return f.Idp.Mint(t, []string{"qits:agent"}, map[string]any{"git_refs": []string{"refs/heads/*"}})
+}
+
 func TestCommitMessagesAreChecked(t *testing.T) {
 	f := start(t, nil)
 	f.provision(t)
 	f.seed(t)
+	p := pusher(t, f)
 	dir := t.TempDir()
-	f.MustGit(t, "", f.system, "clone", "-q", f.url("contract-service"), dir)
-	f.MustGit(t, dir, f.system, "commit", "-q", "--allow-empty", "-m", "fix things")
-	out, err := f.Git(t, dir, f.system, "push", "origin", "HEAD:refs/heads/x")
+	f.MustGit(t, "", p, "clone", "-q", f.url("contract-service"), dir)
+	f.MustGit(t, dir, p, "commit", "-q", "--allow-empty", "-m", "fix things")
+	out, err := f.Git(t, dir, p, "push", "origin", "HEAD:refs/heads/x")
 	if err == nil || !strings.Contains(out, "These commits do not:") || !strings.Contains(out, "fix things") {
 		t.Fatalf("%v %s", err, out)
 	}
 	f.Bus.Take()
-	f.MustGit(t, dir, f.system, "commit", "-q", "--amend", "--allow-empty", "-m", "fix(qits-2): things")
-	f.MustGit(t, dir, f.system, "push", "-q", "origin", "HEAD:refs/heads/x")
+	f.MustGit(t, dir, p, "commit", "-q", "--amend", "--allow-empty", "-m", "fix(qits-2): things")
+	f.MustGit(t, dir, p, "push", "-q", "origin", "HEAD:refs/heads/x")
 	if evs := f.Bus.Take(); len(evs) != 1 {
 		t.Fatalf("events %v", evs)
 	}
@@ -200,11 +210,12 @@ func TestTheDefaultBranchIsProtected(t *testing.T) {
 	})
 	f.provision(t)
 	f.seed(t) // creating main is allowed
+	p := pusher(t, f)
 	dir := t.TempDir()
-	f.MustGit(t, "", f.system, "clone", "-q", f.url("contract-service"), dir)
-	f.MustGit(t, dir, f.system, "commit", "-q", "--allow-empty", "-m", "feat(qits-4): x")
+	f.MustGit(t, "", p, "clone", "-q", f.url("contract-service"), dir)
+	f.MustGit(t, dir, p, "commit", "-q", "--allow-empty", "-m", "feat(qits-4): x")
 	f.Bus.Take()
-	out, err := f.Git(t, dir, f.system, "push", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/other")
+	out, err := f.Git(t, dir, p, "push", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/other")
 	if err == nil || !strings.Contains(out, "protected ref refs/heads/main: updating it directly is refused") {
 		t.Fatalf("%v %s", err, out)
 	}
@@ -212,12 +223,19 @@ func TestTheDefaultBranchIsProtected(t *testing.T) {
 	if evs := f.Bus.Take(); len(evs) != 1 || !strings.Contains(mustJSON(evs[0].Payload), `"branch":"other"`) {
 		t.Fatalf("events %+v", evs)
 	}
-	f.MustGit(t, dir, f.system, "push", "-q", "-o", "qits.release", "origin", "HEAD:refs/heads/main")
-	f.MustGit(t, dir, f.system, "commit", "-q", "--amend", "--allow-empty", "-m", "feat(qits-4): y")
-	if out, err := f.Git(t, dir, f.system, "push", "-f", "-o", "qits.release", "origin", "HEAD:refs/heads/main"); err == nil || !strings.Contains(out, "fast-forward only") {
+	f.MustGit(t, dir, p, "push", "-q", "-o", "qits.release", "origin", "HEAD:refs/heads/main")
+	f.MustGit(t, dir, p, "commit", "-q", "--amend", "--allow-empty", "-m", "feat(qits-4): y")
+	if out, err := f.Git(t, dir, p, "push", "-f", "-o", "qits.release", "origin", "HEAD:refs/heads/main"); err == nil || !strings.Contains(out, "fast-forward only") {
 		t.Fatalf("%v %s", err, out)
 	}
-	f.MustGit(t, dir, f.system, "push", "-q", "-f", "-o", "qits.token=secret", "origin", "HEAD:refs/heads/main")
+	// The push token is qits:system's only, and qits:system skips the seatbelt.
+	if out, err := f.Git(t, dir, p, "push", "-f", "-o", "qits.token=secret", "origin", "HEAD:refs/heads/main"); err == nil {
+		t.Fatalf("token bypass by a non-system credential: %s", out)
+	}
+	f.MustGit(t, dir, f.system, "fetch", "-q", "origin", "main")
+	f.MustGit(t, dir, f.system, "reset", "-q", "--hard", "FETCH_HEAD")
+	f.MustGit(t, dir, f.system, "commit", "-q", "--allow-empty", "-m", "no accepted form")
+	f.MustGit(t, dir, f.system, "push", "-q", "origin", "HEAD:refs/heads/main")
 }
 
 func mustJSON(v any) string {
@@ -229,10 +247,19 @@ func TestTheStorageSchemeIsTheStorageClients(t *testing.T) {
 	f := start(t, func(c *config.Config) { c.ContentReaders = []string{"qits:deployer"} })
 	f.provision(t)
 	f.seed(t)
+	agent := f.Idp.Mint(t, []string{"qits:agent", "qits:admin"}, nil)
+	client := f.Idp.Mint(t, []string{"qits:agent", "clients/" + storage}, nil)
 	for _, path := range []string{"/git", "/git/" + repoID, "/git/" + repoID + "/names", "/git/" + repoID + "/info/refs?service=git-upload-pack", "/git/" + repoID + "/blob/main/README.md"} {
-		res, body := f.Request(t, "GET", path, f.system, "")
+		res, body := f.Request(t, "GET", path, agent, "")
 		if res.StatusCode != 403 || !strings.Contains(body, "clients/"+storage) {
+			t.Errorf("%s as qits:agent: %d %s", path, res.StatusCode, body)
+		}
+		// qits:system may use every API (owner ruling).
+		if res, body := f.Request(t, "GET", path, f.system, ""); res.StatusCode != 200 {
 			t.Errorf("%s as qits:system: %d %s", path, res.StatusCode, body)
+		}
+		if res, body := f.Request(t, "GET", path, client, ""); res.StatusCode == 403 {
+			t.Errorf("%s as the storage client: %d %s", path, res.StatusCode, body)
 		}
 	}
 	reader := f.Idp.Mint(t, []string{"qits:agent", "qits:deployer"}, nil)
@@ -353,7 +380,7 @@ func TestTheAdvertisementSpeaksProtocolV2(t *testing.T) {
 
 func TestNoStorageClientRefusesTheStorageScheme(t *testing.T) {
 	f := start(t, func(c *config.Config) { c.StorageClient = "" })
-	for _, bearer := range []string{f.storage, f.system} {
+	for _, bearer := range []string{f.Idp.Mint(t, []string{"qits:agent", "clients/" + storage}, nil), f.Idp.Mint(t, []string{"qits:agent"}, nil)} {
 		for _, path := range []string{"/git", "/git/" + repoID, "/git/" + repoID + "/blob/main/README.md"} {
 			if res, _ := f.Request(t, "GET", path, bearer, ""); res.StatusCode != 403 {
 				t.Errorf("%s: %d, want 403", path, res.StatusCode)

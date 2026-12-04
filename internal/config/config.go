@@ -26,11 +26,6 @@ type Config struct {
 	// <QITS_ENVIRONMENT or dev>-qits-projects, as the Java githost's prod
 	// profile).
 	StorageClient string
-	// SyncClient is the service client whose commissioned githost-sync
-	// token is the githost sync credential (qits-3140, temporary). It
-	// defaults to <QITS_ENVIRONMENT or dev>-qits-maintenance; the Java
-	// githost's key is qits.githost.sync-client. Empty refuses to start.
-	SyncClient string
 	// ContentReaders are the roles also admitted to the id-addressed blob
 	// and tree reads (QITS_GITHOST_CONTENT_READERS, comma-separated).
 	ContentReaders []string
@@ -80,7 +75,6 @@ func Load() (Config, error) {
 		DataDir:              get("QITS_GITHOST_DATA_DIR", "/data"),
 		Git:                  get("QITS_GITHOST_GIT", "git"),
 		StorageClient:        env + "-qits-projects",
-		SyncClient:           env + "-qits-maintenance",
 		ContentReaders:       list(os.Getenv("QITS_GITHOST_CONTENT_READERS")),
 		PushToken:            os.Getenv("QITS_REPOSITORIES_GIT_PUSH_TOKEN"),
 		AuthorName:           get("QITS_GIT_AUTHOR_NAME", "qits"),
@@ -91,13 +85,7 @@ func Load() (Config, error) {
 	if v, ok := os.LookupEnv("QITS_GITHOST_STORAGE_CLIENT"); ok {
 		c.StorageClient = strings.TrimSpace(v)
 	}
-	if v, ok := os.LookupEnv("QITS_GITHOST_SYNC_CLIENT"); ok {
-		c.SyncClient = strings.TrimSpace(v)
-	}
 	var err error
-	if c.SyncClient == "" {
-		return c, fmt.Errorf("QITS_GITHOST_SYNC_CLIENT is empty: name the service client that commissions the githost sync credential")
-	}
 	if c.StorageClient == "" {
 		return c, fmt.Errorf("QITS_GITHOST_STORAGE_CLIENT is empty: the id-addressed scheme would have no owner; name the storage client")
 	}

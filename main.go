@@ -100,7 +100,7 @@ func run() error {
 		Logger:        telemetry.Logger("eventstream"),
 		// Which githost announced a push, so the sync task (qits-3140) can tell
 		// the two apart.
-		Publisher: publisher(),
+		Publisher: Publisher,
 	})
 	if err != nil {
 		return err
@@ -120,7 +120,7 @@ func run() error {
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
-		Auth:      &access.Authenticator{Verifier: auth.NewValidator(), SyncClient: cfg.SyncClient},
+		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
 		Announcer: &events.Announcer{Bus: bus, Log: log},
 		Log:       log,
 	}
@@ -176,10 +176,6 @@ func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error)
 	}, nil
 }
 
-// publisher names this service on the events it publishes.
-func publisher() string {
-	if p := os.Getenv("QITS_EVENTSTREAM_PUBLISHER"); p != "" {
-		return p
-	}
-	return "qits-githost-goservice"
-}
+// Publisher names this service on every event it publishes: its application
+// name, fixed. qits-maintenance's go-publisher setting takes this value.
+const Publisher = "qits-githost-goservice"

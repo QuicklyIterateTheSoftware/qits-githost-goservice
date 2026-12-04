@@ -46,69 +46,13 @@ const (
 	RuleGitRefs        Rule = "GIT_REFS"
 	RuleGitRefPattern  Rule = "GIT_REF_PATTERN"
 	RulePerson         Rule = "PERSON"
-	RuleServiceClient  Rule = "SERVICE_CLIENT"
 	RuleUnscopedClient Rule = "UNSCOPED_CLIENT"
 	RuleNone           Rule = "NONE"
 	RuleDeskAdmin      Rule = "DESK_ADMIN"
-	// RuleSync is the githost sync credential (qits-3140, temporary): it
-	// bypasses every ref rule except SyncRules.
-	RuleSync Rule = "SYNC"
+	// RuleSystem is a qits:system bearer (owner ruling): it skips every ref
+	// rule except SystemRules.
+	RuleSystem Rule = "SYSTEM"
 )
-
-// SyncContextKind is the context_kind claim of the githost sync credential,
-// a token with no roles that the qits-maintenance sync task pushes with.
-const SyncContextKind = "githost-sync"
-
-// CommissionedByClaim names the service client that commissioned a token
-// (OAuth's authorized party). The sync credential counts only when it equals
-// the configured sync client. qits-idp must stamp it on a commissioned
-// token; until it does, no token is the sync's.
-const CommissionedByClaim = "azp"
-
-// SyncHolder is what a refusal calls the sync credential.
-const SyncHolder = "the githost sync credential"
-
-// SyncRefusal is the answer to a githost-sync token that is not the sync's.
-const SyncRefusal = "a githost-sync token that the sync client did not commission, or that carries a role or git_refs, may do nothing"
-
-// SyncVerdict is what one credential is, as far as the sync goes.
-type SyncVerdict int
-
-const (
-	// NotSync is any other credential: the ordinary rules decide.
-	NotSync SyncVerdict = iota
-	// Sync is the sync's own credential.
-	Sync
-	// SyncRefused is a githost-sync token that is not the sync's: it may do
-	// nothing, rather than fall to the ordinary rules.
-	SyncRefused
-)
-
-// SyncVerdictOf decides whether a token is the sync's. It is when its
-// context_kind is githost-sync, syncClient commissioned it (the azp claim),
-// its only role is its own clients/<sub> and it has no git_refs claim. A
-// githost-sync token that fails any of these is SyncRefused. An empty
-// syncClient admits no token.
-func SyncVerdictOf(roles []string, claims map[string]any, syncClient string) SyncVerdict {
-	if kind, _ := claims[ContextKindClaim].(string); kind != SyncContextKind {
-		return NotSync
-	}
-	client := strings.TrimSpace(syncClient)
-	by, _ := claims[CommissionedByClaim].(string)
-	if client == "" || by != client {
-		return SyncRefused
-	}
-	if _, ok := claims[GitRefsClaim]; ok {
-		return SyncRefused
-	}
-	sub, _ := claims["sub"].(string)
-	for _, role := range roles {
-		if sub == "" || role != "clients/"+sub {
-			return SyncRefused
-		}
-	}
-	return Sync
-}
 
 // Scope is what one push's credential may move. It is decided at the HTTP
 // boundary and handed to the receive hooks as a value (JSON in the
@@ -127,8 +71,6 @@ type Credential struct {
 	Roles []string
 	// Claims is the token's whole payload.
 	Claims map[string]any
-	// SyncClient is the client whose githost-sync token is the sync's.
-	SyncClient string
 }
 
 func (c *Credential) hasRole(role string) bool { return c != nil && slices.Contains(c.Roles, role) }
@@ -153,11 +95,8 @@ func ScopeOf(c *Credential) Scope {
 	if c == nil {
 		return Nothing()
 	}
-	switch SyncVerdictOf(c.Roles, c.Claims, c.SyncClient) {
-	case Sync:
-		return Scope{Rule: RuleSync, Holder: SyncHolder, Refs: []string{}}
-	case SyncRefused:
-		return Scope{Rule: RuleNone, Holder: SyncHolder, Refs: []string{}, Problem: SyncRefusal}
+	if c.hasRole(SystemRole) {
+		return Scope{Rule: RuleSystem, Holder: "a qits:system credential", Refs: []string{}}
 	}
 	if c.hasRole(DeskAdminRole) {
 		return Scope{Rule: RuleDeskAdmin, Holder: DeskAdminRole, Refs: []string{}, Problem: DeskAdminRefusal}
@@ -179,9 +118,6 @@ func ScopeOf(c *Credential) Scope {
 	}
 	if _, ok := c.Claims[CredentialTypeClaim]; ok {
 		return Scope{Rule: RulePerson, Holder: "a person's credential", Refs: []string{ExternalBranchPattern}}
-	}
-	if c.hasRole(SystemRole) {
-		return Scope{Rule: RuleServiceClient, Holder: "a platform service client", Refs: []string{}}
 	}
 	return Scope{Rule: RuleUnscopedClient, Holder: "this credential", Refs: []string{}, Problem: UnscopedClientRefusal}
 }
@@ -208,17 +144,17 @@ func gitRefs(claim any) Scope {
 	return Scope{Rule: RuleGitRefs, Holder: holder, Refs: refs}
 }
 
-// Unrestricted reports the platform service client row: it may push any ref.
-func (s Scope) Unrestricted() bool { return s.Rule == RuleServiceClient }
+// Unrestricted reports the qits:system row: it may push any ref.
+func (s Scope) Unrestricted() bool { return s.Rule == RuleSystem }
 
 // TokenBypassAllowed reports whether `-o qits.token=` may be honoured: only
-// for a platform service client.
-func (s Scope) TokenBypassAllowed() bool { return s.Rule == RuleServiceClient }
+// for qits:system, which skips the seatbelt anyway.
+func (s Scope) TokenBypassAllowed() bool { return s.Rule == RuleSystem }
 
 // AdmitsMaintenance reports whether ref is outside refs/heads/maintenance/
 // or listed exactly for a maintenance bump run.
 func (s Scope) AdmitsMaintenance(ref string) bool {
-	return !strings.HasPrefix(ref, MaintenanceBranchPrefix) || slices.Contains(s.MaintenanceRefs, ref)
+	return s.Unrestricted() || !strings.HasPrefix(ref, MaintenanceBranchPrefix) || slices.Contains(s.MaintenanceRefs, ref)
 }
 
 // Permits reports whether the scope covers ref.

@@ -28,8 +28,8 @@ func refs(list ...string) []any {
 
 func update(ref string) Command { return Command{Old: sha1, New: sha2, Ref: ref} }
 
-func TestGitRefsDecideWhateverTheRoles(t *testing.T) {
-	for _, roles := range [][]string{{"qits:agent"}, {"qits:system"}, {"qits:admin", "qits:system"}} {
+func TestGitRefsDecideWhateverTheRolesButSystem(t *testing.T) {
+	for _, roles := range [][]string{{"qits:agent"}, {"qits:admin"}, {"qits:ci-run", "qits:agent"}} {
 		s := ScopeOf(cred(roles, map[string]any{GitRefsClaim: refs("refs/heads/t-1-*")}))
 		if s.Rule != RuleGitRefs || !s.Permits("refs/heads/t-1-fix") || s.Permits("refs/heads/main") {
 			t.Errorf("roles %v: %+v", roles, s)
@@ -68,7 +68,7 @@ func TestAnEmptyListPushesNothing(t *testing.T) {
 
 func TestAnUnreadableListPushesNothing(t *testing.T) {
 	for _, claim := range []any{"refs/heads/x", []any{"refs/heads/x", 3.0}} {
-		s := ScopeOf(cred([]string{"qits:system"}, map[string]any{GitRefsClaim: claim}))
+		s := ScopeOf(cred([]string{"qits:agent"}, map[string]any{GitRefsClaim: claim}))
 		if s.Problem != UnreadableGitRefsRefusal {
 			t.Errorf("%v: %+v", claim, s)
 		}
@@ -85,7 +85,7 @@ func TestGitRefsComeBeforeThePatternAndThePersonRule(t *testing.T) {
 }
 
 func TestWorkstationPattern(t *testing.T) {
-	for _, roles := range [][]string{nil, {"qits:system"}, {"qits:admin"}} {
+	for _, roles := range [][]string{nil, {"qits:agent"}, {"qits:admin"}} {
 		s := ScopeOf(cred(roles, map[string]any{GitRefPatternClaim: ExternalBranchPattern}))
 		if s.Rule != RuleGitRefPattern || !s.Permits("refs/heads/external/x") || s.Permits("refs/heads/main") {
 			t.Errorf("%v: %+v", roles, s)
@@ -102,8 +102,8 @@ func TestWorkstationPattern(t *testing.T) {
 	}
 }
 
-func TestACliTokenIsAPersonWhateverTheRoles(t *testing.T) {
-	for _, roles := range [][]string{nil, {"qits:system"}, {"qits:admin", "qits:system"}} {
+func TestACliTokenIsAPersonWhateverTheRolesButSystem(t *testing.T) {
+	for _, roles := range [][]string{nil, {"qits:agent"}, {"qits:admin"}} {
 		s := ScopeOf(cred(roles, map[string]any{CredentialTypeClaim: "cli"}))
 		if s.Rule != RulePerson {
 			t.Fatalf("%v: %+v", roles, s)
@@ -128,15 +128,15 @@ func TestClientTokens(t *testing.T) {
 	}
 	s := ScopeOf(cred([]string{"qits:system"}, nil))
 	if !s.Unrestricted() || !s.TokenBypassAllowed() || RejectOutsideScope([]Command{update("refs/heads/main"), update("refs/tags/x")}, s) != nil {
-		t.Errorf("service client: %+v", s)
+		t.Errorf("qits:system: %+v", s)
 	}
 	if ScopeOf(cred([]string{"qits:agent"}, map[string]any{GitRefsClaim: refs("refs/heads/a")})).TokenBypassAllowed() {
-		t.Error("only rule four may use the push token")
+		t.Error("only qits:system may use the push token")
 	}
 }
 
 func TestADeskAdminNeverPushes(t *testing.T) {
-	s := ScopeOf(cred([]string{DeskAdminRole, "qits:agent", "qits:system"}, map[string]any{GitRefsClaim: refs("refs/heads/*")}))
+	s := ScopeOf(cred([]string{DeskAdminRole, "qits:agent", "qits:desk"}, map[string]any{GitRefsClaim: refs("refs/heads/*")}))
 	got := RejectOutsideScope([]Command{update("refs/heads/a"), update(MaintenanceAutomationPrefix + "x")}, s)
 	if len(got) != 2 || got[0].Reason != DeskAdminRefusal || got[1].Reason != DeskAdminRefusal {
 		t.Fatalf("%+v", got)
@@ -179,12 +179,14 @@ func TestMaintenanceBranches(t *testing.T) {
 	if RejectOutsideScope([]Command{update(branch)}, ScopeOf(agent)) == nil {
 		t.Error("agent pushed a maintenance branch")
 	}
+	// qits:system skips the maintenance prefix (owner ruling).
 	system := ScopeOf(cred([]string{"qits:system"}, nil))
-	if RejectOutsideScope([]Command{update(branch)}, system) == nil || RejectOutsideScope([]Command{update("refs/heads/main")}, system) != nil {
-		t.Error("service client: refused on maintenance, unrestricted elsewhere")
+	if RejectOutsideScope([]Command{update(branch), update(group), update("refs/heads/main")}, system) != nil {
+		t.Error("qits:system was refused a maintenance branch")
 	}
-	mixed := RejectOutsideScope([]Command{update("refs/heads/main"), update(branch)}, system)
-	if len(mixed) != 2 || !strings.HasPrefix(mixed[0].Reason, "refused with the whole push, because "+branch) {
+	// Any other credential's maintenance breach refuses the whole push.
+	mixed := RejectOutsideScope([]Command{update(branch), update(group)}, ScopeOf(bumpRun(branch, group)))
+	if len(mixed) != 2 || !strings.HasPrefix(mixed[0].Reason, "refused with the whole push, because "+group) {
 		t.Errorf("mixed: %+v", mixed)
 	}
 }

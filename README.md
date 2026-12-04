@@ -31,26 +31,24 @@ The behaviour of each route is the Java githost's; its README is the long form.
 - **A caller proves itself with an idp bearer**: `Authorization: Bearer`, or a JWT as the HTTP Basic
   password (what git's credential helpers send). `/git/**` admits `qits:admin`, `qits:admin-agent`,
   `qits:system`, `qits:git:external`, `qits:agent`, `qits:ci-run`. A 401 offers Basic and Bearer.
-- **The storage scheme `/git/<id>` belongs to the storage client**: only the self-role
-  `clients/<QITS_GITHOST_STORAGE_CLIENT>` opens it (the content reads also admit
+- **`qits:system` may use every API**, the storage scheme included (owner ruling).
+- **The storage scheme `/git/<id>` belongs to the storage client**: besides `qits:system`, only the
+  self-role `clients/<QITS_GITHOST_STORAGE_CLIENT>` opens it (the content reads also admit
   `QITS_GITHOST_CONTENT_READERS`). There is no open mode: the service refuses to start without a
   storage client, and the guard refuses the scheme should it ever be empty. (The Java githost leaves
   the scheme open when its key is unset; this one does not, owner ruling.)
-- **The githost sync credential** (qits-3140, temporary): a token of `context_kind` `githost-sync`
-  whose `azp` names `QITS_GITHOST_SYNC_CLIENT`, whose only role is its own `clients/<sub>`, and
-  that has no `git_refs`. It reaches `/git/**` and the storage scheme (never `DELETE /git/<id>`,
-  never a content read, never the REST API) and skips the ref rules below except the sync rules. A
-  `githost-sync` token that fails any of these checks may do nothing at all. qits-idp does not stamp
-  `azp` on commissioned tokens yet, so until it does no token is the sync's.
-- **Which refs a push may move** comes from the credential's scope, never its roles: `git_refs`,
+- **A push by a `qits:system` bearer** skips the scope, the maintenance prefix, the seatbelt and the
+  message check below (owner ruling). Only the hard limits hold, and one breach refuses the whole
+  push: no non-fast-forward update, no update of a tag, no delete of the default branch, `main`,
+  `release/*` or a tag.
+- **Which refs any other push may move** comes from the credential's scope: `git_refs`,
   then `git_ref_pattern` / `qits:git:external` (only `refs/heads/external/*`), then a person's CLI
-  token (only `refs/heads/external/*`), then a `qits:system` client (anything), else nothing.
+  token (only `refs/heads/external/*`), else nothing.
   `qits:desk-admin` never pushes; `refs/heads/maintenance/automations/*` only for a bump run's exact
   entry. A push outside the scope is refused whole.
 - **The default branch's seatbelt** (`QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, default true, or
   a row in `repository_protection`) refuses updating or deleting HEAD's branch, unless
-  `-o qits.release` and a fast-forward, or `-o qits.token=<QITS_REPOSITORIES_GIT_PUSH_TOKEN>` from a
-  platform service client. Only that ref is refused; the rest of the push lands.
+  `-o qits.release` and a fast-forward. Only that ref is refused; the rest of the push lands.
 - **Every new commit's message has an accepted form** (`internal/refrules/messages.go`, the shared
   vectors in `internal/refrules/testdata`). A repository with no ref adopts its history unchecked.
 
@@ -72,8 +70,10 @@ After a push, and after every ref move of a REST primitive, the service publishe
 `SCMPublishTag`, `SCMDeleteBranch` and `SCMDeleteTag` with the Java githost's payloads, through
 qits-eventstream-golib (its outbox keeps what qits-events could not take). `projectId` and
 `repoName` are the address the push arrived on, left out on the id scheme. A push's
-`X-Qits-Causation-Id` becomes each event's parent. The publisher is `qits-githost-goservice`
-(`QITS_EVENTSTREAM_PUBLISHER` overrides it), so the sync task can tell the two githosts apart.
+`X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
+the application name.
+qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two
+githosts apart.
 
 The events go out after git has answered the client, as the Java githost's post-receive did; a
 crash in that moment loses them, and the sync's full reconcile (qits-3140) catches it.
@@ -84,7 +84,6 @@ crash in that moment loses them, and the sync's full reconcile (qits-3140) catch
 |---|---|
 | `QITS_GITHOST_DATA_DIR` | The volume: `repositories/<id>.git` and `state/` (hooks, push scratch). Default `/data`. |
 | `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects`. |
-| `QITS_GITHOST_SYNC_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-maintenance`. Java: `qits.githost.sync-client`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |
