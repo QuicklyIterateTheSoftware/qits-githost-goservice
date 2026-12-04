@@ -40,7 +40,7 @@ func Register(mux app.Mux, d *app.Deps) {
 	store := &loc.Store{Deps: d}
 	a := &api{d: d, loc: store, indexer: &loc.Indexer{Repos: d.Repos, Store: store, Log: d.Log}}
 	if d.Announcer != nil {
-		d.Announcer.Listener = a.indexer
+		d.Announcer.Listeners = append(d.Announcer.Listeners, a.indexer)
 	}
 
 	// The catalogue is open to everyone: it answers ids only.

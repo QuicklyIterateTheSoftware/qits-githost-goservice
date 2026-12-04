@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +26,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
+	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
@@ -74,6 +76,7 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	pool.Patience = cfg.DBRetryDeadline
 	if _, err := db.Migrate(ctx, pool, migrations.FS, db.MigrateOptions{}); err != nil {
 		return err
 	}
@@ -87,6 +90,7 @@ func run() error {
 		return err
 	}
 	defer esdb.Close()
+	esdb.Patience = cfg.DBRetryDeadline
 	if _, err := db.Migrate(ctx, esdb, eventstream.Migrations, db.MigrateOptions{}); err != nil {
 		return err
 	}
@@ -115,18 +119,30 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	repacker := &maintenance.Repacker{
+		Store: repos, Log: log, Debounce: cfg.RepackDebounce, Interval: cfg.RepackInterval,
+		Lock: repackLock(pool),
+	}
+	go repacker.Run(ctx)
+
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
 		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
-		Announcer: &events.Announcer{Bus: bus, Log: log},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker}},
 		Log:       log,
 	}
 
+	// What a crash left behind: unannounced pushes, scratch directories.
+	// Again every few minutes, for a push whose events could not be stored.
+	server.Recover(ctx, d, cfg.StateDir())
+	go every(ctx, 5*time.Minute, func() { server.Recover(ctx, d, cfg.StateDir()) })
+
 	var probes health.Registry
 	probes.AddReadiness("database", pool.Ping)
+	probes.AddReadiness("eventstream database", esdb.Ping)
 	probes.AddReadiness("repositories", func(context.Context) error {
 		_, err := os.Stat(cfg.ReposDir())
 		return err
@@ -150,6 +166,40 @@ func run() error {
 	return srv.Shutdown(stopCtx)
 }
 
+// repackLock is a postgres advisory lock on this service's database, which
+// every process of the service shares: one repack at a time across a
+// start-first deploy's two processes.
+func repackLock(pool *db.Pool) func(context.Context) (func(), bool, error) {
+	return func(ctx context.Context) (func(), bool, error) {
+		conn, err := pool.Acquire(ctx)
+		if err != nil {
+			return nil, false, err
+		}
+		var ok bool
+		if err := conn.QueryRow(ctx, "select pg_try_advisory_lock(hashtext('qits-githost-goservice:repack'))").Scan(&ok); err != nil || !ok {
+			conn.Release()
+			return nil, false, err
+		}
+		return func() {
+			_, _ = conn.Exec(context.Background(), "select pg_advisory_unlock(hashtext('qits-githost-goservice:repack'))")
+			conn.Release()
+		}, true, nil
+	}
+}
+
+func every(ctx context.Context, interval time.Duration, fn func()) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn()
+		}
+	}
+}
+
 // newBackend installs the hook scripts and returns the smart-HTTP backend.
 func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error) {
 	bin, err := os.Executable()
@@ -164,7 +214,12 @@ func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error)
 	if err := hooks.Install(hooksDir); err != nil {
 		return nil, err
 	}
+	major, minor, err := gitrepo.Version(git)
+	if err != nil {
+		return nil, fmt.Errorf("cannot read git's version: %w", err)
+	}
 	return &transport.Backend{
+		PackReuse:      gitrepo.PackReuse(major, minor),
 		Git:            git,
 		ReposDir:       cfg.ReposDir(),
 		StateDir:       cfg.StateDir(),

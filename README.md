@@ -21,7 +21,7 @@ until the cutover (qits-3154). The public repository url is the same on both: `/
 | `PUT`, `GET /git/<id>/names` | qits-projects states a repository's whole name set, ordered by `revision`. |
 | `/git/<id>/info/refs`, `…/git-upload-pack`, `…/git-receive-pack`, `…/blob/…`, `…/tree/…` | The same on the id-addressed storage scheme. |
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
-| `GET /githost/q/health/ready`, `…/live` | Health. |
+| `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
 
 The behaviour of each route is the Java githost's; its README is the long form.
@@ -72,8 +72,19 @@ the application name.
 qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two
 githosts apart.
 
-The events go out after git has answered the client, as the Java githost's post-receive did; a
-crash in that moment loses them, and the sync's full reconcile (qits-3140) catches it.
+**No push's events are lost to a crash.** Before git runs, the push's record (repository, address,
+causation, time) goes to disk in its state directory, and post-receive writes what moved there
+too, synced. The events are delivered or in the outbox before the push's response ends, as the Java
+githost's post-receive did. A push whose events could be neither delivered nor stored keeps its
+record. At start, and every five minutes, every record no running push holds (a flock) is announced
+again and removed (`server.Recover`). Each event's id derives from the push and the move, and its
+time and parent come from the record, so a replay sends the very same events, which qits-events
+takes once.
+
+**`-o qits.sync` publishes nothing.** The githost sync (qits-3140) copies pushes between the two
+githosts while both run; the copy must not announce the same push a second time on the shared bus.
+A push with that push option announces no events (the repacker and the line counter still hear of
+it). Only a `qits:system` caller may send it; anyone else's push is refused whole.
 
 ## Configuration
 
@@ -81,6 +92,9 @@ crash in that moment loses them, and the sync's full reconcile (qits-3140) catch
 |---|---|
 | `QITS_GITHOST_DATA_DIR` | The volume: `repositories/<id>.git` and `state/` (hooks, push scratch). Default `/data`. |
 | `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects`. |
+| `QITS_GITHOST_DB_RETRY_DEADLINE` | How long a database call waits out a database that is not there yet (the Java githost's `qits.githost.db-retry-deadline`). Default `15s`; `15S` and `PT15S` work too. |
+| `QITS_GITHOST_REPACK_DEBOUNCE` | How long a repository goes without a push before it is repacked. Default `1m`. |
+| `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |
@@ -91,17 +105,39 @@ crash in that moment loses them, and the sync's full reconcile (qits-3140) catch
 ## Memory
 
 The cap in `.config/qits/deployments.yml` covers the Go process and every git process it starts.
-git gets one pack thread and bounded caches per request (`internal/transport`). Measured on
-2026-12-04, RSS of the service process plus its git processes, freshly pushed repositories (no
-repack yet):
+git gets one pack thread and bounded caches per request (`internal/transport`), and maps at most
+16 MiB of a pack at a time (`core.packedGitLimit`).
 
-| Repository | Idle | Push | One clone | Three clones at once |
-|---|---|---|---|---|
-| qits-ci-service (82 MB of packs) | 17 MB | 57 MB | 65 MB | 159 MB |
-| qits-landing-app (1.45 GB of packs, 15 MB blobs) | 17 MB | 77 MB | 193 MB | 525 MB |
+**Repositories are kept repacked** (`internal/maintenance`): every reachable object in one pack
+with a reachability bitmap, unreachable ones in a cruft pack (dropped after two weeks), refs
+packed. A clone of such a repository sends the pack as it is stored (`pack.allowPackReuse`,
+`multi` from git 2.44 on) instead of counting and compressing every object, so its memory does
+not grow with the repository. A push marks its repository, which is repacked once no push has come
+for `QITS_GITHOST_REPACK_DEBOUNCE` (1m); every `QITS_GITHOST_REPACK_INTERVAL` (6h, and at start)
+every repository that is not one bitmapped pack yet is repacked. One repack runs at a time, with
+one thread and bounded caches, never inside a request.
 
-Before the bounded caches, three landing-app clones took 4.2 GB. The cap is 768m: three parallel
-clones of the largest repository (525 MB) fit with about 240 MB to spare.
+Measured on 2026-12-04, peak RSS, the Go process and its git processes apart. *Anon* is the
+processes' own memory; *file* is mapped files (the git binary, counted once per process, and the
+pack windows), which the kernel can reclaim.
+
+| | qits-ci-service (35 MB of packs) | qits-landing-app (1.5 GB of packs, 15 MB blobs) |
+|---|---|---|
+| Go process, idle and under load | 21-33 MB | 23-32 MB |
+| git, push of the whole history | 38 MB (anon 19) | 64 MB (anon 44) |
+| git, one clone, not repacked | 47 MB (anon 22) | 62 MB (anon 31) |
+| git, three clones, not repacked | 141 MB (anon 67) | 184 MB (anon 93) |
+| git, the repack itself | 42 MB (anon 22), 0.2 s | 58 MB (anon 32), 4.6 s |
+| git, one clone, repacked | 24 MB (anon 0) | 32 MB (anon 0) |
+| git, three clones, repacked | 68 MB (anon 2) | 98 MB (anon 2) |
+
+So after a repack a clone costs about 25-30 MB whatever the repository's size, almost all of it
+the git binary's own pages. Before the pack-window limit (128 MiB) a landing-app clone took 172 MB
+and three took 510 MB, nearly all mapped pack; before the bounded caches three took 4.2 GB.
+
+The cap is 512m. The worst case is a fresh push of the largest repository while three clones of it
+run before its repack, with the repack starting: about 340 MB with the Go process, leaving about
+170 MB.
 
 ## Building and tests
 

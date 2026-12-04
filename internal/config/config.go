@@ -46,6 +46,16 @@ type Config struct {
 	// Bootstrap is the short-lived bootstrap ingress (/bootstrap-git),
 	// off unless QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true.
 	Bootstrap Bootstrap
+	// RepackDebounce is how long a repository must go without a push
+	// before it is repacked (QITS_GITHOST_REPACK_DEBOUNCE, default 1m).
+	RepackDebounce time.Duration
+	// RepackInterval is how often every repository is checked and the
+	// unpacked ones repacked (QITS_GITHOST_REPACK_INTERVAL, default 6h).
+	RepackInterval time.Duration
+	// DBRetryDeadline is how long a database call waits out a database that
+	// is not there yet (QITS_GITHOST_DB_RETRY_DEADLINE, the Java githost's
+	// qits.githost.db-retry-deadline; default 15s; "15S" and "PT15S" too).
+	DBRetryDeadline time.Duration
 }
 
 // Bootstrap configures the /bootstrap-git ingress a cold boot uses before
@@ -97,6 +107,15 @@ func Load() (Config, error) {
 			return c, fmt.Errorf("QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE: %w", err)
 		}
 	}
+	if c.RepackDebounce, err = duration("QITS_GITHOST_REPACK_DEBOUNCE", time.Minute); err != nil {
+		return c, err
+	}
+	if c.DBRetryDeadline, err = duration("QITS_GITHOST_DB_RETRY_DEADLINE", 15*time.Second); err != nil {
+		return c, err
+	}
+	if c.RepackInterval, err = duration("QITS_GITHOST_REPACK_INTERVAL", 6*time.Hour); err != nil {
+		return c, err
+	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
 		return c, err
 	}
@@ -116,6 +135,19 @@ func get(name, def string) string {
 		return v
 	}
 	return def
+}
+
+func duration(name string, def time.Duration) (time.Duration, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return def, nil
+	}
+	// Quarkus spells durations 15S or PT15S.
+	d, err := time.ParseDuration(strings.TrimPrefix(strings.ToLower(v), "pt"))
+	if err != nil || d <= 0 {
+		return def, fmt.Errorf("%s: %q is not a positive duration such as 90s or 6h", name, v)
+	}
+	return d, nil
 }
 
 func boolean(name string, def bool) (bool, error) {

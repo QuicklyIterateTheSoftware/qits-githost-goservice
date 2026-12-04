@@ -21,10 +21,15 @@ exposure: private
 
 health_path: /githost/q/health/ready
 
-# STOP-FIRST: the repositories are plain directories on one volume, and two processes must never
-# write them at once. A deploy is a short outage of this host, which carries no traffic of its own
-# until a toggle points a consumer here.
-update_order: stop-first
+# START-FIRST: a deploy causes no outage. Two processes on the one volume are safe: git itself
+# locks every ref update and writes packs and objects under temporary names, so two http-backends on
+# one bare repository are as safe as two pushes to it. What this service adds is safe too: the
+# migrations take a postgres advisory lock; a repack takes another (one at a time across both
+# processes); the hook scripts are replaced by rename; a running push holds a flock on its state
+# directory, which the start-up recovery leaves alone; and the recovery removes create/delete
+# scratch directories only when they are an hour old. Both tasks must run on the node that holds
+# the volume, as with stop-first.
+update_order: start-first
 
 # THE REPOSITORIES, on disk: <volume>/repositories/<repoId>.git, one bare repository each. Nothing
 # of a repository is in a database. A private volume is named `<application>-<name>`, so this is
@@ -32,12 +37,13 @@ update_order: stop-first
 volumes: private:data:/data
 
 # THE MEMORY CEILING. The service is one Go process and the git processes it starts (http-backend,
-# upload-pack, pack-objects, receive-pack, index-pack), all in this container's cgroup. Measured on
-# 2026-12-04 (README.md, "Memory"): idle 17 MB; qits-ci-service (82 MB of packs) push 57 MB, one
-# clone 65 MB, three at once 159 MB; qits-landing-app (1.45 GB of packs, 15 MB JSON blobs) push
-# 77 MB, one clone 193 MB, three at once 525 MB. The Java githost ran at 1536m. 768m leaves real
-# headroom above the 525 MB peak; a cap close to the peak ends in OOM restarts.
-memory: 768m
+# upload-pack, pack-objects, receive-pack, index-pack, repack), all in this container's cgroup.
+# Measured on 2026-12-04 (README.md, "Memory"): the Go process 21-33 MB; on a repacked repository
+# a clone's git costs 24-32 MB whatever its size (anon 0), three at once 68-98 MB. The worst case
+# is three clones of the 1.5 GB qits-landing-app before its repack (184 MB) beside a push (64 MB)
+# and the repack (58 MB): about 340 MB with the Go process. 512m leaves about 170 MB of headroom;
+# a cap close to the peak ends in OOM restarts.
+memory: 512m
 
 # The service's own metadata database (the name index, protection overrides, line counts), the
 # eventstream outbox's database for the four push events, and its own idp service client.

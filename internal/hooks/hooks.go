@@ -27,6 +27,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -45,6 +46,8 @@ const (
 	EnvProtectedRef = "QITS_GITHOST_PROTECTED_REF"
 	// EnvPushToken is the configured -o qits.token= value.
 	EnvPushToken = "QITS_GITHOST_PUSH_TOKEN"
+	// EnvSystem is "true" when the pusher holds qits:system.
+	EnvSystem = "QITS_GITHOST_PUSH_SYSTEM"
 )
 
 // The files a push's state directory holds.
@@ -52,7 +55,21 @@ const (
 	rejectFile = "rejected.json"
 	// ReceivedFile lists every ref that moved: "<old> <new> <ref>" lines.
 	ReceivedFile = "received"
+	// SyncFile marks a push sent with -o qits.sync: it announces no events.
+	SyncFile = "sync"
 )
+
+// SyncOption is the push option of the githost sync (qits-3140): the push
+// copies history the other githost already announced, so this one publishes
+// no push events for it. Only a qits:system caller may send it.
+const SyncOption = "qits.sync"
+
+// NoVerdictRefusal is the update hook's answer when it finds no verdict of
+// pre-receive: it refuses rather than let an unchecked ref through.
+const NoVerdictRefusal = "refused: this push's checks left no verdict"
+
+// SyncRefusal is the answer to -o qits.sync from anyone but qits:system.
+const SyncRefusal = "-o " + SyncOption + " is for qits:system only; this push was refused"
 
 // Names are the hooks this package answers.
 var Names = []string{"pre-receive", "update", "post-receive"}
@@ -63,9 +80,26 @@ func Install(dir string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
+	// Written aside and renamed into place: during a start-first deploy the
+	// other process's git may be running these very scripts.
 	for _, name := range Names {
 		script := "#!/bin/sh\nexec \"$" + EnvBin + "\" hook " + name + " \"$@\"\n"
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
+		tmp, err := os.CreateTemp(dir, "."+name+"-*")
+		if err != nil {
+			return err
+		}
+		_, err = tmp.WriteString(script)
+		if cerr := tmp.Close(); err == nil {
+			err = cerr
+		}
+		if err == nil {
+			err = os.Chmod(tmp.Name(), 0o755)
+		}
+		if err == nil {
+			err = os.Rename(tmp.Name(), filepath.Join(dir, name))
+		}
+		if err != nil {
+			os.Remove(tmp.Name())
 			return err
 		}
 	}
@@ -131,6 +165,10 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	if slices.Contains(pushOptions(), SyncOption) && os.Getenv(EnvSystem) != "true" {
+		writeRefusals(stderr, []refrules.Refusal{{Ref: "(push option)", Reason: SyncRefusal}})
+		return 1, nil
+	}
 	s := scope()
 	if refused := refrules.RejectOutsideScope(commands, s); refused != nil {
 		writeRefusals(stderr, refused)
@@ -151,6 +189,11 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 		}
 		raw, _ := json.Marshal(reasons)
 		return 0, os.WriteFile(filepath.Join(os.Getenv(EnvState), rejectFile), raw, 0o600)
+	}
+	// The verdict is always written, empty when nothing is refused: the
+	// update hook refuses every ref when it finds none.
+	if err := os.WriteFile(filepath.Join(os.Getenv(EnvState), rejectFile), []byte("{}"), 0o600); err != nil {
+		return 1, err
 	}
 	return checkMessages(commands, stderr), nil
 }
@@ -270,9 +313,16 @@ func updateHook(args []string, stderr io.Writer) (int, error) {
 	if len(args) < 1 {
 		return 1, errors.New("update hook without a ref")
 	}
-	raw, err := os.ReadFile(filepath.Join(os.Getenv(EnvState), rejectFile))
+	// Fail closed: no state or no verdict refuses the ref, never allows it.
+	state := os.Getenv(EnvState)
+	if state == "" {
+		fmt.Fprintln(stderr, args[0]+": "+NoVerdictRefusal)
+		return 1, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(state, rejectFile))
 	if errors.Is(err, os.ErrNotExist) {
-		return 0, nil
+		fmt.Fprintln(stderr, args[0]+": "+NoVerdictRefusal)
+		return 1, nil
 	}
 	if err != nil {
 		return 1, err
@@ -293,13 +343,31 @@ func postReceive(stdin io.Reader) error {
 	if state == "" {
 		return nil
 	}
+	if slices.Contains(pushOptions(), SyncOption) {
+		if err := os.WriteFile(filepath.Join(state, SyncFile), nil, 0o600); err != nil {
+			return err
+		}
+	}
 	f, err := os.OpenFile(filepath.Join(state, ReceivedFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
-	defer f.Close()
-	_, err = io.Copy(f, stdin)
-	return err
+	if _, err := io.Copy(f, stdin); err != nil {
+		f.Close()
+		return err
+	}
+	// On disk before git answers: a restart replays it (server.Recover).
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
+	}
+	return f.Close()
+}
+
+// IsSync reports a push sent with -o qits.sync.
+func IsSync(state string) bool {
+	_, err := os.Stat(filepath.Join(state, SyncFile))
+	return err == nil
 }
 
 // Received reads the refs a push moved from its state directory.

@@ -8,6 +8,8 @@ package events
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -47,8 +49,8 @@ type Announcer struct {
 	Log *slog.Logger
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
-	// Listener hears of every move before the events go out; may be nil.
-	Listener PushListener
+	// Listeners hear of every move before the events go out.
+	Listeners []PushListener
 }
 
 // The payloads, field for field the Java records (bus/PostReceiveEvents).
@@ -103,17 +105,48 @@ type deleteTagPayload struct {
 	ReceivedAt string  `json:"receivedAt"`
 }
 
+// Push says how one push's moves are announced.
+type Push struct {
+	// ID names the push; each event's id derives from it and the move
+	// (EventID), so announcing the same push again publishes the same ids.
+	// Empty gives random ids.
+	ID string
+	// Parent is the parent event; empty takes the context's causation.
+	Parent string
+	// At is when the push was received; zero is now.
+	At time.Time
+	// Silent tells the listeners only: a sync push (-o qits.sync) copies
+	// history the other githost already announced.
+	Silent bool
+}
+
 // Announce publishes one event per moved branch or tag ref; other refs
 // (notes, for example) are not announced. A failure is logged and never
 // returned: an announcement must not fail the move it reports.
 func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command) int {
+	sent, _ := a.AnnouncePush(ctx, repo, addr, moves, Push{})
+	return sent
+}
+
+// AnnouncePush is Announce for one push. It returns an error when an event
+// could be neither delivered nor stored in the outbox, so the caller can
+// keep the push's record and announce it again later.
+func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command, p Push) (int, error) {
 	a.tellListener(addr, moves)
-	now := time.Now
-	if a.Now != nil {
-		now = a.Now
+	if p.Silent {
+		return 0, nil
 	}
-	receivedAt := now().UTC()
+	receivedAt := p.At
+	if receivedAt.IsZero() {
+		now := time.Now
+		if a.Now != nil {
+			now = a.Now
+		}
+		receivedAt = now()
+	}
+	receivedAt = receivedAt.UTC()
 	sent := 0
+	var failed error
 	for _, m := range moves {
 		e, err := Build(ctx, repo, addr, m, receivedAt)
 		if err != nil {
@@ -123,13 +156,29 @@ func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Addre
 		if e == nil {
 			continue
 		}
+		if p.ID != "" {
+			e.ID = EventID(p.ID, m)
+		}
+		e.ParentID = p.Parent
 		if _, err := a.Bus.Publish(ctx, *e); err != nil {
 			a.log().Error("could not publish", "event", e.Name, "repository", addr.RepoID, "ref", m.Ref, "error", err)
+			failed = err
 			continue
 		}
 		sent++
 	}
-	return sent
+	return sent, failed
+}
+
+// EventID is the id of the event for move m of push pushID: a version 8
+// UUID from their sha256, the same every time.
+func EventID(pushID string, m refrules.Command) string {
+	sum := sha256.Sum256([]byte(pushID + "\x00" + m.Ref + "\x00" + m.Old + "\x00" + m.New))
+	b := sum[:16]
+	b[6] = b[6]&0x0f | 0x80
+	b[8] = b[8]&0x3f | 0x80
+	h := hex.EncodeToString(b)
+	return h[0:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
 }
 
 func (a *Announcer) log() *slog.Logger {

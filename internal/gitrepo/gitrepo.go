@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -136,6 +137,35 @@ func (s *Store) command(ctx context.Context, dir string, env []string, args ...s
 	cmd.Dir = dir
 	cmd.Env = append(BaseEnv(), env...)
 	return cmd
+}
+
+// Version is git's version as major and minor, from `git version`.
+func Version(git string) (major, minor int, err error) {
+	out, err := exec.Command(git, "version").Output()
+	if err != nil {
+		return 0, 0, err
+	}
+	fields := strings.Fields(string(out))
+	if len(fields) < 3 {
+		return 0, 0, fmt.Errorf("git version said %q", out)
+	}
+	parts := strings.SplitN(fields[2], ".", 3)
+	if len(parts) < 2 {
+		return 0, 0, fmt.Errorf("git version said %q", out)
+	}
+	if major, err = strconv.Atoi(parts[0]); err == nil {
+		minor, err = strconv.Atoi(parts[1])
+	}
+	return major, minor, err
+}
+
+// PackReuse is the pack.allowPackReuse value git supports best: "multi"
+// from 2.44 on, else "true".
+func PackReuse(major, minor int) string {
+	if major > 2 || major == 2 && minor >= 44 {
+		return "multi"
+	}
+	return "true"
 }
 
 // BaseEnv is the environment every git process gets: this process's

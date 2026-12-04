@@ -25,54 +25,89 @@ func Count(ctx context.Context, repo *gitrepo.Repo, commit string) (string, erro
 	return string(raw), nil
 }
 
-// queueSize bounds the waiting scans. Past it a scan is dropped: the
-// per-repository /loc counts on a miss anyway, so a dropped scan costs
-// latency, never an answer.
-const queueSize = 1024
-
 // scanTimeout bounds one scan.
 const scanTimeout = 10 * time.Minute
 
 // Indexer counts commits on one goroutine of its own, off the request and
 // push paths, so the first read after a push finds the count stored. The
-// queue is in memory: a restart drops it, which is fine for the same reason.
+// waiting work is never dropped: it is coalesced per repository and branch,
+// so a newer tip of a branch replaces an older one still waiting, whose count
+// no reader would ask for first. It is in memory: a restart drops it, and
+// the per-repository /loc counts on a miss anyway.
 type Indexer struct {
 	Repos *gitrepo.Store
 	Store *Store
 	Log   *slog.Logger
 
-	once  sync.Once
-	queue chan Key
+	once    sync.Once
+	mu      sync.Mutex
+	pending map[string]Key
+	order   []string
+	wake    chan struct{}
+}
+
+func (ix *Indexer) put(slot string, k Key) {
+	ix.once.Do(func() {
+		ix.pending = map[string]Key{}
+		ix.wake = make(chan struct{}, 1)
+		go ix.run()
+	})
+	ix.mu.Lock()
+	if _, waiting := ix.pending[slot]; !waiting {
+		ix.order = append(ix.order, slot)
+	}
+	ix.pending[slot] = k
+	ix.mu.Unlock()
+	select {
+	case ix.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Enqueue hands one commit to the worker and returns at once.
 func (ix *Indexer) Enqueue(repoID, sha string) {
-	ix.once.Do(func() {
-		ix.queue = make(chan Key, queueSize)
-		go ix.run()
-	})
-	select {
-	case ix.queue <- Key{repoID, sha}:
-	default:
-		ix.Log.Warn("the line count queue is full; dropping a count", "repository", repoID, "commit", sha)
+	ix.put(repoID+"\x00commit\x00"+sha, Key{repoID, sha})
+}
+
+// Pushed queues the new tip of every branch a push created or moved. It is
+// an events.PushListener.
+func (ix *Indexer) Pushed(repoID string, moves []refrules.Command) {
+	for _, m := range moves {
+		if !strings.HasPrefix(m.Ref, "refs/heads/") || m.New == gitrepo.ZeroSHA || m.New == "" {
+			continue
+		}
+		ix.put(repoID+"\x00ref\x00"+m.Ref, Key{repoID, m.New})
 	}
 }
 
-// Pushed queues the new tip of every branch a push created or moved, once
-// per commit. It is the events.PushListener the announcer calls.
-func (ix *Indexer) Pushed(repoID string, moves []refrules.Command) {
-	seen := map[string]bool{}
-	for _, m := range moves {
-		if !strings.HasPrefix(m.Ref, "refs/heads/") || m.New == gitrepo.ZeroSHA || m.New == "" || seen[m.New] {
-			continue
+// Waiting is how many counts wait.
+func (ix *Indexer) Waiting() int {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	return len(ix.pending)
+}
+
+func (ix *Indexer) take() (Key, bool) {
+	ix.mu.Lock()
+	defer ix.mu.Unlock()
+	for len(ix.order) > 0 {
+		slot := ix.order[0]
+		ix.order = ix.order[1:]
+		if k, ok := ix.pending[slot]; ok {
+			delete(ix.pending, slot)
+			return k, true
 		}
-		seen[m.New] = true
-		ix.Enqueue(repoID, m.New)
 	}
+	return Key{}, false
 }
 
 func (ix *Indexer) run() {
-	for k := range ix.queue {
+	for {
+		k, ok := ix.take()
+		if !ok {
+			<-ix.wake
+			continue
+		}
 		ix.index(k)
 	}
 }
