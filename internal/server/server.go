@@ -27,6 +27,12 @@ func New(d *app.Deps, backend *transport.Backend, probes *health.Registry, route
 	}
 	q := http.NewServeMux()
 	probes.Register(q)
+	// SmallRye's startup probe. This handler is reachable only once main
+	// has migrated both databases and run Recover, so being served is being
+	// started.
+	q.HandleFunc("GET /q/health/started", func(w http.ResponseWriter, _ *http.Request) {
+		app.JSON(w, http.StatusOK, health.Response{Status: health.Up, Checks: []health.CheckResult{}})
+	})
 	mux.Handle("/githost/q/", http.StripPrefix("/githost", q))
 	for _, register := range routes {
 		register(mux, d)
