@@ -1,0 +1,853 @@
+{
+  "consumer": {
+    "name": "qits-ci-service"
+  },
+  "interactions": [
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "listGitRepositories"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiEventTriggerListener: the candidate repositories for an event)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiEventTriggerListener: the candidate repositories for an event): listGitRepositories",
+      "key": "aefcebb0",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "two repositories",
+          "params": {
+            "firstRepositoryId": "00000000-0000-4000-8000-000000000001",
+            "secondRepositoryId": "00000000-0000-4000-8000-000000000002"
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "path": "/git"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "repositories": [
+              "00000000-0000-4000-8000-000000000001",
+              "00000000-0000-4000-8000-000000000001"
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.repositories": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "min": 2
+                }
+              ]
+            },
+            "$.repositories[*]": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getBlob"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiEventTriggerService: the release slot, .config/qits/release.yml)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiEventTriggerService: the release slot, .config/qits/release.yml): getBlob",
+      "key": "35bfdd85",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository missing the requested path",
+          "params": {
+            "directory": ".config/absent",
+            "path": ".config/qits/absent.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/blob/${rev}/${path}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/blob/main/.config/qits/absent.yml"
+      },
+      "response": {
+        "status": 404
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getBlob"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiEventTriggerService: the release slot, .config/qits/release.yml)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiEventTriggerService: the release slot, .config/qits/release.yml): getBlob",
+      "key": "480a8085",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository with files on main",
+          "params": {
+            "directory": ".config/qits",
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/blob/${rev}/${path}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/blob/main/.config/qits/release.yml"
+      },
+      "response": {
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getBlobById"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiEventTriggerService: the release slot, .config/qits/release.yml)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiEventTriggerService: the release slot, .config/qits/release.yml): getBlobById",
+      "key": "59e4206b",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository missing the requested path",
+          "params": {
+            "directory": ".config/absent",
+            "path": ".config/qits/absent.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${repositoryId}/blob/${rev}/${path}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000002/blob/main/.config/qits/absent.yml"
+      },
+      "response": {
+        "status": 404
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getBlobById"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiEventTriggerService: the release slot, .config/qits/release.yml)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiEventTriggerService: the release slot, .config/qits/release.yml): getBlobById",
+      "key": "6c2ec36b",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository with files on main",
+          "params": {
+            "directory": ".config/qits",
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${repositoryId}/blob/${rev}/${path}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000002/blob/main/.config/qits/release.yml"
+      },
+      "response": {
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getBlob"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiTriggerListingCache: a declared ci-event trigger file)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiTriggerListingCache: a declared ci-event trigger file): getBlob",
+      "key": "8a5f12c5",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository declaring an event trigger",
+          "params": {
+            "body": "event: BuildSuccessful\nwhen:\n  - repoId: { exact: contract-upstream }\n    branch: { exact: main }\nsteps:\n  - image: qits/build-images/java-base:latest\n    script: ./bump.sh\n",
+            "directory": ".config/qits",
+            "path": ".config/qits/ci-event-upstream.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/blob/${sha}/${path}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/blob/0000000000000000000000000000000000000001/.config/qits/ci-event-upstream.yml"
+      },
+      "response": {
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getRootTree"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiTriggerListingCache: which triggers does the repository declare?)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiTriggerListingCache: which triggers does the repository declare?): getRootTree",
+      "key": "de294ece",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository without a config directory",
+          "params": {
+            "directory": ".config/qits",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/tree/${rev}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/tree/main"
+      },
+      "response": {
+        "headers": {
+          "Git-Commit-Sha": [
+            "0000000000000000000000000000000000000001"
+          ]
+        },
+        "matchingRules": {
+          "header": {
+            "Git-Commit-Sha": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": ".+"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getTree"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiTriggerListingCache: which triggers does the repository declare?)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiTriggerListingCache: which triggers does the repository declare?): getTree",
+      "key": "e6bf1a27",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository declaring an event trigger",
+          "params": {
+            "body": "event: BuildSuccessful\nwhen:\n  - repoId: { exact: contract-upstream }\n    branch: { exact: main }\nsteps:\n  - image: qits/build-images/java-base:latest\n    script: ./bump.sh\n",
+            "directory": ".config/qits",
+            "path": ".config/qits/ci-event-upstream.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/tree/${rev}/${directory}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/tree/main/.config/qits"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "entries": [
+              {
+                "name": "ci-event-upstream.yml"
+              },
+              {
+                "name": "ci-event-upstream.yml"
+              },
+              {
+                "name": "ci-event-upstream.yml"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Git-Commit-Sha": [
+            "0000000000000000000000000000000000000001"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.entries": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 3,
+                  "min": 3
+                }
+              ]
+            },
+            "$.entries[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            },
+            "Git-Commit-Sha": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": ".+"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getTree"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiTriggerListingCache: which triggers does the repository declare?)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiTriggerListingCache: which triggers does the repository declare?): getTree",
+      "key": "71960864",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository with files on main",
+          "params": {
+            "directory": ".config/qits",
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/tree/${rev}/${directory}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/tree/main/.config/qits"
+      },
+      "response": {
+        "body": {
+          "content": {
+            "entries": [
+              {
+                "name": "deployments.yml"
+              },
+              {
+                "name": "deployments.yml"
+              }
+            ]
+          },
+          "contentType": "application/json",
+          "encoded": false
+        },
+        "headers": {
+          "Content-Type": [
+            "application/json"
+          ],
+          "Git-Commit-Sha": [
+            "0000000000000000000000000000000000000001"
+          ]
+        },
+        "matchingRules": {
+          "body": {
+            "$.entries": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type",
+                  "max": 2,
+                  "min": 2
+                }
+              ]
+            },
+            "$.entries[*].name": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "type"
+                }
+              ]
+            }
+          },
+          "header": {
+            "Content-Type": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": "application/json.*"
+                }
+              ]
+            },
+            "Git-Commit-Sha": {
+              "combine": "AND",
+              "matchers": [
+                {
+                  "match": "regex",
+                  "regex": ".+"
+                }
+              ]
+            }
+          }
+        },
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getTree"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "event": "* (CiTriggerListingCache: which triggers does the repository declare?)",
+            "kind": "event"
+          }
+        }
+      },
+      "description": "* (CiTriggerListingCache: which triggers does the repository declare?): getTree",
+      "key": "f6be51b8",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository without a config directory",
+          "params": {
+            "directory": ".config/qits",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/tree/${rev}/${directory}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/tree/main/.config/qits"
+      },
+      "response": {
+        "status": 404
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getRootTree"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "kind": "schedule",
+            "schedule": "CiRunService.runSteps (is the run's commit still on the host?)"
+          }
+        }
+      },
+      "description": "CiRunService.runSteps (is the run's commit still on the host?): getRootTree",
+      "key": "4f5026cd",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository missing the requested commit",
+          "params": {
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/tree/${sha}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/tree/0000000000000000000000000000000000000001"
+      },
+      "response": {
+        "status": 404
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getRootTree"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "kind": "schedule",
+            "schedule": "CiRunService.runSteps (is the run's commit still on the host?)"
+          }
+        }
+      },
+      "description": "CiRunService.runSteps (is the run's commit still on the host?): getRootTree",
+      "key": "209ea19d",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository with files on main",
+          "params": {
+            "directory": ".config/qits",
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${projectId}/${repoName}/tree/${sha}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000001/contract-service/tree/0000000000000000000000000000000000000001"
+      },
+      "response": {
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getRootTreeById"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "kind": "schedule",
+            "schedule": "CiRunService.runSteps (is the run's commit still on the host?)"
+          }
+        }
+      },
+      "description": "CiRunService.runSteps (is the run's commit still on the host?): getRootTreeById",
+      "key": "dbce1db3",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository missing the requested commit",
+          "params": {
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${repositoryId}/tree/${sha}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000002/tree/0000000000000000000000000000000000000001"
+      },
+      "response": {
+        "status": 404
+      },
+      "type": "Synchronous/HTTP"
+    },
+    {
+      "comments": {
+        "references": {
+          "qits-call": {
+            "app": "qits-githost-service",
+            "operationId": "getRootTreeById"
+          },
+          "qits-trigger": {
+            "app": "qits-ci-service",
+            "kind": "schedule",
+            "schedule": "CiRunService.runSteps (is the run's commit still on the host?)"
+          }
+        }
+      },
+      "description": "CiRunService.runSteps (is the run's commit still on the host?): getRootTreeById",
+      "key": "ad1c9883",
+      "pending": false,
+      "providerStates": [
+        {
+          "name": "a repository with files on main",
+          "params": {
+            "directory": ".config/qits",
+            "path": ".config/qits/release.yml",
+            "projectId": "00000000-0000-4000-8000-000000000001",
+            "repoName": "contract-service",
+            "repositoryId": "00000000-0000-4000-8000-000000000002",
+            "rev": "main",
+            "sha": "0000000000000000000000000000000000000001"
+          }
+        }
+      ],
+      "request": {
+        "generators": {
+          "path": {
+            "dataType": "RAW",
+            "expression": "/git/${repositoryId}/tree/${sha}",
+            "type": "ProviderState"
+          }
+        },
+        "method": "GET",
+        "path": "/git/00000000-0000-4000-8000-000000000002/tree/0000000000000000000000000000000000000001"
+      },
+      "response": {
+        "status": 200
+      },
+      "type": "Synchronous/HTTP"
+    }
+  ],
+  "metadata": {
+    "pactSpecification": {
+      "version": "4.0"
+    },
+    "plugins": []
+  },
+  "provider": {
+    "name": "qits-githost-service"
+  }
+}

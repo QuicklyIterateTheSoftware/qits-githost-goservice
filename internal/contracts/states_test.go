@@ -1,0 +1,309 @@
+package contracts_test
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"fmt"
+	"maps"
+	"testing"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+)
+
+// The provider states, ported from the Java githost's contracts/ProviderStates:
+// the same names, the same files, the same fixed commit identity, so the
+// answers are the ones the consumers recorded against.
+
+const (
+	repoName      = "contract-service"
+	sideBranch    = "maintenance/contract"
+	foldBranch    = "feature/contract"
+	releaseTag    = "2026.101.120000"
+	deployments   = ".config/qits/deployments.yml"
+	configuration = ".config/qits/configuration.yml"
+	configDir     = ".config/qits"
+	triggerPath   = ".config/qits/ci-event-upstream.yml"
+	trigger       = "event: BuildSuccessful\nwhen:\n  - repoId: { exact: contract-upstream }\n    branch: { exact: main }\nsteps:\n  - image: qits/build-images/java-base:latest\n    script: ./bump.sh\n"
+	imagePath     = "docs/screenshot.png"
+	imageBase64   = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mPQqr8CAAJUAX5kvxnrAAAAAElFTkSuQmCC"
+	absentSHA     = "0123456789abcdef0123456789abcdef01234567"
+	submoduleSHA  = "89abcdef0123456789abcdef0123456789abcdef"
+)
+
+var contentFiles = map[string]string{
+	".config/qits/release.yml":     "archetype: java-service\n",
+	".config/qits/deployments.yml": "services: {}\n",
+	"pom.xml":                      "<project>\n  <version>1.0.0</version>\n</project>\n",
+	"package.json":                 "{\n  \"name\": \"contract\",\n  \"version\": \"1.0.0\"\n}\n",
+	"README.md":                    "# Contract repository\n",
+}
+
+var locFiles = map[string]string{
+	"src/main/java/App.java":     "class App {\n  void run() {}\n}\n",
+	"src/test/java/AppTest.java": "class AppTest {\n}\n",
+	"web/app.ts":                 "export const a = 1;\nexport const b = 2;\nexport const c = 3;\nexport {};\n",
+	"web/app.spec.ts":            "it('runs', () => {});\n",
+	"README.md":                  "# Contract repository\n",
+	"package.json":               "{\n  \"name\": \"contract\"\n}\n",
+	"package-lock.json":          "{\n  \"lockfileVersion\": 3\n}\n",
+	".gitattributes":             "web/api/** linguist-generated=true\n",
+	"web/api/client.gen.ts":      "export const generated = 1;\n",
+}
+
+type params = map[string]any
+
+type states struct {
+	t   *testing.T
+	env *testkit.Env
+}
+
+func uuid() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+func (s *states) handlers() map[string]func() params {
+	return map[string]func() params{
+		"a repository with counted lines": func() params {
+			id := uuid()
+			s.count(id, s.seed(id))
+			return params{"repositoryId": id}
+		},
+		"a repository not counted yet": func() params {
+			id := uuid()
+			s.seed(id)
+			return params{"repositoryId": id}
+		},
+		"a repository with no commit": func() params {
+			id := uuid()
+			s.create(id)
+			return params{"repositoryId": id}
+		},
+		"no repository with the given id": func() params {
+			return params{"repositoryId": uuid(), "rev": "main", "path": ".config/qits/release.yml"}
+		},
+		"two repositories, one counted": func() params {
+			a, b := sorted(uuid(), uuid())
+			s.count(a, s.seed(a))
+			s.seed(b)
+			return params{"countedRepositoryId": a, "pendingRepositoryId": b}
+		},
+		"a repository counted at an older commit": func() params {
+			id := uuid()
+			first := s.seed(id)
+			s.count(id, first)
+			repo := s.env.Deps.Repos.Open(id)
+			next := testkit.Commit(s.t, repo, first, testkit.Text(map[string]string{"web/more.ts": "export const d = 4;\n"}), nil,
+				"feat(contract-1): one more line nobody counted yet\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", next)
+			return params{"repositoryId": id}
+		},
+		"a repository exists": func() params {
+			id := uuid()
+			s.create(id)
+			return params{"repositoryId": id}
+		},
+		"two repositories": func() params {
+			a, b := sorted(uuid(), uuid())
+			s.create(a)
+			s.create(b)
+			return params{"firstRepositoryId": a, "secondRepositoryId": b}
+		},
+		"a repository with files on main": func() params {
+			n := s.named(contentFiles, true)
+			return n.with(params{"rev": "main", "sha": n.commit, "path": ".config/qits/release.yml", "directory": ".config/qits"})
+		},
+		"a repository missing the requested path": func() params {
+			n := s.named(contentFiles, true)
+			return n.with(params{"rev": "main", "path": ".config/qits/absent.yml", "directory": ".config/absent"})
+		},
+		"a repository missing the requested commit": func() params {
+			n := s.named(contentFiles, true)
+			return n.with(params{"sha": absentSHA, "path": ".config/qits/release.yml"})
+		},
+		"a wrapper repository with a submodule": func() params {
+			id, project := uuid(), uuid()
+			s.create(id)
+			repo := s.env.Deps.Repos.Open(id)
+			c := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{
+				".gitmodules": "[submodule \"qits-ci-service\"]\n\tpath = components/qits-ci/qits-ci-service\n\turl = ../qits-ci-service.git\n",
+			}), map[string]string{"components/qits-ci/qits-ci-service": submoduleSHA}, "feat(contract-1): pin the submodule\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", c)
+			s.name(project, id)
+			return params{"repositoryId": id, "projectId": project, "repoName": repoName, "rev": "main",
+				"directory": "components/qits-ci", "submodule": "qits-ci-service"}
+		},
+		"a repository whose main contains a commit": func() params {
+			n := s.named(contentFiles, true)
+			repo := s.env.Deps.Repos.Open(n.id)
+			next := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nOne more line.\n"}), nil,
+				"docs(contract-1): one more line\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", next)
+			return n.with(params{"commit": n.commit, "in": "main"})
+		},
+		"a repository with a side branch": func() params {
+			n := s.named(contentFiles, true)
+			testkit.SetRef(s.t, s.env.Deps.Repos.Open(n.id), "refs/heads/"+sideBranch, n.commit)
+			return n.with(params{"branch": sideBranch})
+		},
+		"a repository without the given branch": func() params {
+			return s.named(contentFiles, true).with(params{"branch": sideBranch})
+		},
+		"a repository with a branch to fold": func() params {
+			n := s.named(contentFiles, true)
+			s.diverge(n,
+				map[string]string{"pom.xml": "<project>\n  <version>1.0.1</version>\n</project>\n"},
+				map[string]string{"pom.xml": "<project>\n  <version>1.1.0</version>\n</project>\n", "src/Feature.java": "class Feature {}\n"})
+			return n.with(params{"target": "refs/heads/main", "source": foldBranch})
+		},
+		"a repository with a branch that conflicts with main": func() params {
+			n := s.named(contentFiles, true)
+			s.diverge(n,
+				map[string]string{"README.md": "# The repository main describes\n"},
+				map[string]string{"README.md": "# The repository the branch describes\n"})
+			return n.with(params{"target": "refs/heads/main", "source": foldBranch})
+		},
+		"a repository without the branch to fold": func() params {
+			return s.named(contentFiles, true).with(params{"target": "refs/heads/main", "source": foldBranch})
+		},
+		"a repository with the release tag": func() params {
+			n := s.named(contentFiles, true)
+			testkit.SetRef(s.t, s.env.Deps.Repos.Open(n.id), "refs/tags/"+releaseTag, n.commit)
+			return n.with(params{"sha": n.commit})
+		},
+		"a repository declaring its deployments": func() params {
+			return s.named(contentFiles, true).with(params{"rev": "main", "path": deployments})
+		},
+		"a repository declaring no deployments": func() params {
+			files := maps.Clone(contentFiles)
+			delete(files, deployments)
+			return s.named(files, true).with(params{"rev": "main", "path": deployments})
+		},
+		"an unnamed repository declaring its deployments": func() params {
+			return s.named(contentFiles, false).with(params{"rev": "main", "path": deployments})
+		},
+		"a repository declaring its configuration": func() params {
+			files := maps.Clone(contentFiles)
+			files[configuration] = "keys: {}\n"
+			return s.named(files, true).with(params{"rev": "main", "path": configuration})
+		},
+		"a repository declaring no configuration": func() params {
+			return s.named(contentFiles, true).with(params{"rev": "main", "path": configuration})
+		},
+		"a repository declaring an event trigger": func() params {
+			files := maps.Clone(contentFiles)
+			files[triggerPath] = trigger
+			n := s.named(files, true)
+			return n.with(params{"rev": "main", "sha": n.commit, "directory": configDir, "path": triggerPath, "body": trigger})
+		},
+		"a repository without a config directory": func() params {
+			files := map[string]string{}
+			for k, v := range contentFiles {
+				if len(k) < len(configDir)+1 || k[:len(configDir)+1] != configDir+"/" {
+					files[k] = v
+				}
+			}
+			n := s.named(files, true)
+			return n.with(params{"rev": "main", "sha": n.commit, "directory": configDir})
+		},
+		"a repository with an image on main": func() params {
+			files := testkit.Text(contentFiles)
+			png, _ := base64.StdEncoding.DecodeString(imageBase64)
+			files[imagePath] = png
+			id, project := uuid(), uuid()
+			s.create(id)
+			repo := s.env.Deps.Repos.Open(id)
+			c := testkit.Commit(s.t, repo, "", files, nil, "docs(contract-1): add the screenshot\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", c)
+			s.name(project, id)
+			return named{id, project, c}.with(params{"rev": "main", "sha": c, "path": imagePath, "body": imageBase64})
+		},
+	}
+}
+
+func sorted(a, b string) (string, string) {
+	if a > b {
+		return b, a
+	}
+	return a, b
+}
+
+type named struct{ id, project, commit string }
+
+func (n named) with(more params) params {
+	out := params{"repositoryId": n.id, "projectId": n.project, "repoName": repoName}
+	maps.Copy(out, more)
+	return out
+}
+
+func (s *states) create(id string) {
+	if _, err := s.env.Deps.Repos.Create(context.Background(), id, "main"); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *states) name(project, id string) {
+	if _, _, err := s.env.Deps.Names.Apply(context.Background(), id, project, "slug-"+project, []string{repoName}, 1); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *states) named(files map[string]string, register bool) named {
+	id, project := uuid(), uuid()
+	s.create(id)
+	repo := s.env.Deps.Repos.Open(id)
+	c := testkit.Commit(s.t, repo, "", testkit.Text(files), nil, "feat(contract-1): seed the contract repository\n")
+	testkit.SetRef(s.t, repo, "refs/heads/main", c)
+	if register {
+		s.name(project, id)
+	}
+	return named{id, project, c}
+}
+
+func (s *states) diverge(n named, onMain, onBranch map[string]string) {
+	repo := s.env.Deps.Repos.Open(n.id)
+	main := testkit.Commit(s.t, repo, n.commit, testkit.Text(onMain), nil, "fix(contract-1): main\n")
+	branch := testkit.Commit(s.t, repo, n.commit, testkit.Text(onBranch), nil, "feat(contract-1): branch\n")
+	testkit.SetRef(s.t, repo, "refs/heads/main", main)
+	testkit.SetRef(s.t, repo, "refs/heads/"+foldBranch, branch)
+}
+
+func (s *states) seed(id string) string {
+	s.create(id)
+	repo := s.env.Deps.Repos.Open(id)
+	c := testkit.Commit(s.t, repo, "", testkit.Text(locFiles), nil, "feat(contract-1): seed the contract repository\n")
+	testkit.SetRef(s.t, repo, "refs/heads/main", c)
+	return c
+}
+
+func (s *states) count(id, commit string) {
+	payload, err := loc.Count(context.Background(), s.env.Deps.Repos.Open(id), commit)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	(&loc.Store{Deps: s.env.Deps}).SaveQuietly(context.Background(), id, commit, payload)
+}
+
+// reset empties the host, so each interaction sees only its own state.
+func (s *states) reset() {
+	ctx := context.Background()
+	ids, err := s.env.Deps.Repos.List()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	for _, id := range ids {
+		if _, err := s.env.Deps.Repos.Delete(id); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc"} {
+		if _, err := s.env.Deps.DB.Exec(ctx, "delete from "+table); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
