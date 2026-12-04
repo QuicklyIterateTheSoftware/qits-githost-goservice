@@ -365,6 +365,7 @@ func TestABrowserSessionIsNotAMachineOnAnyOfThem(t *testing.T) {
 	}{
 		{"POST", "/tags", tagBody("2026.903.150000", "refs/heads/main", "x")},
 		{"POST", "/commits", commitBody("refs/heads/release/1", "test(qits-1): x")},
+		{"POST", "/merges", map[string]any{"target": "refs/heads/release/8", "sources": []string{"refs/heads/main"}}},
 		{"DELETE", "/branches/release/1", nil},
 		{"GET", "/branches/main", nil},
 		{"GET", "/contains?commit=main&in=main", nil},

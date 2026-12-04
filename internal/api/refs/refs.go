@@ -2,6 +2,7 @@
 // composes its release flow from. They speak refs, shas and paths and know
 // nothing about what they are used for.
 //
+//	POST   /githost/api/repositories/{repoId}/merges           fold sources into a target branch
 //	POST   /githost/api/repositories/{repoId}/tags             create an annotated tag, never twice
 //	POST   /githost/api/repositories/{repoId}/commits          write files as one commit on a branch
 //	GET    /githost/api/repositories/{repoId}/branches/{name}  where a branch stands
@@ -18,6 +19,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -43,6 +46,11 @@ const (
 	maxPathBytes = 1024
 	// maxBody bounds a request body: the most files of the most bytes.
 	maxBody = 600 << 20
+
+	// defaultMergeAttributes is every repository's info/attributes for a
+	// fold (qits-1691): two branches that each append a line to the memory
+	// index keep both lines.
+	defaultMergeAttributes = "memory/MEMORY.md merge=union"
 )
 
 var (
@@ -53,18 +61,43 @@ var (
 
 type handler struct {
 	d *app.Deps
+	// attributes is the gitattributes file a merge reads, or "".
+	attributes string
 }
 
 // Register adds the git primitives to mux.
 func Register(mux *http.ServeMux, d *app.Deps) {
-	h := &handler{d: d}
+	h := &handler{d: d, attributes: mergeAttributes(d)}
 	machine := d.Auth.Require(access.MachineRole)
 	reader := d.Auth.Require(access.MachineRole, access.AgentRole)
+	mux.Handle("POST "+prefix+"/merges", machine(http.HandlerFunc(h.merge)))
 	mux.Handle("POST "+prefix+"/tags", machine(http.HandlerFunc(h.tag)))
 	mux.Handle("POST "+prefix+"/commits", machine(http.HandlerFunc(h.commit)))
 	mux.Handle("GET "+prefix+"/branches/{name...}", reader(http.HandlerFunc(h.branch)))
 	mux.Handle("DELETE "+prefix+"/branches/{name...}", machine(http.HandlerFunc(h.deleteBranch)))
 	mux.Handle("GET "+prefix+"/contains", machine(http.HandlerFunc(h.contains)))
+}
+
+// mergeAttributes writes the merge's gitattributes file and returns its
+// path. QITS_GITHOST_MERGE_INFO_ATTRIBUTES replaces the rules; set and
+// empty, there are none.
+func mergeAttributes(d *app.Deps) string {
+	text, set := os.LookupEnv("QITS_GITHOST_MERGE_INFO_ATTRIBUTES")
+	if !set {
+		text = defaultMergeAttributes
+	}
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	dir := d.Config.StateDir()
+	path := filepath.Join(dir, "merge-attributes")
+	if err := os.MkdirAll(dir, 0o750); err == nil {
+		if err = os.WriteFile(path, []byte(text+"\n"), 0o640); err == nil {
+			return path
+		}
+	}
+	d.Log.Warn("could not write the merge attributes; folds merge without them", "path", path)
+	return ""
 }
 
 // errorBody is the house error shape: a code a caller branches on and a
