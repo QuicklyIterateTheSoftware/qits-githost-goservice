@@ -1,0 +1,179 @@
+// Package names is the name index: which repository a project-scoped name
+// resolves to. qits-projects owns the names and states each repository's
+// whole name set; this host keeps the copy it answers clones from, so the
+// public clone url serves whether or not qits-projects is up.
+package names
+
+import (
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+	"qits.wohlben.eu/qits-githost-goservice/internal/store"
+)
+
+// NoRevision is the revision of a repository nobody stated names for.
+const NoRevision = -1
+
+// DB is what the index needs of the database: queries and transactions.
+type DB interface {
+	store.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Index reads and writes the name tables.
+type Index struct {
+	DB DB
+}
+
+// State is a repository's held name set.
+type State struct {
+	ProjectID   *string  `json:"projectId"`
+	ProjectSlug *string  `json:"projectSlug"`
+	Names       []string `json:"names"`
+	Revision    int64    `json:"revision"`
+}
+
+// ErrUnavailable wraps a database failure: the lookup could not be made,
+// which is not an answer about the name (a 503, never a 404).
+var ErrUnavailable = errors.New("names: the name index could not be read")
+
+func unavailable(err error) error { return errors.Join(ErrUnavailable, err) }
+
+// Apply states repoID's whole name set at revision. A statement not newer
+// than the held one changes nothing and reports applied false with the held
+// set. A name another repository of the project holds moves to this one; a
+// slug another project holds moves to this project.
+func (x *Index) Apply(ctx context.Context, repoID, projectID, projectSlug string, set []string, revision int64) (State, bool, error) {
+	tx, err := x.DB.Begin(ctx)
+	if err != nil {
+		return State{}, false, err
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	if err := q.EnsureNamesRevision(ctx, store.EnsureNamesRevisionParams{RepositoryID: repoID, ProjectID: projectID}); err != nil {
+		return State{}, false, err
+	}
+	held, err := q.LockNamesRevision(ctx, repoID)
+	if err != nil {
+		return State{}, false, err
+	}
+	if held.Revision >= revision {
+		state, err := read(ctx, q, held.ProjectID, held.Revision, repoID)
+		if err != nil {
+			return State{}, false, err
+		}
+		return state, false, tx.Commit(ctx)
+	}
+	sorted := slices.Clone(set)
+	slices.Sort(sorted)
+	sorted = slices.Compact(sorted)
+	if err := q.DeleteNamesOfRepository(ctx, repoID); err != nil {
+		return State{}, false, err
+	}
+	if len(sorted) > 0 {
+		if err := q.DeleteProjectNames(ctx, store.DeleteProjectNamesParams{ProjectID: projectID, Names: sorted}); err != nil {
+			return State{}, false, err
+		}
+	}
+	for _, name := range sorted {
+		if err := q.InsertName(ctx, store.InsertNameParams{ProjectID: projectID, Name: name, RepositoryID: repoID}); err != nil {
+			return State{}, false, err
+		}
+	}
+	if err := q.SetNamesRevision(ctx, store.SetNamesRevisionParams{RepositoryID: repoID, ProjectID: projectID, Revision: revision}); err != nil {
+		return State{}, false, err
+	}
+	if err := q.ReleaseSlug(ctx, store.ReleaseSlugParams{Slug: projectSlug, ProjectID: projectID}); err != nil {
+		return State{}, false, err
+	}
+	if err := q.UpsertProject(ctx, store.UpsertProjectParams{ProjectID: projectID, Slug: projectSlug}); err != nil {
+		return State{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return State{}, false, err
+	}
+	if sorted == nil {
+		sorted = []string{}
+	}
+	return State{ProjectID: &projectID, ProjectSlug: &projectSlug, Names: sorted, Revision: revision}, true, nil
+}
+
+func read(ctx context.Context, q *store.Queries, projectID string, revision int64, repoID string) (State, error) {
+	list, err := q.NamesOfRepository(ctx, repoID)
+	if err != nil {
+		return State{}, err
+	}
+	if list == nil {
+		list = []string{}
+	}
+	state := State{ProjectID: &projectID, Names: list, Revision: revision}
+	slug, err := q.ProjectSlug(ctx, projectID)
+	switch {
+	case err == nil:
+		state.ProjectSlug = &slug
+	case !errors.Is(err, pgx.ErrNoRows):
+		return State{}, err
+	}
+	return state, nil
+}
+
+// Of returns repoID's held name set; a repository nobody stated names for
+// has none, at NoRevision, with no project.
+func (x *Index) Of(ctx context.Context, repoID string) (State, error) {
+	q := store.New(x.DB)
+	held, err := q.GetNamesRevision(ctx, repoID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return State{Names: []string{}, Revision: NoRevision}, nil
+	}
+	if err != nil {
+		return State{}, err
+	}
+	return read(ctx, q, held.ProjectID, held.Revision, repoID)
+}
+
+// Resolve returns the repository (project, name) names. project is a
+// project id or slug; an id match wins. ok is false for a name no
+// repository carries; an error wraps ErrUnavailable.
+func (x *Index) Resolve(ctx context.Context, project, name string) (string, bool, error) {
+	q := store.New(x.DB)
+	id, err := q.ResolveByProjectID(ctx, store.ResolveByProjectIDParams{ProjectID: project, Name: name})
+	if err == nil {
+		return id, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, unavailable(err)
+	}
+	id, err = q.ResolveBySlug(ctx, store.ResolveBySlugParams{Slug: project, Name: name})
+	if err == nil {
+		return id, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", false, unavailable(err)
+	}
+	return "", false, nil
+}
+
+// Purge forgets repoID's names and revision (the project's slug stays).
+func (x *Index) Purge(ctx context.Context, repoID string) error {
+	tx, err := x.DB.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	q := store.New(tx)
+	if err := q.DeleteNamesOfRepository(ctx, repoID); err != nil {
+		return err
+	}
+	if err := q.DeleteNamesRevision(ctx, repoID); err != nil {
+		return err
+	}
+	if err := q.DeleteProtection(ctx, repoID); err != nil {
+		return err
+	}
+	if err := q.DeleteLoc(ctx, repoID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

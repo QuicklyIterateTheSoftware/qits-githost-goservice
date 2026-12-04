@@ -1,0 +1,157 @@
+// Package config reads the service's settings from the environment.
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config is every setting the service reads. Load fills it from the
+// environment; tests build it directly.
+type Config struct {
+	// Addr is where the HTTP server listens (QITS_HTTP_ADDR, default :8080).
+	Addr string
+	// DataDir holds the bare repositories under repositories/ and the
+	// per-push scratch under state/ (QITS_GITHOST_DATA_DIR, default /data).
+	DataDir string
+	// Git is the git binary (QITS_GITHOST_GIT, default "git").
+	Git string
+	// StorageClient is the idp client whose self-role (clients/<value>)
+	// opens the id-addressed scheme /git/<repoId>. Empty leaves the scheme
+	// open to every git role (QITS_GITHOST_STORAGE_CLIENT, default
+	// <QITS_ENVIRONMENT or dev>-qits-projects, as the Java githost's prod
+	// profile).
+	StorageClient string
+	// ContentReaders are the roles also admitted to the id-addressed blob
+	// and tree reads (QITS_GITHOST_CONTENT_READERS, comma-separated).
+	ContentReaders []string
+	// ProtectDefaultBranch is the default branch's seatbelt
+	// (QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH, default true).
+	ProtectDefaultBranch bool
+	// PushToken is what `-o qits.token=<value>` must match
+	// (QITS_REPOSITORIES_GIT_PUSH_TOKEN). Empty: no token matches.
+	PushToken string
+	// AuthorName and AuthorEmail sign the commits and tags the REST doors
+	// write (QITS_GIT_AUTHOR_NAME / QITS_GIT_AUTHOR_EMAIL, default
+	// qits <qits@local>).
+	AuthorName  string
+	AuthorEmail string
+	// MaxNegotiation bounds a fetch negotiation body
+	// (QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE, bytes, default 64 MiB).
+	MaxNegotiation int64
+	// Bootstrap is the short-lived bootstrap ingress (/bootstrap-git),
+	// off unless QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true.
+	Bootstrap Bootstrap
+}
+
+// Bootstrap configures the /bootstrap-git ingress a cold boot uses before
+// the idp exists.
+type Bootstrap struct {
+	Enabled    bool
+	SecretHash string
+	Repository string
+	RefPattern string
+	ExpiresAt  time.Time
+}
+
+// ReposDir is where the bare repositories live: <DataDir>/repositories.
+func (c Config) ReposDir() string { return filepath.Join(c.DataDir, "repositories") }
+
+// StateDir is the scratch for hooks and pushes: <DataDir>/state.
+func (c Config) StateDir() string { return filepath.Join(c.DataDir, "state") }
+
+// Load reads the configuration from the environment.
+func Load() (Config, error) {
+	env := os.Getenv("QITS_ENVIRONMENT")
+	if env == "" {
+		env = "dev"
+	}
+	c := Config{
+		Addr:                 get("QITS_HTTP_ADDR", ":8080"),
+		DataDir:              get("QITS_GITHOST_DATA_DIR", "/data"),
+		Git:                  get("QITS_GITHOST_GIT", "git"),
+		StorageClient:        env + "-qits-projects",
+		ContentReaders:       list(os.Getenv("QITS_GITHOST_CONTENT_READERS")),
+		PushToken:            os.Getenv("QITS_REPOSITORIES_GIT_PUSH_TOKEN"),
+		AuthorName:           get("QITS_GIT_AUTHOR_NAME", "qits"),
+		AuthorEmail:          get("QITS_GIT_AUTHOR_EMAIL", "qits@local"),
+		ProtectDefaultBranch: true,
+		MaxNegotiation:       64 << 20,
+	}
+	if v, ok := os.LookupEnv("QITS_GITHOST_STORAGE_CLIENT"); ok {
+		c.StorageClient = strings.TrimSpace(v)
+	}
+	var err error
+	if c.ProtectDefaultBranch, err = boolean("QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH", true); err != nil {
+		return c, err
+	}
+	if v := os.Getenv("QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE"); v != "" {
+		if c.MaxNegotiation, err = size(v); err != nil {
+			return c, fmt.Errorf("QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE: %w", err)
+		}
+	}
+	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
+		return c, err
+	}
+	if c.Bootstrap.Enabled {
+		c.Bootstrap.SecretHash = os.Getenv("QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH")
+		c.Bootstrap.Repository = os.Getenv("QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY")
+		c.Bootstrap.RefPattern = os.Getenv("QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN")
+		if c.Bootstrap.ExpiresAt, err = time.Parse(time.RFC3339, os.Getenv("QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT")); err != nil {
+			return c, fmt.Errorf("QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT: %w", err)
+		}
+	}
+	return c, nil
+}
+
+func get(name, def string) string {
+	if v := strings.TrimSpace(os.Getenv(name)); v != "" {
+		return v
+	}
+	return def
+}
+
+func boolean(name string, def bool) (bool, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return def, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return def, fmt.Errorf("%s: %q is not true or false", name, v)
+	}
+	return b, nil
+}
+
+func list(v string) []string {
+	var out []string
+	for _, part := range strings.Split(v, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
+	}
+	return out
+}
+
+// size reads a byte count with an optional K, M or G suffix (powers of 1024).
+func size(v string) (int64, error) {
+	v = strings.TrimSpace(strings.ToUpper(v))
+	mult := int64(1)
+	switch {
+	case strings.HasSuffix(v, "K"):
+		mult, v = 1<<10, strings.TrimSuffix(v, "K")
+	case strings.HasSuffix(v, "M"):
+		mult, v = 1<<20, strings.TrimSuffix(v, "M")
+	case strings.HasSuffix(v, "G"):
+		mult, v = 1<<30, strings.TrimSuffix(v, "G")
+	}
+	n, err := strconv.ParseInt(v, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("%q is not a positive size", v)
+	}
+	return n * mult, nil
+}

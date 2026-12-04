@@ -1,0 +1,75 @@
+// Package app holds what every handler of the service shares: the
+// repositories on disk, the database, the name index, the authenticator and
+// the event announcer. main builds one Deps; the tests build theirs.
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"github.com/jackc/pgx/v5"
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/store"
+)
+
+// DB is the service's database: queries and transactions. *db.Pool of
+// qits-integrations-golib is one.
+type DB interface {
+	store.DBTX
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Deps is everything a handler may use.
+type Deps struct {
+	Config    config.Config
+	Repos     *gitrepo.Store
+	DB        DB
+	Names     *names.Index
+	Auth      *access.Authenticator
+	Announcer *events.Announcer
+	Log       *slog.Logger
+}
+
+// Queries returns the sqlc queries on the database.
+func (d *Deps) Queries() *store.Queries { return store.New(d.DB) }
+
+// ProtectsDefaultBranch is the seatbelt's answer for repoID: the
+// repository's own override, else the platform switch. An unreadable
+// override falls back to the switch, as in the Java githost.
+func (d *Deps) ProtectsDefaultBranch(ctx context.Context, repoID string) bool {
+	override, err := d.Queries().ProtectionOverride(ctx, repoID)
+	if err == nil {
+		return override
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		d.Log.Warn("could not read the protection override; using the platform default", "repository", repoID, "error", err)
+	}
+	return d.Config.ProtectDefaultBranch
+}
+
+// JSON writes v as a JSON response with status.
+func JSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Text writes a plain-text response with status.
+func Text(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = w.Write([]byte(msg))
+}
+
+// Fail logs err and answers 500.
+func (d *Deps) Fail(w http.ResponseWriter, what string, err error) {
+	d.Log.Error(what+" failed", "error", err)
+	w.WriteHeader(http.StatusInternalServerError)
+}

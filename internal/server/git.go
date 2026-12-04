@@ -1,0 +1,557 @@
+package server
+
+import (
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
+	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
+)
+
+// CommitSHAHeader names the commit a content read resolved.
+const CommitSHAHeader = "Git-Commit-Sha"
+
+// The limits of the content reads and the lifecycle bodies, as the Java
+// githost's.
+const (
+	MaxBlobBytes       = 8 << 20
+	maxPathLength      = 1024
+	lifecycleBodyLimit = 4096
+	namesBodyLimit     = 64 << 10
+	maxProjectIDLength = 64
+	maxNameLength      = 255
+)
+
+// RevPattern is what a rev in a content read must match.
+const RevPattern = "[A-Za-z0-9][A-Za-z0-9._/-]{0,254}"
+
+var revPattern = regexp.MustCompile("^" + RevPattern + "$")
+
+// ValidRev reports a rev the content reads accept.
+func ValidRev(rev string) bool { return !strings.Contains(rev, "..") && revPattern.MatchString(rev) }
+
+// ValidPath reports a repository-relative path: no leading slash, no empty,
+// "." or ".." segment, no control character. The empty path is the root.
+func ValidPath(path string) bool {
+	if len(path) > maxPathLength {
+		return false
+	}
+	if path == "" {
+		return true
+	}
+	if strings.HasPrefix(path, "/") {
+		return false
+	}
+	for _, c := range path {
+		if c < 0x20 || c == 0x7f {
+			return false
+		}
+	}
+	for _, seg := range strings.Split(path, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// gitHandler serves /git and everything under it.
+type gitHandler struct {
+	d       *app.Deps
+	backend *transport.Backend
+}
+
+// opened is a repository plus the address it was reached by.
+type opened struct {
+	repo    *gitrepo.Repo
+	address events.Address
+}
+
+func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	segs, ok := segments(r.URL.EscapedPath(), "/git")
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	m := r.Method
+	n := len(segs)
+	switch {
+	case n == 0:
+		if m == http.MethodGet {
+			g.guarded(w, r, false, g.list)
+			return
+		}
+	case n == 3 && segs[1] == "info" && segs[2] == "refs" && m == http.MethodGet:
+		g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.smart(w, r, g.byID(segs[0]), transport.InfoRefs) })
+		return
+	case n == 2 && (segs[1] == transport.UploadPack || segs[1] == transport.ReceivePack) && m == http.MethodPost:
+		g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.smart(w, r, g.byID(segs[0]), segs[1]) })
+		return
+	case n == 1:
+		id := unescape(segs[0])
+		switch m {
+		case http.MethodPut:
+			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.create(w, r, id) })
+			return
+		case http.MethodGet:
+			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.describe(w, r, id) })
+			return
+		case http.MethodHead:
+			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.head(w, id) })
+			return
+		case http.MethodDelete:
+			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.delete(w, r, id) })
+			return
+		}
+	case n == 2 && segs[1] == "names" && (m == http.MethodPut || m == http.MethodGet):
+		id := unescape(segs[0])
+		g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) {
+			if m == http.MethodPut {
+				g.putNames(w, r, id)
+			} else {
+				g.getNames(w, r, id)
+			}
+		})
+		return
+	}
+	if m == http.MethodGet && g.content(w, r, segs) {
+		return
+	}
+	switch {
+	case n == 4 && segs[2] == "info" && segs[3] == "refs" && m == http.MethodGet:
+		g.named(w, r, segs, transport.InfoRefs)
+		return
+	case n == 3 && (segs[2] == transport.UploadPack || segs[2] == transport.ReceivePack) && m == http.MethodPost:
+		g.named(w, r, segs, segs[2])
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// segments splits an escaped path below prefix into its escaped segments,
+// dropping a trailing slash.
+func segments(escaped, prefix string) ([]string, bool) {
+	rest, ok := strings.CutPrefix(escaped, prefix)
+	if !ok || (rest != "" && !strings.HasPrefix(rest, "/")) {
+		return nil, false
+	}
+	rest = strings.Trim(rest, "/")
+	if rest == "" {
+		return nil, true
+	}
+	return strings.Split(rest, "/"), true
+}
+
+func unescape(s string) string {
+	if u, err := url.PathUnescape(s); err == nil {
+		return u
+	}
+	return s
+}
+
+// trimGit drops git's conventional .git suffix: an id or a name never ends
+// in it, so it is a pure alias.
+func trimGit(s string) string { return strings.TrimSuffix(s, ".git") }
+
+// byID opens the repository at an id-addressed segment, or returns nil.
+func (g *gitHandler) byID(seg string) *opened {
+	id := trimGit(unescape(seg))
+	repo := g.d.Repos.Open(id)
+	if repo == nil {
+		return nil
+	}
+	return &opened{repo: repo, address: events.Address{RepoID: id}}
+}
+
+// resolution is the outcome of a name lookup.
+type resolution int
+
+const (
+	miss resolution = iota
+	absent
+	found
+)
+
+// byName resolves /git/<project>/<name>. A name the index holds but whose
+// repository is gone is absent; a name it does not hold is a miss.
+func (g *gitHandler) byName(r *http.Request, projectSeg, nameSeg string) (*opened, resolution, error) {
+	project, name := unescape(projectSeg), trimGit(unescape(nameSeg))
+	id, ok, err := g.d.Names.Resolve(r.Context(), project, name)
+	if err != nil {
+		return nil, miss, err
+	}
+	if !ok {
+		return nil, miss, nil
+	}
+	repo := g.d.Repos.Open(id)
+	if repo == nil {
+		return nil, absent, nil
+	}
+	return &opened{repo: repo, address: events.Address{RepoID: id, ProjectID: project, RepoName: name}}, found, nil
+}
+
+func (g *gitHandler) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	g.d.Log.Warn("name-addressed request refused: the name lookup is unavailable", "path", r.URL.Path, "error", err)
+	app.Text(w, http.StatusServiceUnavailable, "the repository name lookup is unavailable; this is not an answer about the name")
+}
+
+// named serves a smart-HTTP request on the public scheme.
+func (g *gitHandler) named(w http.ResponseWriter, r *http.Request, segs []string, op string) {
+	o, _, err := g.byName(r, segs[0], segs[1])
+	if err != nil {
+		g.unavailable(w, r, err)
+		return
+	}
+	g.smart(w, r, o, op)
+}
+
+// smart runs git http-backend for one request.
+func (g *gitHandler) smart(w http.ResponseWriter, r *http.Request, o *opened, op string) {
+	if o == nil {
+		http.NotFound(w, r)
+		return
+	}
+	id := access.From(r.Context())
+	var push *transport.Push
+	if op == transport.ReceivePack || (op == transport.InfoRefs && r.URL.Query().Get("service") == transport.ReceivePack) {
+		push = g.push(r, o.repo, refrules.ScopeOf(id.Credential()))
+	}
+	g.serve(w, r, o, op, push, id.Subject())
+}
+
+func (g *gitHandler) push(r *http.Request, repo *gitrepo.Repo, scope refrules.Scope) *transport.Push {
+	p := &transport.Push{Scope: scope}
+	if g.d.ProtectsDefaultBranch(r.Context(), repo.ID) {
+		if ref, err := repo.HeadRef(r.Context()); err == nil && strings.HasPrefix(ref, "refs/heads/") {
+			p.ProtectedRef = ref
+		}
+	}
+	return p
+}
+
+func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op string, push *transport.Push, user string) {
+	moved, err := g.backend.Serve(w, r, o.repo, op, push, user)
+	if err != nil {
+		g.d.Log.Error("git request failed", "repository", o.repo.ID, "operation", op, "error", err)
+		return
+	}
+	if len(moved) > 0 {
+		// The request's context carries the push's X-Qits-Causation-Id
+		// (httpx.Middleware), which the bus stamps as each event's parent.
+		g.d.Announcer.Announce(r.Context(), o.repo, o.address, moved)
+	}
+}
+
+// guarded runs next when the id-addressed scheme is open to the caller:
+// only the storage client's self-role opens it, plus the content readers for
+// the two content reads. An unset storage client leaves it open.
+func (g *gitHandler) guarded(w http.ResponseWriter, r *http.Request, contentRead bool, next http.HandlerFunc) {
+	client := g.d.Config.StorageClient
+	if client == "" {
+		next(w, r)
+		return
+	}
+	id := access.From(r.Context())
+	if id.HasRole(access.ClientRolePrefix + client) {
+		next(w, r)
+		return
+	}
+	if contentRead && id.HasAny(g.d.Config.ContentReaders) {
+		next(w, r)
+		return
+	}
+	app.Text(w, http.StatusForbidden, "/git/<repoId> is qits-githost's internal storage scheme and is served only to "+
+		access.ClientRolePrefix+client+". Clone from /git/<projectId>/<repoName>.")
+}
+
+func (g *gitHandler) list(w http.ResponseWriter, r *http.Request) {
+	ids, err := g.d.Repos.List()
+	if err != nil {
+		g.d.Fail(w, "git-list", err)
+		return
+	}
+	if ids == nil {
+		ids = []string{}
+	}
+	app.JSON(w, http.StatusOK, map[string]any{"repositories": ids})
+}
+
+type repositoryBody struct {
+	RepoID        string `json:"repoId"`
+	DefaultBranch string `json:"defaultBranch"`
+}
+
+func (g *gitHandler) respondRepository(w http.ResponseWriter, r *http.Request, status int, id string) {
+	repo := g.d.Repos.Open(id)
+	if repo == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	branch, err := repo.DefaultBranch(r.Context())
+	if err != nil {
+		g.d.Fail(w, "git-lifecycle", err)
+		return
+	}
+	app.JSON(w, status, repositoryBody{RepoID: id, DefaultBranch: branch})
+}
+
+func badID(w http.ResponseWriter) {
+	app.Text(w, http.StatusBadRequest, "repo id must match "+gitrepo.IDPattern)
+}
+
+func (g *gitHandler) create(w http.ResponseWriter, r *http.Request, id string) {
+	if !gitrepo.ValidID(id) {
+		badID(w)
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, lifecycleBodyLimit+1))
+	var req struct {
+		DefaultBranch *string `json:"defaultBranch"`
+	}
+	if len(body) > lifecycleBodyLimit || json.Unmarshal(body, &req) != nil || req.DefaultBranch == nil || !validBranch(*req.DefaultBranch) {
+		app.Text(w, http.StatusBadRequest, `defaultBranch must be a non-blank branch name with no leading dash, no "..", and no whitespace`)
+		return
+	}
+	_, err := g.d.Repos.Create(r.Context(), id, *req.DefaultBranch)
+	switch {
+	case err == nil:
+		g.respondRepository(w, r, http.StatusCreated, id)
+	case errors.Is(err, gitrepo.ErrExists):
+		g.respondRepository(w, r, http.StatusOK, id)
+	default:
+		g.d.Fail(w, "git-create", err)
+	}
+}
+
+func validBranch(name string) bool {
+	return strings.TrimSpace(name) != "" && !strings.HasPrefix(name, "-") && !strings.Contains(name, "..") &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v' })
+}
+
+func (g *gitHandler) describe(w http.ResponseWriter, r *http.Request, id string) {
+	if !gitrepo.ValidID(id) {
+		badID(w)
+		return
+	}
+	g.respondRepository(w, r, http.StatusOK, id)
+}
+
+func (g *gitHandler) head(w http.ResponseWriter, id string) {
+	if !gitrepo.ValidID(id) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if g.d.Repos.Exists(id) {
+		w.WriteHeader(http.StatusOK)
+	} else {
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
+func (g *gitHandler) delete(w http.ResponseWriter, r *http.Request, id string) {
+	if !gitrepo.ValidID(id) {
+		badID(w)
+		return
+	}
+	gone, err := g.d.Repos.Delete(id)
+	if err != nil {
+		g.d.Fail(w, "git-delete", err)
+		return
+	}
+	if !gone {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	if err := g.d.Names.Purge(r.Context(), id); err != nil {
+		g.d.Log.Error("deleted a repository but could not forget its names", "repository", id, "error", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+type namesBody struct {
+	RepoID      string   `json:"repoId"`
+	ProjectID   *string  `json:"projectId"`
+	ProjectSlug *string  `json:"projectSlug"`
+	Names       []string `json:"names"`
+	Revision    int64    `json:"revision"`
+	Applied     *bool    `json:"applied,omitempty"`
+}
+
+func body(id string, s names.State) namesBody {
+	return namesBody{RepoID: id, ProjectID: s.ProjectID, ProjectSlug: s.ProjectSlug, Names: s.Names, Revision: s.Revision}
+}
+
+func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string) {
+	if !gitrepo.ValidID(id) {
+		badID(w)
+		return
+	}
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, namesBodyLimit+1))
+	st, err := readStatement(raw)
+	if err != nil {
+		app.Text(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !g.d.Repos.Exists(id) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	state, applied, err := g.d.Names.Apply(r.Context(), id, st.projectID, st.projectSlug, st.names, st.revision)
+	if err != nil {
+		g.d.Fail(w, "git-names", err)
+		return
+	}
+	b := body(id, state)
+	b.Applied = &applied
+	app.JSON(w, http.StatusOK, b)
+}
+
+func (g *gitHandler) getNames(w http.ResponseWriter, r *http.Request, id string) {
+	if !gitrepo.ValidID(id) {
+		badID(w)
+		return
+	}
+	if !g.d.Repos.Exists(id) {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	state, err := g.d.Names.Of(r.Context(), id)
+	if err != nil {
+		g.d.Fail(w, "git-names", err)
+		return
+	}
+	app.JSON(w, http.StatusOK, body(id, state))
+}
+
+type statement struct {
+	projectID, projectSlug string
+	names                  []string
+	revision               int64
+}
+
+var errObject = errors.New("the body must be a JSON object")
+
+func readStatement(raw []byte) (statement, error) {
+	if len(raw) == 0 || len(raw) > namesBodyLimit {
+		return statement{}, errObject
+	}
+	var root map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &root); err != nil || root == nil {
+		return statement{}, errObject
+	}
+	var st statement
+	var err error
+	if st.projectID, err = text(root, "projectId", maxProjectIDLength); err != nil {
+		return st, err
+	}
+	if st.projectSlug, err = text(root, "projectSlug", maxNameLength); err != nil {
+		return st, err
+	}
+	var list []json.RawMessage
+	if json.Unmarshal(root["names"], &list) != nil || list == nil {
+		return st, errors.New("names must be an array of repository names")
+	}
+	st.names = []string{}
+	for _, item := range list {
+		var name string
+		if json.Unmarshal(item, &name) != nil || !validName(name) {
+			return st, errors.New("every name must be a non-blank string of at most 255 characters, with no '/', no whitespace, and not ending in .git")
+		}
+		st.names = append(st.names, name)
+	}
+	var revision json.Number
+	dec := json.NewDecoder(strings.NewReader(string(root["revision"])))
+	dec.UseNumber()
+	if dec.Decode(&revision) != nil {
+		return st, errors.New("revision must be an integer >= 0")
+	}
+	if st.revision, err = revision.Int64(); err != nil || st.revision < 0 {
+		return st, errors.New("revision must be an integer >= 0")
+	}
+	return st, nil
+}
+
+func text(root map[string]json.RawMessage, field string, max int) (string, error) {
+	var v string
+	if json.Unmarshal(root[field], &v) != nil || strings.TrimSpace(v) == "" || len([]rune(v)) > max {
+		return "", errors.New(field + " must be a non-blank string of at most " + itoa(max) + " characters")
+	}
+	return v, nil
+}
+
+func itoa(n int) string {
+	b, _ := json.Marshal(n)
+	return string(b)
+}
+
+func validName(name string) bool {
+	return strings.TrimSpace(name) != "" && len([]rune(name)) <= maxNameLength && !strings.Contains(name, "/") &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v' }) &&
+		!strings.HasSuffix(name, ".git")
+}
+
+// bootstrapHandler serves /bootstrap-git/<repoId>/..., the cold boot's
+// short-lived ingress: an opaque capability whose hash, repository, ref
+// pattern and deadline come from the seed environment.
+type bootstrapHandler struct {
+	g *gitHandler
+}
+
+// BootstrapHeader carries the bootstrap capability.
+const BootstrapHeader = "X-Qits-Bootstrap-Git-Capability"
+
+func (b *bootstrapHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	segs, ok := segments(r.URL.EscapedPath(), "/bootstrap-git")
+	if !ok || len(segs) < 2 {
+		http.NotFound(w, r)
+		return
+	}
+	op := ""
+	switch {
+	case len(segs) == 3 && segs[1] == "info" && segs[2] == "refs" && r.Method == http.MethodGet:
+		op = transport.InfoRefs
+	case len(segs) == 2 && (segs[1] == transport.UploadPack || segs[1] == transport.ReceivePack) && r.Method == http.MethodPost:
+		op = segs[1]
+	default:
+		http.NotFound(w, r)
+		return
+	}
+	cfg := b.g.d.Config.Bootstrap
+	id := trimGit(unescape(segs[0]))
+	if !permits(cfg.SecretHash, cfg.Repository, cfg.ExpiresAt, r.Header.Get(BootstrapHeader), id) {
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	o := b.g.byID(segs[0])
+	if o == nil {
+		http.NotFound(w, r)
+		return
+	}
+	var push *transport.Push
+	if op == transport.ReceivePack || r.URL.Query().Get("service") == transport.ReceivePack {
+		push = b.g.push(r, o.repo, refrules.External(cfg.RefPattern))
+	}
+	b.g.serve(w, r, o, op, push, "bootstrap")
+}
+
+func permits(secretHash, repository string, expires time.Time, capability, id string) bool {
+	if capability == "" || id != repository || time.Now().After(expires) {
+		return false
+	}
+	sum := sha256.Sum256([]byte(capability))
+	return subtle.ConstantTimeCompare([]byte(secretHash), []byte(hex.EncodeToString(sum[:]))) == 1
+}

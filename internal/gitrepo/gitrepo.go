@@ -1,0 +1,368 @@
+// Package gitrepo keeps the bare repositories on disk and runs git against
+// them. A repository is the directory <root>/<id>.git and nothing else: its
+// existence, its refs and its objects are all on disk, and git is the only
+// thing that reads or writes them.
+package gitrepo
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+)
+
+// idPattern is the storage id: the Java githost's REPO_ID_PATTERN.
+var idPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
+
+// IDPattern is idPattern as text, for error messages.
+const IDPattern = "[A-Za-z0-9][A-Za-z0-9-]{0,63}"
+
+// ValidID reports whether id is a storage id this host serves.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+// ZeroSHA is git's all-zero object id: "no object" in a ref update.
+const ZeroSHA = "0000000000000000000000000000000000000000"
+
+// Store is the directory of bare repositories.
+type Store struct {
+	// Root holds one <id>.git directory per repository.
+	Root string
+	// Git is the git binary; "git" when empty.
+	Git string
+}
+
+// NewStore makes root if needed and returns the store.
+func NewStore(root, git string) (*Store, error) {
+	if err := os.MkdirAll(root, 0o750); err != nil {
+		return nil, err
+	}
+	if git == "" {
+		git = "git"
+	}
+	return &Store{Root: root, Git: git}, nil
+}
+
+// Path is the directory of repository id.
+func (s *Store) Path(id string) string { return filepath.Join(s.Root, id+".git") }
+
+// Open returns the repository, or nil when there is none at id.
+func (s *Store) Open(id string) *Repo {
+	if !ValidID(id) {
+		return nil
+	}
+	dir := s.Path(id)
+	if fi, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil || !fi.Mode().IsRegular() {
+		return nil
+	}
+	return &Repo{ID: id, Dir: dir, git: s.Git}
+}
+
+// Exists reports whether repository id is on disk.
+func (s *Store) Exists(id string) bool { return s.Open(id) != nil }
+
+// ErrExists is returned by Create when the repository is already there.
+var ErrExists = errors.New("gitrepo: repository exists")
+
+// Create makes an empty bare repository whose HEAD names defaultBranch. It
+// builds the repository in a scratch directory and renames it into place, so
+// a reader never sees half a repository and two creates of one id make one.
+func (s *Store) Create(ctx context.Context, id, defaultBranch string) (*Repo, error) {
+	if !ValidID(id) {
+		return nil, fmt.Errorf("gitrepo: %q is not a repository id", id)
+	}
+	if s.Exists(id) {
+		return nil, ErrExists
+	}
+	tmp := filepath.Join(s.Root, ".create-"+id+"-"+random())
+	defer os.RemoveAll(tmp)
+	if out, err := s.command(ctx, "", nil, "init", "--quiet", "--bare", "--initial-branch="+defaultBranch, tmp).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("gitrepo: git init %s: %v: %s", id, err, bytes.TrimSpace(out))
+	}
+	if err := os.Rename(tmp, s.Path(id)); err != nil {
+		if s.Exists(id) {
+			return nil, ErrExists
+		}
+		return nil, fmt.Errorf("gitrepo: placing %s: %w", id, err)
+	}
+	return s.Open(id), nil
+}
+
+// Delete removes repository id. It reports false when there was none.
+func (s *Store) Delete(id string) (bool, error) {
+	if !s.Exists(id) {
+		return false, nil
+	}
+	trash := filepath.Join(s.Root, ".delete-"+id+"-"+random())
+	if err := os.Rename(s.Path(id), trash); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, os.RemoveAll(trash)
+}
+
+// List returns every repository id on disk, sorted.
+func (s *Store) List() ([]string, error) {
+	entries, err := os.ReadDir(s.Root)
+	if err != nil {
+		return nil, err
+	}
+	var ids []string
+	for _, e := range entries {
+		id, ok := strings.CutSuffix(e.Name(), ".git")
+		if !ok || !e.IsDir() || !ValidID(id) {
+			continue
+		}
+		if s.Exists(id) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+func (s *Store) command(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, s.Git, args...)
+	cmd.Dir = dir
+	cmd.Env = append(BaseEnv(), env...)
+	return cmd
+}
+
+// BaseEnv is the environment every git process gets: this process's
+// environment without any GIT_ variable that could point git elsewhere, plus
+// no system config and no prompts.
+func BaseEnv() []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		if strings.HasPrefix(kv, "GIT_") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	return append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_LITERAL_PATHSPECS=1")
+}
+
+func random() string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// Repo is one bare repository.
+type Repo struct {
+	ID  string
+	Dir string
+	git string
+}
+
+// Error is a failed git command, with what it wrote to stderr.
+type Error struct {
+	Args   []string
+	Code   int
+	Stderr string
+}
+
+func (e *Error) Error() string {
+	return fmt.Sprintf("git %s: exit %d: %s", strings.Join(e.Args, " "), e.Code, strings.TrimSpace(e.Stderr))
+}
+
+// Run runs git in the repository with stdin (may be nil) and returns stdout.
+// A non-zero exit is an *Error.
+func (r *Repo) Run(ctx context.Context, stdin io.Reader, args ...string) ([]byte, error) {
+	return r.RunEnv(ctx, nil, stdin, args...)
+}
+
+// RunEnv is Run with extra environment.
+func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, r.git, append([]string{"--git-dir=" + r.Dir}, args...)...)
+	cmd.Dir = r.Dir
+	cmd.Env = append(BaseEnv(), env...)
+	cmd.Stdin = stdin
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return stdout.Bytes(), &Error{Args: args, Code: exit.ExitCode(), Stderr: stderr.String()}
+		}
+		return stdout.Bytes(), err
+	}
+	return stdout.Bytes(), nil
+}
+
+// ExitCode is the exit code of a failed git command, or -1.
+func ExitCode(err error) int {
+	var e *Error
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return -1
+}
+
+// DefaultBranch is the branch HEAD names, without refs/heads/.
+func (r *Repo) DefaultBranch(ctx context.Context) (string, error) {
+	ref, err := r.HeadRef(ctx)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimPrefix(ref, "refs/heads/"), nil
+}
+
+// HeadRef is the full ref HEAD names, e.g. refs/heads/main.
+func (r *Repo) HeadRef(ctx context.Context) (string, error) {
+	out, err := r.Run(ctx, nil, "symbolic-ref", "--quiet", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// HasRefs reports whether any ref points at an object.
+func (r *Repo) HasRefs(ctx context.Context) (bool, error) {
+	out, err := r.Run(ctx, nil, "for-each-ref", "--count=1", "--format=%(objectname)")
+	if err != nil {
+		return false, err
+	}
+	return len(bytes.TrimSpace(out)) > 0, nil
+}
+
+// ResolveCommit resolves rev (a ref, tag or sha) to the commit it names,
+// peeling annotated tags. ok is false when rev names no commit here.
+func (r *Repo) ResolveCommit(ctx context.Context, rev string) (sha string, ok bool, err error) {
+	return r.resolve(ctx, rev, "^{commit}")
+}
+
+// Resolve resolves rev to the object it names, without peeling.
+func (r *Repo) Resolve(ctx context.Context, rev string) (sha string, ok bool, err error) {
+	return r.resolve(ctx, rev, "")
+}
+
+func (r *Repo) resolve(ctx context.Context, rev, suffix string) (string, bool, error) {
+	if rev == "" || strings.HasPrefix(rev, "-") {
+		return "", false, nil
+	}
+	out, err := r.Run(ctx, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+suffix)
+	if err != nil {
+		if ExitCode(err) == 1 || ExitCode(err) == 128 {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	return strings.TrimSpace(string(out)), true, nil
+}
+
+// RefSHA is the object a full ref points at, or "" when there is no such ref.
+func (r *Repo) RefSHA(ctx context.Context, ref string) (string, error) {
+	out, err := r.Run(ctx, nil, "for-each-ref", "--format=%(objectname)", "--", ref)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			return line, nil
+		}
+	}
+	return "", nil
+}
+
+// Entry is one entry of a tree.
+type Entry struct {
+	Mode string // e.g. 100644, 040000, 160000
+	Type string // blob, tree or commit
+	SHA  string
+	Size int64  // blobs only; -1 otherwise
+	Path string // relative to the listed tree
+}
+
+// Name is the last segment of Path.
+func (e Entry) Name() string { return e.Path[strings.LastIndexByte(e.Path, '/')+1:] }
+
+// IsFile reports a regular or executable file (not a symlink, not a gitlink).
+func (e Entry) IsFile() bool { return e.Mode == "100644" || e.Mode == "100755" }
+
+// Lookup returns the entry at path in commit's tree. ok is false when the
+// path is not there. An empty path is the root tree itself.
+func (r *Repo) Lookup(ctx context.Context, commit, path string) (Entry, bool, error) {
+	if path == "" {
+		out, err := r.Run(ctx, nil, "rev-parse", "--verify", "--quiet", commit+"^{tree}")
+		if err != nil {
+			return Entry{}, false, nil
+		}
+		return Entry{Mode: "040000", Type: "tree", SHA: strings.TrimSpace(string(out)), Size: -1}, true, nil
+	}
+	out, err := r.Run(ctx, nil, "ls-tree", "-l", "-z", "--full-tree", commit, "--", path)
+	if err != nil {
+		return Entry{}, false, err
+	}
+	entries := parseTree(out)
+	for _, e := range entries {
+		if e.Path == path {
+			return e, true, nil
+		}
+	}
+	return Entry{}, false, nil
+}
+
+// List lists the tree tree (a tree sha or <commit>:<path>). Recursive lists
+// every file below it, gitlinks included, and no trees, as JGit's recursive
+// TreeWalk does.
+func (r *Repo) List(ctx context.Context, tree string, recursive bool) ([]Entry, error) {
+	args := []string{"ls-tree", "-l", "-z", "--full-tree"}
+	if recursive {
+		args = append(args, "-r")
+	}
+	out, err := r.Run(ctx, nil, append(args, tree)...)
+	if err != nil {
+		return nil, err
+	}
+	return parseTree(out), nil
+}
+
+// parseTree reads `git ls-tree -l -z`: "<mode> <type> <sha> <size>\t<path>\0".
+func parseTree(out []byte) []Entry {
+	var entries []Entry
+	for _, rec := range bytes.Split(out, []byte{0}) {
+		if len(rec) == 0 {
+			continue
+		}
+		meta, path, ok := bytes.Cut(rec, []byte{'\t'})
+		if !ok {
+			continue
+		}
+		f := strings.Fields(string(meta))
+		if len(f) < 4 {
+			continue
+		}
+		e := Entry{Mode: f[0], Type: f[1], SHA: f[2], Size: -1, Path: string(path)}
+		if f[3] != "-" {
+			fmt.Sscan(f[3], &e.Size)
+		}
+		entries = append(entries, e)
+	}
+	return entries
+}
+
+// Cat returns the content of object sha, at most max bytes; tooBig reports a
+// larger object, whose content is then not read.
+func (r *Repo) Cat(ctx context.Context, sha string, size, max int64) (data []byte, tooBig bool, err error) {
+	if max > 0 && size > max {
+		return nil, true, nil
+	}
+	out, err := r.Run(ctx, nil, "cat-file", "blob", sha)
+	if err != nil {
+		return nil, false, err
+	}
+	return out, false, nil
+}

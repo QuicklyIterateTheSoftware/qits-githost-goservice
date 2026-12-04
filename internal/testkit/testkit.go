@@ -1,0 +1,301 @@
+// Package testkit runs the whole service in a test: a fake idp that mints
+// real RS256 bearers, a fresh Postgres schema, a data directory and the git
+// hooks, with an in-memory event bus. Tests that push must call Main from
+// their TestMain, because git runs the hooks as the test binary.
+package testkit
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
+	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
+	"qits.wohlben.eu/qits-githost-goservice/migrations"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
+	"qits.wohlben.eu/qits-integrations-golib/db"
+	"qits.wohlben.eu/qits-integrations-golib/health"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
+)
+
+// Main runs a test binary that may also be invoked as a git hook.
+func Main(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "hook" {
+		os.Exit(hooks.Main(os.Args[2], os.Args[3:], os.Stdin, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// Idp is a fake qits-idp: discovery and JWKS, and Mint for bearers.
+type Idp struct {
+	URL string
+	key *rsa.PrivateKey
+}
+
+// NewIdp starts a fake idp for the test.
+func NewIdp(t testing.TB) *Idp {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idp := &Idp{key: key}
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	idp.URL = srv.URL + "/idp"
+	mux.HandleFunc("GET /idp/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": idp.URL, "jwks_uri": idp.URL + "/jwks"})
+	})
+	mux.HandleFunc("GET /idp/jwks", func(w http.ResponseWriter, r *http.Request) {
+		e := big.NewInt(int64(key.E)).Bytes()
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": []map[string]string{{
+			"kty": "RSA", "kid": "k1", "use": "sig",
+			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
+			"e": base64.RawURLEncoding.EncodeToString(e),
+		}}})
+	})
+	return idp
+}
+
+// Mint returns a bearer with roles and extra claims.
+func (i *Idp) Mint(t testing.TB, roles []string, claims map[string]any) string {
+	t.Helper()
+	c := jwt.MapClaims{
+		"iss": i.URL, "aud": auth.Audience, "sub": "test-subject",
+		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(),
+		"groups": roles,
+	}
+	for k, v := range claims {
+		c[k] = v
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
+	tok.Header["kid"] = "k1"
+	s, err := tok.SignedString(i.key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// Database returns a pool on a fresh schema of QITS_TEST_DATABASE_URL with
+// the service's migrations applied, and skips the test without the variable.
+func Database(t testing.TB) *db.Pool {
+	t.Helper()
+	url := os.Getenv("QITS_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("QITS_TEST_DATABASE_URL is not set; see README.md")
+	}
+	ctx := context.Background()
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	schema := "t_" + hex.EncodeToString(b)
+	admin, err := pgxpool.New(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.Exec(ctx, "create schema "+schema); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = admin.Exec(context.Background(), "drop schema "+schema+" cascade")
+		admin.Close()
+	})
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ConnConfig.RuntimeParams["search_path"] = schema
+	pool, err := db.Open(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	if _, err := db.Migrate(ctx, pool, migrations.FS, db.MigrateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	return pool
+}
+
+// Bus records the events the service publishes.
+type Bus struct {
+	mu     sync.Mutex
+	Events []eventstream.Event
+	// Causes holds the causation id on the context of each publish.
+	Causes []string
+	Cause  func(context.Context) string
+}
+
+// Publish records e.
+func (b *Bus) Publish(ctx context.Context, e eventstream.Event) (string, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.Events = append(b.Events, e)
+	cause := e.ParentID
+	if cause == "" && b.Cause != nil {
+		cause = b.Cause(ctx)
+	}
+	b.Causes = append(b.Causes, cause)
+	return fmt.Sprint(len(b.Events)), nil
+}
+
+// Take returns the recorded events and forgets them.
+func (b *Bus) Take() []eventstream.Event {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.Events
+	b.Events, b.Causes = nil, nil
+	return out
+}
+
+// Env is a running service.
+type Env struct {
+	URL  string
+	Deps *app.Deps
+	Idp  *Idp
+	Bus  *Bus
+	Data string
+}
+
+// Options change the service a test starts.
+type Options struct {
+	// Config changes the configuration before the service starts.
+	Config func(*config.Config)
+	// Routes are the REST route groups to serve.
+	Routes []server.Routes
+}
+
+// Start runs the service for the test.
+func Start(t testing.TB, opts Options) *Env {
+	t.Helper()
+	data := t.TempDir()
+	cfg := config.Config{
+		DataDir:        data,
+		Git:            "git",
+		AuthorName:     "qits",
+		AuthorEmail:    "qits@local",
+		MaxNegotiation: 64 << 20,
+	}
+	if opts.Config != nil {
+		opts.Config(&cfg)
+	}
+	pool := Database(t)
+	idp := NewIdp(t)
+	repos, err := gitrepo.NewStore(cfg.ReposDir(), cfg.Git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cfg.StateDir(), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	hooksDir := filepath.Join(cfg.StateDir(), "hooks")
+	if err := hooks.Install(hooksDir); err != nil {
+		t.Fatal(err)
+	}
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	git, err := exec.LookPath(cfg.Git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if testing.Verbose() {
+		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	bus := &Bus{Cause: func(ctx context.Context) string { return httpx.From(ctx).CausationID }}
+	d := &app.Deps{
+		Config:    cfg,
+		Repos:     repos,
+		DB:        pool,
+		Names:     &names.Index{DB: pool},
+		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
+		Announcer: &events.Announcer{Bus: bus, Log: log},
+		Log:       log,
+	}
+	backend := &transport.Backend{
+		Git: git, ReposDir: cfg.ReposDir(), StateDir: cfg.StateDir(), HooksDir: hooksDir,
+		HookBin: bin, PushToken: cfg.PushToken, MaxNegotiation: cfg.MaxNegotiation, Log: log,
+	}
+	var probes health.Registry
+	srv := httptest.NewServer(server.New(d, backend, &probes, opts.Routes...))
+	t.Cleanup(srv.Close)
+	return &Env{URL: srv.URL, Deps: d, Idp: idp, Bus: bus, Data: data}
+}
+
+// Request sends a request with bearer (none when empty) and returns the
+// response with its body read.
+func (e *Env) Request(t testing.TB, method, path, bearer string, body string) (*http.Response, string) {
+	t.Helper()
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req, err := http.NewRequest(method, e.URL+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	return res, string(raw)
+}
+
+// Git runs git in dir with a bearer as an extra header and returns its
+// combined output and error.
+func (e *Env) Git(t testing.TB, dir, bearer string, args ...string) (string, error) {
+	t.Helper()
+	full := []string{"-c", "http.extraHeader=Authorization: Bearer " + bearer, "-c", "protocol.version=2",
+		"-c", "user.name=Test", "-c", "user.email=test@qits.test", "-c", "init.defaultBranch=main"}
+	cmd := exec.Command("git", append(full, args...)...)
+	cmd.Dir = dir
+	cmd.Env = append(gitrepo.BaseEnv(), "GIT_AUTHOR_DATE=2026-01-01T00:00:00Z", "GIT_COMMITTER_DATE=2026-01-01T00:00:00Z")
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// MustGit is Git that fails the test on an error.
+func (e *Env) MustGit(t testing.TB, dir, bearer string, args ...string) string {
+	t.Helper()
+	out, err := e.Git(t, dir, bearer, args...)
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return out
+}

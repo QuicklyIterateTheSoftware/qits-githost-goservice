@@ -1,0 +1,10 @@
+// Package api lists the REST route groups under /githost/api. Each group is
+// its own package and registers its routes on the service's mux.
+package api
+
+import (
+	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+)
+
+// Routes are every REST route group, in registration order.
+var Routes = []server.Routes{}

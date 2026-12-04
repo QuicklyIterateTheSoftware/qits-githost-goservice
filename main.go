@@ -1,0 +1,174 @@
+// Command qits-githost-goservice is the platform's git host in Go: bare
+// repositories on a volume, served over smart HTTP by git http-backend, with
+// the Java githost's routes, ref rules and push events.
+//
+// The same binary is git's receive hooks: `<binary> hook <name>`.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/api"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
+	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
+	"qits.wohlben.eu/qits-githost-goservice/migrations"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
+	"qits.wohlben.eu/qits-integrations-golib/db"
+	"qits.wohlben.eu/qits-integrations-golib/health"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
+	"qits.wohlben.eu/qits-integrations-golib/telemetry"
+)
+
+func main() {
+	if len(os.Args) > 2 && os.Args[1] == "hook" {
+		os.Exit(hooks.Main(os.Args[2], os.Args[3:], os.Stdin, os.Stderr))
+	}
+	if err := run(); err != nil {
+		slog.Error("qits-githost-goservice stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	tokens, err := auth.FromEnv()
+	if err != nil {
+		return err
+	}
+	shutdown, err := telemetry.Setup(ctx, telemetry.Options{Tokens: tokens})
+	switch {
+	case errors.Is(err, telemetry.ErrNoEndpoint):
+		shutdown = func(context.Context) error { return nil }
+	case err != nil:
+		return err
+	}
+	defer shutdown(context.Background())
+	log := telemetry.Logger("qits-githost-goservice")
+	slog.SetDefault(log)
+
+	pool, err := db.OpenFromEnv(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	if _, err := db.Migrate(ctx, pool, migrations.FS, db.MigrateOptions{}); err != nil {
+		return err
+	}
+
+	esCfg, err := db.ConfigFromPrefix("QITS_RESOURCE_EVENTSTREAM")
+	if err != nil {
+		return err
+	}
+	esdb, err := db.Open(ctx, esCfg)
+	if err != nil {
+		return err
+	}
+	defer esdb.Close()
+	if _, err := db.Migrate(ctx, esdb, eventstream.Migrations, db.MigrateOptions{}); err != nil {
+		return err
+	}
+	bus, err := eventstream.New(eventstream.Options{
+		Tokens:        tokens,
+		Client:        httpx.NewClient(nil),
+		DB:            esdb,
+		Causation:     func(ctx context.Context) string { return httpx.From(ctx).CausationID },
+		WithCausation: httpx.WithCausation,
+		OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
+		Logger:        telemetry.Logger("eventstream"),
+	})
+	if err != nil {
+		return err
+	}
+	go bus.Run(ctx)
+
+	repos, err := gitrepo.NewStore(cfg.ReposDir(), cfg.Git)
+	if err != nil {
+		return err
+	}
+	backend, err := newBackend(cfg, log)
+	if err != nil {
+		return err
+	}
+	d := &app.Deps{
+		Config:    cfg,
+		Repos:     repos,
+		DB:        pool,
+		Names:     &names.Index{DB: pool},
+		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
+		Announcer: &events.Announcer{Bus: bus, Log: log},
+		Log:       log,
+	}
+
+	var probes health.Registry
+	probes.AddReadiness("database", pool.Ping)
+	probes.AddReadiness("repositories", func(context.Context) error {
+		_, err := os.Stat(cfg.ReposDir())
+		return err
+	})
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           server.New(d, backend, &probes, api.Routes...),
+		ReadHeaderTimeout: 30 * time.Second,
+	}
+	errs := make(chan error, 1)
+	go func() { errs <- srv.ListenAndServe() }()
+	log.Info("qits-githost-goservice listening", "addr", cfg.Addr, "repositories", cfg.ReposDir())
+	select {
+	case err := <-errs:
+		return err
+	case <-ctx.Done():
+	}
+	stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return srv.Shutdown(stopCtx)
+}
+
+// newBackend installs the hook scripts and returns the smart-HTTP backend.
+func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error) {
+	bin, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	git, err := exec.LookPath(cfg.Git)
+	if err != nil {
+		return nil, err
+	}
+	hooksDir := filepath.Join(cfg.StateDir(), "hooks")
+	if err := hooks.Install(hooksDir); err != nil {
+		return nil, err
+	}
+	return &transport.Backend{
+		Git:            git,
+		ReposDir:       cfg.ReposDir(),
+		StateDir:       cfg.StateDir(),
+		HooksDir:       hooksDir,
+		HookBin:        bin,
+		PushToken:      cfg.PushToken,
+		MaxNegotiation: cfg.MaxNegotiation,
+		Log:            log,
+	}, nil
+}

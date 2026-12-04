@@ -1,0 +1,327 @@
+// Package events announces every ref move as a domain event, with the Java
+// githost's names and payloads: SCMPublishCommit, SCMPublishTag,
+// SCMDeleteBranch and SCMDeleteTag. They go out through
+// qits-eventstream-golib, whose outbox keeps an event that qits-events could
+// not take at once.
+package events
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
+)
+
+// The event names.
+const (
+	PublishCommit = "SCMPublishCommit"
+	PublishTag    = "SCMPublishTag"
+	DeleteBranch  = "SCMDeleteBranch"
+	DeleteTag     = "SCMDeleteTag"
+)
+
+// Publisher takes an event; *eventstream.Bus is one.
+type Publisher interface {
+	Publish(ctx context.Context, e eventstream.Event) (string, error)
+}
+
+// Address is the repository a move happened in, and the public address it
+// was reached by: ProjectID and RepoName are empty on the id-addressed scheme
+// and then left out of the payload.
+type Address struct {
+	RepoID    string
+	ProjectID string
+	RepoName  string
+}
+
+// Announcer turns ref moves into events.
+type Announcer struct {
+	Bus Publisher
+	Log *slog.Logger
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+}
+
+// The payloads, field for field the Java records (bus/PostReceiveEvents).
+// Optional fields are pointers and left out when nil, as the platform's
+// canonical JSON leaves out nulls.
+
+type commitPayload struct {
+	RepoID      string   `json:"repoId"`
+	ProjectID   *string  `json:"projectId,omitempty"`
+	RepoName    *string  `json:"repoName,omitempty"`
+	Branch      string   `json:"branch"`
+	OldSHA      string   `json:"oldSha"`
+	SHA         string   `json:"sha"`
+	Parents     []string `json:"parents"`
+	AuthorName  *string  `json:"authorName,omitempty"`
+	AuthorEmail *string  `json:"authorEmail,omitempty"`
+	AuthoredAt  *string  `json:"authoredAt,omitempty"`
+	CommittedAt *string  `json:"committedAt,omitempty"`
+	Message     string   `json:"message"`
+	ReceivedAt  string   `json:"receivedAt"`
+}
+
+type tagPayload struct {
+	RepoID      string  `json:"repoId"`
+	ProjectID   *string `json:"projectId,omitempty"`
+	RepoName    *string `json:"repoName,omitempty"`
+	TagName     string  `json:"tagName"`
+	SHA         string  `json:"sha"`
+	TargetSHA   string  `json:"targetSha"`
+	TaggerName  *string `json:"taggerName,omitempty"`
+	TaggerEmail *string `json:"taggerEmail,omitempty"`
+	Message     *string `json:"message,omitempty"`
+	Annotated   bool    `json:"annotated"`
+	ReceivedAt  string  `json:"receivedAt"`
+}
+
+type deleteBranchPayload struct {
+	RepoID     string  `json:"repoId"`
+	ProjectID  *string `json:"projectId,omitempty"`
+	RepoName   *string `json:"repoName,omitempty"`
+	Branch     string  `json:"branch"`
+	SHA        string  `json:"sha"`
+	ReceivedAt string  `json:"receivedAt"`
+}
+
+type deleteTagPayload struct {
+	RepoID     string  `json:"repoId"`
+	ProjectID  *string `json:"projectId,omitempty"`
+	RepoName   *string `json:"repoName,omitempty"`
+	TagName    string  `json:"tagName"`
+	SHA        string  `json:"sha"`
+	ReceivedAt string  `json:"receivedAt"`
+}
+
+// Announce publishes one event per moved branch or tag ref; other refs
+// (notes, for example) are not announced. A failure is logged and never
+// returned: an announcement must not fail the move it reports.
+func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command) int {
+	now := time.Now
+	if a.Now != nil {
+		now = a.Now
+	}
+	receivedAt := now().UTC()
+	sent := 0
+	for _, m := range moves {
+		e, err := Build(ctx, repo, addr, m, receivedAt)
+		if err != nil {
+			a.log().Warn("no event for a ref move", "repository", addr.RepoID, "ref", m.Ref, "error", err)
+			continue
+		}
+		if e == nil {
+			continue
+		}
+		if _, err := a.Bus.Publish(ctx, *e); err != nil {
+			a.log().Error("could not publish", "event", e.Name, "repository", addr.RepoID, "ref", m.Ref, "error", err)
+			continue
+		}
+		sent++
+	}
+	return sent
+}
+
+func (a *Announcer) log() *slog.Logger {
+	if a.Log != nil {
+		return a.Log
+	}
+	return slog.Default()
+}
+
+// Build makes the event for one ref move, or nil for a ref that is neither
+// a branch nor a tag.
+func Build(ctx context.Context, repo *gitrepo.Repo, addr Address, m refrules.Command, receivedAt time.Time) (*eventstream.Event, error) {
+	at := JavaInstant(receivedAt)
+	project, name := optional(addr.ProjectID), optional(addr.RepoName)
+	deleted := m.New == gitrepo.ZeroSHA
+	event := func(n string, payload any) *eventstream.Event {
+		return &eventstream.Event{Name: n, OccurredAt: receivedAt, Payload: payload}
+	}
+	if branch, ok := strings.CutPrefix(m.Ref, "refs/heads/"); ok {
+		if deleted {
+			return event(DeleteBranch, deleteBranchPayload{addr.RepoID, project, name, branch, m.Old, at}), nil
+		}
+		c, err := ReadCommit(ctx, repo, m.New)
+		if err != nil {
+			return nil, err
+		}
+		p := commitPayload{
+			RepoID: addr.RepoID, ProjectID: project, RepoName: name, Branch: branch,
+			OldSHA: m.Old, SHA: m.New, Parents: c.Parents, Message: c.Message, ReceivedAt: at,
+		}
+		if c.Author != nil {
+			p.AuthorName, p.AuthorEmail = &c.Author.Name, &c.Author.Email
+			authored := JavaInstant(c.Author.When)
+			p.AuthoredAt = &authored
+		}
+		if c.Committer != nil {
+			committed := JavaInstant(c.Committer.When)
+			p.CommittedAt = &committed
+		}
+		return event(PublishCommit, p), nil
+	}
+	if tag, ok := strings.CutPrefix(m.Ref, "refs/tags/"); ok {
+		if deleted {
+			return event(DeleteTag, deleteTagPayload{addr.RepoID, project, name, tag, m.Old, at}), nil
+		}
+		p := tagPayload{RepoID: addr.RepoID, ProjectID: project, RepoName: name, TagName: tag, SHA: m.New, TargetSHA: m.New, ReceivedAt: at}
+		kind, err := repo.Run(ctx, nil, "cat-file", "-t", m.New)
+		if err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(string(kind)) == "tag" {
+			t, err := ReadTag(ctx, repo, m.New)
+			if err != nil {
+				return nil, err
+			}
+			target, err := repo.Run(ctx, nil, "rev-parse", "--verify", m.New+"^{}")
+			if err != nil {
+				return nil, err
+			}
+			p.TargetSHA = strings.TrimSpace(string(target))
+			p.Message = &t.Message
+			p.Annotated = true
+			if t.Tagger != nil {
+				p.TaggerName, p.TaggerEmail = &t.Tagger.Name, &t.Tagger.Email
+			}
+		}
+		return event(PublishTag, p), nil
+	}
+	return nil, nil
+}
+
+func optional(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// JavaInstant writes t as java.time.Instant.toString does: UTC, and the
+// fraction in groups of three digits, none when it is zero.
+func JavaInstant(t time.Time) string {
+	t = t.UTC()
+	base := t.Format("2006-01-02T15:04:05")
+	n := t.Nanosecond()
+	switch {
+	case n == 0:
+		return base + "Z"
+	case n%1_000_000 == 0:
+		return fmt.Sprintf("%s.%03dZ", base, n/1_000_000)
+	case n%1_000 == 0:
+		return fmt.Sprintf("%s.%06dZ", base, n/1_000)
+	}
+	return fmt.Sprintf("%s.%09dZ", base, n)
+}
+
+// Person is an author, committer or tagger line.
+type Person struct {
+	Name  string
+	Email string
+	When  time.Time
+}
+
+// Commit is the part of a commit object the events read.
+type Commit struct {
+	Tree      string
+	Parents   []string
+	Author    *Person
+	Committer *Person
+	Message   string
+}
+
+// Tag is the part of a tag object the events read.
+type Tag struct {
+	Object  string
+	Type    string
+	Name    string
+	Tagger  *Person
+	Message string
+}
+
+// ReadCommit parses commit sha.
+func ReadCommit(ctx context.Context, repo *gitrepo.Repo, sha string) (Commit, error) {
+	raw, err := repo.Run(ctx, nil, "cat-file", "commit", sha)
+	if err != nil {
+		return Commit{}, err
+	}
+	head, message := split(raw)
+	c := Commit{Parents: []string{}, Message: message}
+	for _, line := range head {
+		key, value, _ := strings.Cut(line, " ")
+		switch key {
+		case "tree":
+			c.Tree = value
+		case "parent":
+			c.Parents = append(c.Parents, value)
+		case "author":
+			c.Author = person(value)
+		case "committer":
+			c.Committer = person(value)
+		}
+	}
+	return c, nil
+}
+
+// ReadTag parses annotated tag sha.
+func ReadTag(ctx context.Context, repo *gitrepo.Repo, sha string) (Tag, error) {
+	raw, err := repo.Run(ctx, nil, "cat-file", "tag", sha)
+	if err != nil {
+		return Tag{}, err
+	}
+	head, message := split(raw)
+	t := Tag{Message: message}
+	for _, line := range head {
+		key, value, _ := strings.Cut(line, " ")
+		switch key {
+		case "object":
+			t.Object = value
+		case "type":
+			t.Type = value
+		case "tag":
+			t.Name = value
+		case "tagger":
+			t.Tagger = person(value)
+		}
+	}
+	return t, nil
+}
+
+// split cuts a raw object into its header lines and its message. Header
+// continuation lines (a gpgsig, for example) start with a space and are
+// skipped.
+func split(raw []byte) ([]string, string) {
+	head, message, _ := bytes.Cut(raw, []byte("\n\n"))
+	var lines []string
+	for _, line := range strings.Split(string(head), "\n") {
+		if line != "" && !strings.HasPrefix(line, " ") {
+			lines = append(lines, line)
+		}
+	}
+	return lines, string(message)
+}
+
+// person reads "Name <email> 1700000000 +0100".
+func person(value string) *Person {
+	lt := strings.IndexByte(value, '<')
+	gt := strings.LastIndexByte(value, '>')
+	if lt < 0 || gt < lt {
+		return nil
+	}
+	p := &Person{Name: strings.TrimSpace(value[:lt]), Email: value[lt+1 : gt]}
+	fields := strings.Fields(value[gt+1:])
+	if len(fields) >= 1 {
+		if secs, err := strconv.ParseInt(fields[0], 10, 64); err == nil {
+			p.When = time.Unix(secs, 0).UTC()
+		}
+	}
+	return p
+}
