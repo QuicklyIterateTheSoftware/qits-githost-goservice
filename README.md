@@ -37,18 +37,15 @@ The behaviour of each route is the Java githost's; its README is the long form.
   `QITS_GITHOST_CONTENT_READERS`). There is no open mode: the service refuses to start without a
   storage client, and the guard refuses the scheme should it ever be empty. (The Java githost leaves
   the scheme open when its key is unset; this one does not, owner ruling.)
-- **A push by a `qits:system` bearer** skips the scope, the maintenance prefix, the seatbelt and the
-  message check below (owner ruling). Only the hard limits hold, and one breach refuses the whole
-  push: no non-fast-forward update, no update of a tag, no delete of the default branch, `main`,
-  `release/*` or a tag.
-- **Which refs any other push may move** comes from the credential's scope: `git_refs`,
+- **Which refs a push may move** comes from the credential's scope, never its roles: `git_refs`,
   then `git_ref_pattern` / `qits:git:external` (only `refs/heads/external/*`), then a person's CLI
-  token (only `refs/heads/external/*`), else nothing.
+  token (only `refs/heads/external/*`), then a `qits:system` client (anything), else nothing.
   `qits:desk-admin` never pushes; `refs/heads/maintenance/automations/*` only for a bump run's exact
   entry. A push outside the scope is refused whole.
 - **The default branch's seatbelt** (`QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, default true, or
   a row in `repository_protection`) refuses updating or deleting HEAD's branch, unless
-  `-o qits.release` and a fast-forward. Only that ref is refused; the rest of the push lands.
+  `-o qits.release` and a fast-forward, or `-o qits.token=<QITS_REPOSITORIES_GIT_PUSH_TOKEN>` from a
+  `qits:system` client. Only that ref is refused; the rest of the push lands.
 - **Every new commit's message has an accepted form** (`internal/refrules/messages.go`, the shared
   vectors in `internal/refrules/testdata`). A repository with no ref adopts its history unchecked.
 

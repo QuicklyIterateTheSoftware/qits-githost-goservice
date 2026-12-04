@@ -132,16 +132,6 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 		return 1, err
 	}
 	s := scope()
-	if s.Rule == refrules.RuleSystem {
-		// qits:system (owner ruling): no scope, no maintenance prefix, no
-		// seatbelt, no message check; only the hard limits.
-		head, _ := gitOut(nil, "symbolic-ref", "--quiet", "HEAD")
-		if refused := refrules.SystemRules(commands, strings.TrimSpace(string(head)), fastForward); refused != nil {
-			writeRefusals(stderr, refused)
-			return 1, nil
-		}
-		return 0, nil
-	}
 	if refused := refrules.RejectOutsideScope(commands, s); refused != nil {
 		writeRefusals(stderr, refused)
 		return 1, nil

@@ -3,7 +3,6 @@ package server_test
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/browse"
@@ -31,7 +30,6 @@ func startWithBrowse(t *testing.T, change func(*config.Config)) *fixture {
 }
 
 // qits:system may use every API, the storage scheme included (owner ruling).
-// The sync (qits-3140) is one such caller.
 func TestQitsSystemUsesEveryAPI(t *testing.T) {
 	f := startWithBrowse(t, nil)
 	sync := f.system
@@ -91,41 +89,4 @@ func TestAGithostSyncKindWithoutRolesOpensNothing(t *testing.T) {
 			t.Errorf("%s: %d", path, res.StatusCode)
 		}
 	}
-}
-
-func TestQitsSystemSkipsTheRefRulesButNeverForces(t *testing.T) {
-	f := startWithBrowse(t, func(c *config.Config) { c.ProtectDefaultBranch = true })
-	f.provision(t)
-	f.seed(t)
-	sync := f.system
-	dir := t.TempDir()
-	f.MustGit(t, "", sync, "clone", "-q", f.url("contract-service"), dir)
-	git := func(args ...string) (string, error) { return f.Git(t, dir, sync, args...) }
-
-	// The seatbelt, the message check, the scope and the maintenance prefix
-	// do not apply.
-	f.MustGit(t, dir, sync, "commit", "-q", "--allow-empty", "-m", "no accepted form")
-	f.MustGit(t, dir, sync, "push", "-q", "origin", "HEAD:refs/heads/main", "HEAD:refs/heads/maintenance/automations/x",
-		"HEAD:refs/heads/external/x", "HEAD:refs/heads/release/17", "HEAD:refs/tags/v1")
-	f.MustGit(t, dir, sync, "push", "-q", "origin", ":refs/heads/external/x", ":refs/heads/maintenance/automations/x")
-
-	refused := map[string][]string{
-		"is not a fast-forward":                                {"+HEAD~1:refs/heads/main"},
-		"tags never move":                                      {"+HEAD~1:refs/tags/v1"},
-		"never deletes a protected ref: refs/heads/main":       {":refs/heads/main"},
-		"never deletes a protected ref: refs/heads/release/17": {":refs/heads/release/17"},
-		"never deletes a protected ref: refs/tags/v1":          {":refs/tags/v1"},
-	}
-	f.MustGit(t, dir, sync, "push", "-q", "origin", "HEAD:refs/heads/side")
-	for want, specs := range refused {
-		out, err := git(append([]string{"push", "origin", "HEAD:refs/heads/fresh"}, specs...)...)
-		if err == nil || !strings.Contains(out, want) {
-			t.Errorf("%s: %v %s", want, err, out)
-		}
-		// The whole push is refused: the fresh branch did not land.
-		if ls := f.MustGit(t, dir, sync, "ls-remote", "origin"); strings.Contains(ls, "refs/heads/fresh") {
-			t.Errorf("%s: the rest of the push landed", want)
-		}
-	}
-	f.MustGit(t, dir, sync, "push", "-q", "origin", ":refs/heads/side")
 }

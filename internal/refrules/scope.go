@@ -46,12 +46,10 @@ const (
 	RuleGitRefs        Rule = "GIT_REFS"
 	RuleGitRefPattern  Rule = "GIT_REF_PATTERN"
 	RulePerson         Rule = "PERSON"
+	RuleServiceClient  Rule = "SERVICE_CLIENT"
 	RuleUnscopedClient Rule = "UNSCOPED_CLIENT"
 	RuleNone           Rule = "NONE"
 	RuleDeskAdmin      Rule = "DESK_ADMIN"
-	// RuleSystem is a qits:system bearer (owner ruling): it skips every ref
-	// rule except SystemRules.
-	RuleSystem Rule = "SYSTEM"
 )
 
 // Scope is what one push's credential may move. It is decided at the HTTP
@@ -95,9 +93,6 @@ func ScopeOf(c *Credential) Scope {
 	if c == nil {
 		return Nothing()
 	}
-	if c.hasRole(SystemRole) {
-		return Scope{Rule: RuleSystem, Holder: "a qits:system credential", Refs: []string{}}
-	}
 	if c.hasRole(DeskAdminRole) {
 		return Scope{Rule: RuleDeskAdmin, Holder: DeskAdminRole, Refs: []string{}, Problem: DeskAdminRefusal}
 	}
@@ -118,6 +113,9 @@ func ScopeOf(c *Credential) Scope {
 	}
 	if _, ok := c.Claims[CredentialTypeClaim]; ok {
 		return Scope{Rule: RulePerson, Holder: "a person's credential", Refs: []string{ExternalBranchPattern}}
+	}
+	if c.hasRole(SystemRole) {
+		return Scope{Rule: RuleServiceClient, Holder: "a platform service client", Refs: []string{}}
 	}
 	return Scope{Rule: RuleUnscopedClient, Holder: "this credential", Refs: []string{}, Problem: UnscopedClientRefusal}
 }
@@ -144,17 +142,17 @@ func gitRefs(claim any) Scope {
 	return Scope{Rule: RuleGitRefs, Holder: holder, Refs: refs}
 }
 
-// Unrestricted reports the qits:system row: it may push any ref.
-func (s Scope) Unrestricted() bool { return s.Rule == RuleSystem }
+// Unrestricted reports the platform service client row: it may push any ref.
+func (s Scope) Unrestricted() bool { return s.Rule == RuleServiceClient }
 
 // TokenBypassAllowed reports whether `-o qits.token=` may be honoured: only
-// for qits:system, which skips the seatbelt anyway.
-func (s Scope) TokenBypassAllowed() bool { return s.Rule == RuleSystem }
+// for a platform service client.
+func (s Scope) TokenBypassAllowed() bool { return s.Rule == RuleServiceClient }
 
 // AdmitsMaintenance reports whether ref is outside refs/heads/maintenance/
 // or listed exactly for a maintenance bump run.
 func (s Scope) AdmitsMaintenance(ref string) bool {
-	return s.Unrestricted() || !strings.HasPrefix(ref, MaintenanceBranchPrefix) || slices.Contains(s.MaintenanceRefs, ref)
+	return !strings.HasPrefix(ref, MaintenanceBranchPrefix) || slices.Contains(s.MaintenanceRefs, ref)
 }
 
 // Permits reports whether the scope covers ref.
