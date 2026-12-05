@@ -1,0 +1,89 @@
+{
+  "formatVersion": 2,
+  "application": "qits-githost-goservice",
+  "entities": [
+    {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.Project",
+      "table": "project",
+      "marking": "projection",
+      "reason": null,
+      "projectionOf": "qits-projects:Project",
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryLoc",
+      "table": "repository_loc",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [
+        {
+          "type": "qits.wohlben.eu/qits-githost-goservice/internal/loc.Summary",
+          "kind": "declared",
+          "via": null,
+          "site": null
+        }
+      ],
+      "operations": [
+        {
+          "operationId": "getLoc",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repoId}/loc",
+          "dto": "LocResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "dto": "LocListResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryName",
+      "table": "repository_name",
+      "marking": "projection",
+      "reason": null,
+      "projectionOf": "qits-projects:RepositoryName",
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryNamesRevision",
+      "table": "repository_names_revision",
+      "marking": "technical",
+      "reason": "Revision and lock row ordering qits-projects' name-set writes so a stale or duplicated PUT changes nothing; sync bookkeeping, not product data",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryProtection",
+      "table": "repository_protection",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": [
+        {
+          "operationId": "listRepositories",
+          "method": "GET",
+          "path": "/githost/api/repositories",
+          "dto": "RepositoriesResponse",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    }
+  ]
+}

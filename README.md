@@ -174,9 +174,14 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   service takes `qits-githost`, so the consumers keep getting them.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
   `@apidocs/qits-githost-goservice` until the cutover. `TestOpenAPI` holds it to the routes.
+- **The entity docs.** `docs/database/githost.md` (the ER diagram) and `docs/entities.json` (the
+  entity exposure map), written from `migrations/` and the sqlc models by qits-integrations-golib
+  `entitydocs`. `TestEntityDiagram` and `TestEntityExposure` hold them current; the release bundles
+  them in `@contracts/qits-githost-goservice`, as the Java githost does. A new table needs a
+  marking in `internal/contracts/entitydocs_test.go`.
 - **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
   publish of `eventstream`. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
 
-Rewrite golden masters and pacts with `QITS_GOLDEN_UPDATE=true go test ./internal/contracts/`, and
+Rewrite golden masters, pacts and entity docs with `QITS_GOLDEN_UPDATE=true go test ./internal/contracts/`, and
 review the diff.

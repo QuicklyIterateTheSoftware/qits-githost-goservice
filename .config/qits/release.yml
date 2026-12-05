@@ -21,6 +21,7 @@ artifacts:
 #   packaged for now as eu.wohlben.qits:qits-githost-goservice-golden-masters and
 #   @qits/githost-goservice-golden-masters, each published only when its content changed. The
 #   consumers read the Java githost's qits-githost-golden-masters until the cutover.
+# - entities, database: the entity docs (qits-3182).
 # - pacts: this service's own calls, all made by the platform libraries, packed as
 #   eu.wohlben.qits:qits-githost-goservice-pacts-<provider>: TestOwnPacts and the call guard
 #   TestEveryCallHasAPact.
@@ -28,6 +29,12 @@ contracts:
   application: qits-githost-goservice
   provider: qits-githost-service
   golden-masters: { from: golden-masters/, packages: [maven, npm] }
+  # The entity docs, as the Java githost publishes them: the entity exposure map and the ER
+  # diagram, written from the migrations and the sqlc models by TestEntityExposure and
+  # TestEntityDiagram (internal/contracts, qits-integrations-golib entitydocs) and bundled in
+  # @contracts/<application> by contract-docs.
+  entities: docs/entities.json
+  database: docs/database/
   pacts:
     qits-idp-service: { packages: [maven] }
     qits-events-service: { packages: [maven] }
