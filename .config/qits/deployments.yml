@@ -38,12 +38,13 @@ volumes: private:data:/data
 
 # THE MEMORY CEILING. The service is one Go process and the git processes it starts (http-backend,
 # upload-pack, pack-objects, receive-pack, index-pack, repack), all in this container's cgroup.
-# Measured on 2026-12-04 (README.md, "Memory"): the Go process 21-33 MB; on a repacked repository
-# a clone's git costs 24-32 MB whatever its size (anon 0), three at once 68-98 MB. The worst case
-# is three clones of the 1.5 GB qits-landing-app before its repack (184 MB) beside a push (64 MB)
-# and the repack (58 MB): about 340 MB with the Go process. 512m leaves about 170 MB of headroom;
-# a cap close to the peak ends in OOM restarts.
-memory: 512m
+# What can not be reclaimed is anonymous memory; pack files in the page cache are reclaimed at the
+# cap. Measured on 2026-12-04/05: anon 3-12 MB in steady state; the worst case (a full-history push
+# of the 1.5 GB qits-landing-app, three clones of it before its repack, and the repack) is about
+# 190-200 MB anon with the Go process. 256m (lowered from 512m on 2026-12-05) keeps 50-60 MB above
+# that. Watch container.memory.anon and container.memory.events (oom) through the toggle stages
+# (qits-3142); raise it again if anon comes near the cap.
+memory: 256m
 
 # The service's own metadata database (the name index, protection overrides, line counts), the
 # eventstream outbox's database for the four push events, and its own idp service client.
