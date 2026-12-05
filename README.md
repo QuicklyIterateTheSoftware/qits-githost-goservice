@@ -5,7 +5,11 @@ repository on a volume and serves it with `git http-backend`: clone, fetch and p
 protocol v2 included. Its own database holds only metadata (the name index, protection overrides,
 line counts); nothing of a repository is in Postgres.
 
-It is served at `githost.qits.<domain>`. The public repository url is `/git/<project>/<name>`.
+It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) name, since the cutover
+(qits-3156). Its name from the move, `githost-go.qits.<domain>`, stays until the toggles go
+(qits-3168): the variant `qits-githost-goalias` (`.config/qits/deployments.alias.yml`) is the same
+image run as a plain forwarder to this application (`internal/alias`). The public repository url is
+the same on both names: `/git/<project>/<name>`.
 
 ## Routes
 
@@ -68,6 +72,8 @@ qits-eventstream-golib (its outbox keeps what qits-events could not take). `proj
 `repoName` are the address the push arrived on, left out on the id scheme. A push's
 `X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
 the application name.
+qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two
+githosts apart.
 
 **No push's events are lost to a crash.** Before git runs, the push's record (repository, address,
 causation, time) goes to disk in its state directory, and post-receive writes what moved there
@@ -165,10 +171,15 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   when it changed: the Java githost still owns `qits-githost`. At the cutover (qits-3154) this
   service takes `qits-githost`, so the consumers keep getting them.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
-  `@apidocs/qits-githost-goservice` until the cutover. `TestOpenAPI` holds it to the routes.
+  `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
 - **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
   publish of `eventstream`. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
+- **The entity docs.** `docs/database/githost.md` (the ER diagram) and `docs/entities.json` (the
+  entity exposure map), written from `migrations/` and the sqlc models by qits-integrations-golib
+  `entitydocs`. `TestEntityDiagram` and `TestEntityExposure` hold them current; the release bundles
+  them in `@contracts/qits-githost-goservice`, as the Java githost does. A new table needs a
+  marking in `internal/contracts/entitydocs_test.go`.
 
-Rewrite golden masters and pacts with `QITS_GOLDEN_UPDATE=true go test ./internal/contracts/`, and
-review the diff.
+Rewrite golden masters, pacts and entity docs with
+`QITS_GOLDEN_UPDATE=true go test ./internal/contracts/`, and review the diff.

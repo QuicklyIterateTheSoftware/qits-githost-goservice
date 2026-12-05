@@ -5,22 +5,23 @@ archetype: go-service
 
 artifacts:
   - { type: docker, name: qits/qits-githost-goservice, sbom: .sbom/sbom.json }
-  # The OpenAPI document, under this service's own name while the Java githost runs and owns
-  # @apidocs/qits-githost (qits-3154 moves it at the cutover). contracts.CheckOpenAPI
-  # (internal/contracts) keeps it in step with the routes.
-  - { type: docs, name: "@apidocs/qits-githost-goservice", path: docs/openapi.yml }
+  # The OpenAPI document, under the githost's name since the cutover (qits-3156): this service
+  # serves githost.qits.<domain> now. contracts.CheckOpenAPI (internal/contracts) keeps it in step
+  # with the routes.
+  - { type: docs, name: "@apidocs/qits-githost", path: docs/openapi.yml }
 
 # THE CONTRACTS, as the Java githost declares them, because this service takes its place. The
-# application is this service's own while both githosts run: the Java githost still owns
-# qits-githost, and two deployed applications cannot share one. At the cutover (qits-3154) this
-# service takes qits-githost (application, golden-master and apidocs names), so the consumers
-# keep getting them.
+# application stays this service's own: qits-ci's release check (CiReleaseConsistency) accepts only
+# the deployed application or the repository name, and this repository deploys as
+# qits-githost-goservice. Taking qits-githost for the golden masters waits for that check to allow
+# it; the apidocs name moved at the cutover (qits-3156).
 # - provider: the consumers publish their pacts for qits-githost-service, so this service verifies
 #   those, as published (deployed and rollback versions): TestConsumerPacts.
 # - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters) and
 #   packaged for now as eu.wohlben.qits:qits-githost-goservice-golden-masters and
 #   @qits/githost-goservice-golden-masters, each published only when its content changed. The
 #   consumers read the Java githost's qits-githost-golden-masters until the cutover.
+# - entities, database: the entity docs (qits-3182).
 # - pacts: this service's own calls, all made by the platform libraries, packed as
 #   eu.wohlben.qits:qits-githost-goservice-pacts-<provider>: TestOwnPacts and the call guard
 #   TestEveryCallHasAPact.
@@ -28,6 +29,12 @@ contracts:
   application: qits-githost-goservice
   provider: qits-githost-service
   golden-masters: { from: golden-masters/, packages: [maven, npm] }
+  # The entity docs, as the Java githost publishes them: the entity exposure map and the ER
+  # diagram, written from the migrations and the sqlc models by TestEntityExposure and
+  # TestEntityDiagram (internal/contracts, qits-integrations-golib entitydocs) and bundled in
+  # @contracts/<application> by contract-docs.
+  entities: docs/entities.json
+  database: docs/database/
   pacts:
     qits-idp-service: { packages: [maven] }
     qits-events-service: { packages: [maven] }

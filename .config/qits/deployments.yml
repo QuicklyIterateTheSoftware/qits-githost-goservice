@@ -5,8 +5,13 @@
 # qits/qits-githost-goservice, databases qits_githost_goservice and
 # qits_githost_goservice_eventstream, idp client <env>-qits-githost-goservice).
 
-# The edge picks the application by host name alone: githost.qits.<domain>.
+# THE GITHOST NAME (qits-3156): githost.qits.<domain>, which the Java githost served until the
+# cutover (qits-3154). The edge carries one host per application, so the cutover name githost-go
+# lives on in the variant `alias` (deployments.alias.yml), which forwards to this application until
+# the toggles and the second name go (qits-3168). The Java githost publishes no routes from the same
+# cutover; while it still does, the edges refuse the new private table and keep serving the old one.
 host: githost
+variants: alias
 
 # `/git` is the smart-HTTP address and the content reads, the same public repository url as the
 # Java githost; `/githost` is the REST API (/githost/api) and health (/githost/q).
