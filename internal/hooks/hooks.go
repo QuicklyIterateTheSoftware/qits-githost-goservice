@@ -165,12 +165,13 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	if slices.Contains(pushOptions(), SyncOption) && os.Getenv(EnvSystem) != "true" {
+	sync := slices.Contains(pushOptions(), SyncOption)
+	if sync && os.Getenv(EnvSystem) != "true" {
 		writeRefusals(stderr, []refrules.Refusal{{Ref: "(push option)", Reason: SyncRefusal}})
 		return 1, nil
 	}
 	s := scope()
-	if refused := refrules.RejectOutsideScope(commands, s); refused != nil {
+	if refused := refrules.RejectOutsideScopeSync(commands, s, sync); refused != nil {
 		writeRefusals(stderr, refused)
 		return 1, nil
 	}

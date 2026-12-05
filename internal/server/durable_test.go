@@ -162,6 +162,17 @@ func TestASyncPushPublishesNoEvents(t *testing.T) {
 	if ls := f.MustGit(t, dir, f.system, "ls-remote", "origin"); strings.Contains(ls, "sneaky") {
 		t.Fatal("the refused push landed")
 	}
+	// A sync push may write refs/heads/maintenance/* (qits-3140); without the
+	// option the maintenance-prefix rule still refuses the same pusher.
+	bump := "refs/heads/maintenance/automations/dependency-bump/r-1"
+	if out, err := f.Git(t, dir, f.system, "push", "origin", "HEAD:"+bump); err == nil {
+		t.Fatalf("a maintenance branch landed without -o qits.sync: %s", out)
+	}
+	f.MustGit(t, dir, f.system, "push", "-q", "-o", "qits.sync", "origin", "HEAD:"+bump, "HEAD:refs/heads/maintenance/dependencies")
+	if ls := f.MustGit(t, dir, f.system, "ls-remote", "origin"); !strings.Contains(ls, bump) {
+		t.Fatal("the sync push of a maintenance branch did not land")
+	}
+	f.Bus.Take()
 	// Without the option the same pusher announces as always.
 	f.MustGit(t, dir, f.system, "push", "-q", "origin", "HEAD:refs/heads/announced")
 	if evs := f.Bus.Take(); len(evs) != 1 {

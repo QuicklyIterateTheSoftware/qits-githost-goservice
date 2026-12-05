@@ -231,11 +231,23 @@ type Refusal struct {
 // scope: every ref gets a reason. It returns nil when the scope covers the
 // push. The desk-admin and maintenance checks come first, as in Java.
 func RejectOutsideScope(commands []Command, s Scope) []Refusal {
+	return RejectOutsideScopeSync(commands, s, false)
+}
+
+// RejectOutsideScopeSync is RejectOutsideScope for a push that may carry
+// -o qits.sync. Such a push from the platform service client row (the githost
+// sync, qits-3140; TEMPORARY, removed in qits-3158) copies what the other
+// githost already accepted, so it passes the maintenance-prefix rule and may
+// write refs/heads/maintenance/*. Every other rule still applies.
+func RejectOutsideScopeSync(commands []Command, s Scope, syncPush bool) []Refusal {
 	if s.Rule == RuleDeskAdmin {
 		return all(commands, func(Command) string { return DeskAdminRefusal })
 	}
 	firstRefused := ""
 	for _, c := range commands {
+		if syncPush && s.Unrestricted() {
+			break
+		}
 		if !s.AdmitsMaintenance(c.Ref) {
 			firstRefused = c.Ref
 			break
