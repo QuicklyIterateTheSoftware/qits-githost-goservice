@@ -115,9 +115,6 @@ type Push struct {
 	Parent string
 	// At is when the push was received; zero is now.
 	At time.Time
-	// Silent tells the listeners only: a sync push (-o qits.sync) copies
-	// history the other githost already announced.
-	Silent bool
 }
 
 // Announce publishes one event per moved branch or tag ref; other refs
@@ -133,9 +130,6 @@ func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Addre
 // keep the push's record and announce it again later.
 func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command, p Push) (int, error) {
 	a.tellListener(addr, moves)
-	if p.Silent {
-		return 0, nil
-	}
 	receivedAt := p.At
 	if receivedAt.IsZero() {
 		now := time.Now

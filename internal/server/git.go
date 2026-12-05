@@ -230,7 +230,6 @@ func (g *gitHandler) smart(w http.ResponseWriter, r *http.Request, o *opened, op
 	var push *transport.Push
 	if op == transport.ReceivePack || (op == transport.InfoRefs && r.URL.Query().Get("service") == transport.ReceivePack) {
 		push = g.push(r, o.repo, refrules.ScopeOf(id.Credential()))
-		push.System = id.HasRole(access.MachineRole)
 	}
 	g.serve(w, r, o, op, push, id.Subject())
 }

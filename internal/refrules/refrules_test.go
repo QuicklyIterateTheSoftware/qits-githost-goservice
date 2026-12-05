@@ -154,24 +154,6 @@ func bumpRun(entries ...string) *Credential {
 	return cred([]string{CIRunRole}, map[string]any{GitRefsClaim: refs(entries...), ContextKindClaim: CIRunContextKind})
 }
 
-// A sync push (-o qits.sync) from the service client row passes the
-// maintenance-prefix rule (qits-3140); no other scope gains anything.
-func TestASyncPushMayWriteMaintenanceBranches(t *testing.T) {
-	bump := MaintenanceAutomationPrefix + "dependency-bump/1"
-	group := MaintenanceBranchPrefix + "dependencies"
-	service := ScopeOf(cred([]string{SystemRole}, nil))
-	if RejectOutsideScopeSync([]Command{update(bump)}, service, false) == nil {
-		t.Error("a service client wrote a maintenance branch without -o qits.sync")
-	}
-	if got := RejectOutsideScopeSync([]Command{update(bump), {Old: zero, New: sha1, Ref: group}}, service, true); got != nil {
-		t.Errorf("sync push: %v", got)
-	}
-	scoped := ScopeOf(cred([]string{SystemRole}, map[string]any{GitRefsClaim: refs("refs/heads/*")}))
-	if RejectOutsideScopeSync([]Command{update(bump)}, scoped, true) == nil {
-		t.Error("a qits:system token with git_refs wrote a maintenance branch")
-	}
-}
-
 func TestMaintenanceBranches(t *testing.T) {
 	branch := MaintenanceAutomationPrefix + "dependency-bump/1"
 	s := ScopeOf(bumpRun(branch))

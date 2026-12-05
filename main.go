@@ -102,9 +102,7 @@ func run() error {
 		WithCausation: httpx.WithCausation,
 		OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
 		Logger:        telemetry.Logger("eventstream"),
-		// Which githost announced a push, so the sync task (qits-3140) can tell
-		// the two apart.
-		Publisher: Publisher,
+		Publisher:     Publisher,
 	})
 	if err != nil {
 		return err
@@ -232,5 +230,5 @@ func newBackend(cfg config.Config, log *slog.Logger) (*transport.Backend, error)
 }
 
 // Publisher names this service on every event it publishes: its application
-// name, fixed. qits-maintenance's go-publisher setting takes this value.
+// name, fixed.
 const Publisher = "qits-githost-goservice"

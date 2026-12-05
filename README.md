@@ -5,8 +5,7 @@ repository on a volume and serves it with `git http-backend`: clone, fetch and p
 protocol v2 included. Its own database holds only metadata (the name index, protection overrides,
 line counts); nothing of a repository is in Postgres.
 
-It runs beside the Java githost (`qits-githost-service`) at its own host, `githost-go.qits.<domain>`,
-until the cutover (qits-3154). The public repository url is the same on both: `/git/<project>/<name>`.
+It is served at `githost.qits.<domain>`. The public repository url is `/git/<project>/<name>`.
 
 ## Routes
 
@@ -69,8 +68,6 @@ qits-eventstream-golib (its outbox keeps what qits-events could not take). `proj
 `repoName` are the address the push arrived on, left out on the id scheme. A push's
 `X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
 the application name.
-qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two
-githosts apart.
 
 **No push's events are lost to a crash.** Before git runs, the push's record (repository, address,
 causation, time) goes to disk in its state directory, and post-receive writes what moved there
@@ -80,11 +77,6 @@ record. At start, and every five minutes, every record no running push holds (a 
 again and removed (`server.Recover`). Each event's id derives from the push and the move, and its
 time and parent come from the record, so a replay sends the very same events, which qits-events
 takes once.
-
-**`-o qits.sync` publishes nothing.** The githost sync (qits-3140) copies pushes between the two
-githosts while both run; the copy must not announce the same push a second time on the shared bus.
-A push with that push option announces no events (the repacker and the line counter still hear of
-it). Only a `qits:system` caller may send it; anyone else's push is refused whole.
 
 ## Configuration
 
