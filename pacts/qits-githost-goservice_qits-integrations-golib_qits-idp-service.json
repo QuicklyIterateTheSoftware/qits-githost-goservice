@@ -18,7 +18,7 @@
           "qits-via": {
             "artifact": "qits-integrations-golib",
             "repository": "qits-integrations-golib",
-            "version": "v0.20261204.201401"
+            "version": "v0.20261205.155029"
           }
         }
       },
@@ -36,7 +36,7 @@
       ],
       "request": {
         "body": {
-          "content": "audience=qits-platform&grant_type=client_credentials",
+          "content": "grant_type=client_credentials&audience=qits-platform",
           "contentType": "application/x-www-form-urlencoded",
           "encoded": false
         },
@@ -99,7 +99,7 @@
               "combine": "AND",
               "matchers": [
                 {
-                  "match": "integer"
+                  "match": "number"
                 }
               ]
             }
@@ -136,7 +136,7 @@
           "qits-via": {
             "artifact": "qits-integrations-golib",
             "repository": "qits-integrations-golib",
-            "version": "v0.20261204.201401"
+            "version": "v0.20261205.155029"
           }
         }
       },
@@ -259,7 +259,7 @@
           "qits-via": {
             "artifact": "qits-integrations-golib",
             "repository": "qits-integrations-golib",
-            "version": "v0.20261204.201401"
+            "version": "v0.20261205.155029"
           }
         }
       },
@@ -293,14 +293,6 @@
         },
         "matchingRules": {
           "body": {
-            "$.issuer": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "type"
-                }
-              ]
-            },
             "$.jwks_uri": {
               "combine": "AND",
               "matchers": [

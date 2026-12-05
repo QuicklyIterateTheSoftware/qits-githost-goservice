@@ -7,6 +7,7 @@ package contracts_test
 
 import (
 	"net/http"
+	"os"
 	"testing"
 
 	"github.com/pact-foundation/pact-go/v2/models"
@@ -81,12 +82,24 @@ func TestOpenAPI(t *testing.T) {
 	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{Register: func(m contracts.Mux) { env.Register(app.Mux(m)) }})
 }
 
+// The providers' golden masters the kits are built from. For now a copy, in
+// testdata/golden-masters, of what qits-idp and qits-events publish as
+// eu.wohlben.qits:qits-idp-golden-masters and qits-events-golden-masters. Once
+// they also publish the Go modules qits.<domain>/qits-idp-golden-masters and
+// qits-events-golden-masters (qits-3182), this takes their FS from go.mod
+// instead, and the copy goes.
+var (
+	idpGoldenMasters    = os.DirFS("testdata/golden-masters/qits-idp")
+	eventsGoldenMasters = os.DirFS("testdata/golden-masters/qits-events")
+)
+
 // ownPacts are this service's calls to other services: all of them made by
-// the platform libraries, so all of them are the libraries' kits.
+// the platform libraries, so all of them are the libraries' kits, built from
+// the providers' golden masters.
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	return []contracts.ConsumerPact{
-		contracts.IdpPact(t, contracts.IdpCalls{Discover: auth.PactDiscover, JWKS: auth.PactJWKS, Mint: auth.PactMint}),
-		contracts.EventsPact(t, contracts.EventsCalls{Publish: eventstream.PactPublish, Body: eventstream.PactEventBody}),
+		contracts.IdpPact(t, idpGoldenMasters, contracts.IdpCalls{Discover: auth.PactDiscover, JWKS: auth.PactJWKS, Mint: auth.PactMint}),
+		contracts.EventsPact(t, eventsGoldenMasters, contracts.EventsCalls{Publish: eventstream.PactPublish, Body: eventstream.PactEventBody}),
 	}
 }
 
