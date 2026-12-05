@@ -20,7 +20,6 @@ import (
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
-	"qits.wohlben.eu/qits-githost-goservice/internal/alias"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
@@ -42,13 +41,6 @@ import (
 func main() {
 	if len(os.Args) > 2 && os.Args[1] == "hook" {
 		os.Exit(hooks.Main(os.Args[2], os.Args[3:], os.Stdin, os.Stderr))
-	}
-	if upstream := alias.Upstream(nil); upstream != "" {
-		if err := runAlias(upstream); err != nil {
-			slog.Error(alias.Application+" stopped", "error", err)
-			os.Exit(1)
-		}
-		return
 	}
 	if err := run(); err != nil {
 		slog.Error("qits-githost-goservice stopped", "error", err)
@@ -162,33 +154,6 @@ func run() error {
 	errs := make(chan error, 1)
 	go func() { errs <- srv.ListenAndServe() }()
 	log.Info("qits-githost-goservice listening", "addr", cfg.Addr, "repositories", cfg.ReposDir())
-	select {
-	case err := <-errs:
-		return err
-	case <-ctx.Done():
-	}
-	stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return srv.Shutdown(stopCtx)
-}
-
-// runAlias serves the variant qits-githost-goalias: githost-go.qits.<domain>
-// forwarded to the main application (qits-3156, removed with qits-3168).
-func runAlias(upstream string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	h, err := alias.Handler(upstream)
-	if err != nil {
-		return err
-	}
-	addr := os.Getenv("QITS_HTTP_ADDR")
-	if addr == "" {
-		addr = ":8080"
-	}
-	srv := &http.Server{Addr: addr, Handler: h, ReadHeaderTimeout: 30 * time.Second}
-	errs := make(chan error, 1)
-	go func() { errs <- srv.ListenAndServe() }()
-	slog.Info(alias.Application+" listening", "addr", addr, "upstream", upstream)
 	select {
 	case err := <-errs:
 		return err

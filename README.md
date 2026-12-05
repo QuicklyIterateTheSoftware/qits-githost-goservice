@@ -6,10 +6,7 @@ protocol v2 included. Its own database holds only metadata (the name index, prot
 line counts); nothing of a repository is in Postgres.
 
 It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) name, since the cutover
-(qits-3156). Its name from the move, `githost-go.qits.<domain>`, stays until the toggles go
-(qits-3168): the variant `qits-githost-goalias` (`.config/qits/deployments.alias.yml`) is the same
-image run as a plain forwarder to this application (`internal/alias`). The public repository url is
-the same on both names: `/git/<project>/<name>`.
+(qits-3156). The public repository url is `/git/<project>/<name>`.
 
 ## Routes
 
