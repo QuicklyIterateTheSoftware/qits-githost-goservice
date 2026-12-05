@@ -27,7 +27,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -46,8 +45,6 @@ const (
 	EnvProtectedRef = "QITS_GITHOST_PROTECTED_REF"
 	// EnvPushToken is the configured -o qits.token= value.
 	EnvPushToken = "QITS_GITHOST_PUSH_TOKEN"
-	// EnvSystem is "true" when the pusher holds qits:system.
-	EnvSystem = "QITS_GITHOST_PUSH_SYSTEM"
 )
 
 // The files a push's state directory holds.
@@ -55,21 +52,11 @@ const (
 	rejectFile = "rejected.json"
 	// ReceivedFile lists every ref that moved: "<old> <new> <ref>" lines.
 	ReceivedFile = "received"
-	// SyncFile marks a push sent with -o qits.sync: it announces no events.
-	SyncFile = "sync"
 )
-
-// SyncOption is the push option of the githost sync (qits-3140): the push
-// copies history the other githost already announced, so this one publishes
-// no push events for it. Only a qits:system caller may send it.
-const SyncOption = "qits.sync"
 
 // NoVerdictRefusal is the update hook's answer when it finds no verdict of
 // pre-receive: it refuses rather than let an unchecked ref through.
 const NoVerdictRefusal = "refused: this push's checks left no verdict"
-
-// SyncRefusal is the answer to -o qits.sync from anyone but qits:system.
-const SyncRefusal = "-o " + SyncOption + " is for qits:system only; this push was refused"
 
 // Names are the hooks this package answers.
 var Names = []string{"pre-receive", "update", "post-receive"}
@@ -165,13 +152,8 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	sync := slices.Contains(pushOptions(), SyncOption)
-	if sync && os.Getenv(EnvSystem) != "true" {
-		writeRefusals(stderr, []refrules.Refusal{{Ref: "(push option)", Reason: SyncRefusal}})
-		return 1, nil
-	}
 	s := scope()
-	if refused := refrules.RejectOutsideScopeSync(commands, s, sync); refused != nil {
+	if refused := refrules.RejectOutsideScope(commands, s); refused != nil {
 		writeRefusals(stderr, refused)
 		return 1, nil
 	}
@@ -344,11 +326,6 @@ func postReceive(stdin io.Reader) error {
 	if state == "" {
 		return nil
 	}
-	if slices.Contains(pushOptions(), SyncOption) {
-		if err := os.WriteFile(filepath.Join(state, SyncFile), nil, 0o600); err != nil {
-			return err
-		}
-	}
 	f, err := os.OpenFile(filepath.Join(state, ReceivedFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
@@ -363,12 +340,6 @@ func postReceive(stdin io.Reader) error {
 		return err
 	}
 	return f.Close()
-}
-
-// IsSync reports a push sent with -o qits.sync.
-func IsSync(state string) bool {
-	_, err := os.Stat(filepath.Join(state, SyncFile))
-	return err == nil
 }
 
 // Received reads the refs a push moved from its state directory.

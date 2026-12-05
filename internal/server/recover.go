@@ -32,7 +32,7 @@ type Record struct {
 func (rec Record) announce(ctx context.Context, d *app.Deps, repo *gitrepo.Repo, got transport.Received) error {
 	_, err := d.Announcer.AnnouncePush(ctx, repo,
 		events.Address{RepoID: rec.RepoID, ProjectID: rec.ProjectID, RepoName: rec.RepoName},
-		got.Moves, events.Push{ID: got.PushID, Parent: rec.Causation, At: rec.At, Silent: got.Sync})
+		got.Moves, events.Push{ID: got.PushID, Parent: rec.Causation, At: rec.At})
 	return err
 }
 
@@ -73,7 +73,7 @@ func Recover(ctx context.Context, d *app.Deps, stateDir string) int {
 			moves, err := hooks.Received(dir)
 			repo := d.Repos.Open(rec.RepoID)
 			if err == nil && len(moves) > 0 && repo != nil {
-				got := transport.Received{PushID: filepath.Base(dir), Moves: moves, Sync: hooks.IsSync(dir)}
+				got := transport.Received{PushID: filepath.Base(dir), Moves: moves}
 				if err := rec.announce(ctx, d, repo, got); err != nil {
 					keep = true
 					d.Log.Error("a crashed push's events are still not stored; kept", "push", got.PushID, "error", err)

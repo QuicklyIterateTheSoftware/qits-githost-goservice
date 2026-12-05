@@ -84,11 +84,6 @@ again and removed (`server.Recover`). Each event's id derives from the push and 
 time and parent come from the record, so a replay sends the very same events, which qits-events
 takes once.
 
-**`-o qits.sync` publishes nothing.** The githost sync (qits-3140) copies pushes between the two
-githosts while both run; the copy must not announce the same push a second time on the shared bus.
-A push with that push option announces no events (the repacker and the line counter still hear of
-it). Only a `qits:system` caller may send it; anyone else's push is refused whole.
-
 ## Configuration
 
 | Variable | Meaning |

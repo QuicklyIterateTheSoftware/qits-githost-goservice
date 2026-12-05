@@ -56,8 +56,6 @@ type Backend struct {
 type Push struct {
 	Scope        refrules.Scope
 	ProtectedRef string
-	// System is a pusher holding qits:system: only it may send -o qits.sync.
-	System bool
 	// Record is written to the push's state directory (RecordFile) before
 	// git starts, so a restart can replay what the push moved.
 	Record []byte
@@ -74,8 +72,6 @@ type Received struct {
 	// from it, so a replay publishes the same ids again.
 	PushID string
 	Moves  []refrules.Command
-	// Sync is a push sent with -o qits.sync.
-	Sync bool
 }
 
 // A push's state directory is made as TmpPrefix*, locked, then renamed to
@@ -166,7 +162,6 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 			hooks.EnvScope+"="+string(scope),
 			hooks.EnvProtectedRef+"="+push.ProtectedRef,
 			hooks.EnvPushToken+"="+b.PushToken,
-			hooks.EnvSystem+"="+strconv.FormatBool(push.System),
 		)
 	}
 
@@ -200,7 +195,7 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 		return nil, err
 	}
 	if push.Announce != nil && len(moved) > 0 {
-		if err := push.Announce(Received{PushID: filepath.Base(state), Moves: moved, Sync: hooks.IsSync(state)}); err != nil {
+		if err := push.Announce(Received{PushID: filepath.Base(state), Moves: moved}); err != nil {
 			keep = true
 			b.log().Error("a push's events are not stored; its record is kept for a replay", "repository", repo.ID, "push", filepath.Base(state), "error", err)
 		}

@@ -88,9 +88,8 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	}
 	record := `{"repoId":"` + repoID + `","projectId":"` + projectID + `","repoName":"contract-service","at":"2026-12-04T12:00:00Z"}`
 	write("push-crashed", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/again\n"})
-	write("push-synced", map[string]string{transport.RecordFile: record, "sync": "", "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/copied\n"})
 	write("push-nothing", map[string]string{transport.RecordFile: record})
-	for _, d := range []string{"push-crashed", "push-synced", "push-nothing"} {
+	for _, d := range []string{"push-crashed", "push-nothing"} {
 		age(filepath.Join(state, d))
 	}
 	// The window: a push being made (not yet locked and renamed), a fresh
@@ -117,14 +116,14 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	past := time.Now().Add(-2 * server.LeftoverAge)
 	os.Chtimes(old, past, past)
 
-	if n := server.Recover(context.Background(), f.Deps, state); n != 2 {
+	if n := server.Recover(context.Background(), f.Deps, state); n != 1 {
 		t.Fatalf("recovered %d", n)
 	}
 	evs := f.Bus.Take()
 	if len(evs) != 1 || !strings.Contains(mustJSON(evs[0].Payload), `"branch":"again"`) || !evs[0].OccurredAt.Equal(time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", evs)
 	}
-	for dir, want := range map[string]bool{"push-crashed": false, "push-synced": false, "push-nothing": false, "push-running": true,
+	for dir, want := range map[string]bool{"push-crashed": false, "push-nothing": false, "push-running": true,
 		filepath.Base(making): true, filepath.Base(young): true, filepath.Base(norecord): true, filepath.Base(staleTmp): false} {
 		if _, err := os.Stat(filepath.Join(state, dir)); (err == nil) != want {
 			t.Errorf("%s: exists=%v", dir, err == nil)
@@ -135,48 +134,6 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Error("a fresh scratch directory was removed")
-	}
-}
-
-// -o qits.sync: qits:system's push announces nothing; anyone else is refused.
-func TestASyncPushPublishesNoEvents(t *testing.T) {
-	f := start(t, nil)
-	f.provision(t)
-	f.seed(t)
-	f.Bus.Take()
-	dir := t.TempDir()
-	f.MustGit(t, "", f.system, "clone", "-q", f.url("contract-service"), dir)
-	f.MustGit(t, dir, f.system, "commit", "-q", "--allow-empty", "-m", "feat(qits-1): copied")
-	f.MustGit(t, dir, f.system, "push", "-q", "-o", "qits.sync", "origin", "HEAD:refs/heads/copied", "HEAD:refs/tags/v9")
-	if evs := f.Bus.Take(); len(evs) != 0 {
-		t.Fatalf("a sync push published %+v", evs)
-	}
-	if ls := f.MustGit(t, dir, f.system, "ls-remote", "origin"); !strings.Contains(ls, "refs/heads/copied") {
-		t.Fatal("the sync push did not land")
-	}
-	agent := f.Idp.Mint(t, []string{"qits:agent"}, map[string]any{"git_refs": []string{"refs/heads/*"}})
-	out, err := f.Git(t, dir, agent, "push", "-o", "qits.sync", "origin", "HEAD:refs/heads/sneaky")
-	if err == nil || !strings.Contains(out, "-o qits.sync is for qits:system only") {
-		t.Fatalf("%v %s", err, out)
-	}
-	if ls := f.MustGit(t, dir, f.system, "ls-remote", "origin"); strings.Contains(ls, "sneaky") {
-		t.Fatal("the refused push landed")
-	}
-	// A sync push may write refs/heads/maintenance/* (qits-3140); without the
-	// option the maintenance-prefix rule still refuses the same pusher.
-	bump := "refs/heads/maintenance/automations/dependency-bump/r-1"
-	if out, err := f.Git(t, dir, f.system, "push", "origin", "HEAD:"+bump); err == nil {
-		t.Fatalf("a maintenance branch landed without -o qits.sync: %s", out)
-	}
-	f.MustGit(t, dir, f.system, "push", "-q", "-o", "qits.sync", "origin", "HEAD:"+bump, "HEAD:refs/heads/maintenance/dependencies")
-	if ls := f.MustGit(t, dir, f.system, "ls-remote", "origin"); !strings.Contains(ls, bump) {
-		t.Fatal("the sync push of a maintenance branch did not land")
-	}
-	f.Bus.Take()
-	// Without the option the same pusher announces as always.
-	f.MustGit(t, dir, f.system, "push", "-q", "origin", "HEAD:refs/heads/announced")
-	if evs := f.Bus.Take(); len(evs) != 1 {
-		t.Fatalf("%+v", evs)
 	}
 }
 
