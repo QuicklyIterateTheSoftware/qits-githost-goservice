@@ -5,8 +5,11 @@ repository on a volume and serves it with `git http-backend`: clone, fetch and p
 protocol v2 included. Its own database holds only metadata (the name index, protection overrides,
 line counts); nothing of a repository is in Postgres.
 
-It runs beside the Java githost (`qits-githost-service`) at its own host, `githost-go.qits.<domain>`,
-until the cutover (qits-3154). The public repository url is the same on both: `/git/<project>/<name>`.
+It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) name, since the cutover
+(qits-3156). Its name from the move, `githost-go.qits.<domain>`, stays until the toggles go
+(qits-3168): the variant `qits-githost-goalias` (`.config/qits/deployments.alias.yml`) is the same
+image run as a plain forwarder to this application (`internal/alias`). The public repository url is
+the same on both names: `/git/<project>/<name>`.
 
 ## Routes
 
@@ -173,7 +176,7 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   when it changed: the Java githost still owns `qits-githost`. At the cutover (qits-3154) this
   service takes `qits-githost`, so the consumers keep getting them.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
-  `@apidocs/qits-githost-goservice` until the cutover. `TestOpenAPI` holds it to the routes.
+  `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
 - **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
   publish of `eventstream`. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
