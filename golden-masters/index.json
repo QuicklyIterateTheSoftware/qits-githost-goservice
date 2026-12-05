@@ -6,7 +6,7 @@
       "name": "a repository counted at an older commit",
       "slug": "a-repository-counted-at-an-older-commit",
       "params": {
-        "repositoryId": "00000000-0000-4000-8000-000000000001"
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
       },
       "dependsOn": [],
       "operations": [
@@ -527,7 +527,7 @@
       "name": "a repository not counted yet",
       "slug": "a-repository-not-counted-yet",
       "params": {
-        "repositoryId": "00000000-0000-4000-8000-000000000001"
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
       },
       "dependsOn": [],
       "operations": [
@@ -786,7 +786,7 @@
       "name": "a repository with counted lines",
       "slug": "a-repository-with-counted-lines",
       "params": {
-        "repositoryId": "00000000-0000-4000-8000-000000000001"
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
       },
       "dependsOn": [],
       "operations": [
@@ -1054,7 +1054,7 @@
       "name": "a repository with no commit",
       "slug": "a-repository-with-no-commit",
       "params": {
-        "repositoryId": "00000000-0000-4000-8000-000000000001"
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
       },
       "dependsOn": [],
       "operations": [
@@ -1553,8 +1553,8 @@
       "name": "two repositories, one counted",
       "slug": "two-repositories-one-counted",
       "params": {
-        "countedRepositoryId": "00000000-0000-4000-8000-000000000001",
-        "pendingRepositoryId": "00000000-0000-4000-8000-000000000002"
+        "countedRepositoryId": "00000000-0000-4000-8000-000000000002",
+        "pendingRepositoryId": "00000000-0000-4000-8000-000000000003"
       },
       "dependsOn": [],
       "operations": [

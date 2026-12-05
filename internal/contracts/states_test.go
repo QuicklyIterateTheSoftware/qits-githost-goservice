@@ -67,6 +67,10 @@ func uuid() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }
 
+// The lines-of-code states' repository ids freeze to 00000000-0000-4000-8000-000000000002 and up
+// (their params in golden-masters/index.json), the ids qits-projects' "a project with 3
+// repositories" freezes its repositories to: a consumer shows both answers side by side and
+// matches them by id, so the two recordings name the same repositories.
 func (s *states) handlers() map[string]func() params {
 	return map[string]func() params{
 		"a repository with counted lines": func() params {
