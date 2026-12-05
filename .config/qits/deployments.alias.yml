@@ -1,0 +1,19 @@
+# The variant `alias` (qits-3156): githost-go.qits.<domain>, the Go githost's name while both
+# githosts ran. Consumers with a githost-go-* toggle on still call it, so it stays until the toggles
+# and the name go (qits-3168), which deletes this file and internal/alias.
+#
+# The same image, run as this application, is a plain forwarder (internal/alias): every request goes
+# unchanged to the main application, <env>-qits-githost-goservice:8080, which checks it as it checks
+# a direct one. No database, no volume, no idp client: it holds nothing.
+application: qits-githost-goalias
+
+host: githost-go
+
+routes: /githost,/git
+
+exposure: private
+
+# Answered by the main application through the forwarder, so it is ready when the main one is.
+health_path: /githost/q/health/ready
+
+memory: 64m

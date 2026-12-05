@@ -6,8 +6,8 @@ require (
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pact-foundation/pact-go/v2 v2.9.1
-	qits.wohlben.eu/qits-eventstream-golib v0.20261204.201138
-	qits.wohlben.eu/qits-integrations-golib v0.20261205.153158
+	qits.wohlben.eu/qits-eventstream-golib v0.20261205.152233
+	qits.wohlben.eu/qits-integrations-golib v0.20261205.155029
 )
 
 require (
