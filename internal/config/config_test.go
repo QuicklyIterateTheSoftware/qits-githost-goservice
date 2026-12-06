@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,5 +36,108 @@ func TestDurationsTakeQuarkusSpellings(t *testing.T) {
 	t.Setenv("QITS_GITHOST_DB_RETRY_DEADLINE", "soon")
 	if _, err := Load(); err == nil {
 		t.Error("accepted soon")
+	}
+}
+
+// clean unsets every variable Load reads, so the host's environment cannot
+// leak into a test.
+func clean(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{
+		"QITS_ENVIRONMENT", "QITS_HTTP_ADDR", "QITS_GITHOST_DATA_DIR", "QITS_GITHOST_GIT",
+		"QITS_GITHOST_CONTENT_READERS", "QITS_REPOSITORIES_GIT_PUSH_TOKEN", "QITS_GIT_AUTHOR_NAME",
+		"QITS_GIT_AUTHOR_EMAIL", "QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH",
+		"QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE", "QITS_GITHOST_REPACK_DEBOUNCE",
+		"QITS_GITHOST_DB_RETRY_DEADLINE", "QITS_GITHOST_REPACK_INTERVAL",
+		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH",
+		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
+		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT",
+	} {
+		t.Setenv(name, "")
+	}
+	t.Setenv("QITS_GITHOST_STORAGE_CLIENT", "client")
+}
+
+func TestLoadDefaults(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Addr != ":8080" || c.DataDir != "/data" || c.Git != "git" || c.AuthorName != "qits" ||
+		c.AuthorEmail != "qits@local" || !c.ProtectDefaultBranch || c.MaxNegotiation != 64<<20 ||
+		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
+		c.ContentReaders != nil || c.PushToken != "" {
+		t.Fatalf("%+v", c)
+	}
+	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
+		t.Fatalf("%s %s", c.ReposDir(), c.StateDir())
+	}
+}
+
+func TestLoadReadsEverySetting(t *testing.T) {
+	clean(t)
+	for k, v := range map[string]string{
+		"QITS_HTTP_ADDR": ":9090", "QITS_GITHOST_DATA_DIR": "/srv", "QITS_GITHOST_GIT": "/usr/bin/git",
+		"QITS_GITHOST_CONTENT_READERS": " qits:ci-run, ,qits:agent ", "QITS_REPOSITORIES_GIT_PUSH_TOKEN": "tok",
+		"QITS_GIT_AUTHOR_NAME": "bot", "QITS_GIT_AUTHOR_EMAIL": "bot@x",
+		"QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH": "false",
+		"QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE":   "2k",
+		"QITS_GITHOST_REPACK_DEBOUNCE":                 "5s", "QITS_GITHOST_REPACK_INTERVAL": "1h",
+		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED":     "true",
+		"QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH": "hash", "QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY": "repo",
+		"QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN": "refs/heads/*",
+		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":  "2026-12-31T00:00:00Z",
+	} {
+		t.Setenv(k, v)
+	}
+	c, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := c.Bootstrap
+	if c.Addr != ":9090" || c.DataDir != "/srv" || c.Git != "/usr/bin/git" || c.PushToken != "tok" ||
+		c.AuthorName != "bot" || c.AuthorEmail != "bot@x" || c.ProtectDefaultBranch || c.MaxNegotiation != 2048 ||
+		c.RepackDebounce != 5*time.Second || c.RepackInterval != time.Hour ||
+		len(c.ContentReaders) != 2 || c.ContentReaders[0] != "qits:ci-run" || c.ContentReaders[1] != "qits:agent" ||
+		!b.Enabled || b.SecretHash != "hash" || b.Repository != "repo" || b.RefPattern != "refs/heads/*" ||
+		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("%+v", c)
+	}
+}
+
+func TestSizesTakeASuffix(t *testing.T) {
+	for v, want := range map[string]int64{"100": 100, "3K": 3 << 10, "64m": 64 << 20, "1G": 1 << 30} {
+		if got, err := size(v); err != nil || got != want {
+			t.Errorf("size(%q) = %d, %v", v, got, err)
+		}
+	}
+	for _, v := range []string{"0", "-1M", "big", "1T"} {
+		if _, err := size(v); err == nil {
+			t.Errorf("size(%q) accepted", v)
+		}
+	}
+}
+
+// Every malformed setting refuses to start and names the variable.
+func TestLoadRefusesMalformedSettings(t *testing.T) {
+	for name, value := range map[string]string{
+		"QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH": "maybe",
+		"QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE":   "lots",
+		"QITS_GITHOST_REPACK_DEBOUNCE":                 "-1s",
+		"QITS_GITHOST_REPACK_INTERVAL":                 "often",
+		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED":           "on-ish",
+		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
+	} {
+		t.Run(name, func(t *testing.T) {
+			clean(t)
+			t.Setenv("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "true")
+			t.Setenv("QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "2026-12-31T00:00:00Z")
+			t.Setenv(name, value)
+			_, err := Load()
+			if err == nil || !strings.Contains(err.Error(), name) {
+				t.Fatalf("%v", err)
+			}
+		})
 	}
 }
