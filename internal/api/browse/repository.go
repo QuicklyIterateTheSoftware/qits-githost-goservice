@@ -177,10 +177,8 @@ func readTags(ctx context.Context, repo *gitrepo.Repo) ([]datedTag, error) {
 		if len(f) != 5 {
 			continue
 		}
-		name, ok := strings.CutPrefix(f[0], "refs/tags/")
-		if !ok {
-			continue
-		}
+		// for-each-ref lists only refs/tags/ here.
+		name := strings.TrimPrefix(f[0], "refs/tags/")
 		refs = append(refs, ref{name, f[1], f[2], f[3], f[4]})
 		if f[2] == "tag" {
 			annotated = append(annotated, f[1])

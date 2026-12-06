@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
@@ -146,14 +147,6 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Entries = append(out.Entries, locEntry{t.id, &sha, status, summary.Languages})
 	}
-	slices.SortFunc(out.Entries, func(x, y locEntry) int {
-		switch {
-		case x.RepositoryID < y.RepositoryID:
-			return -1
-		case x.RepositoryID > y.RepositoryID:
-			return 1
-		}
-		return 0
-	})
+	slices.SortFunc(out.Entries, func(x, y locEntry) int { return strings.Compare(x.RepositoryID, y.RepositoryID) })
 	send(w, http.StatusOK, out)
 }
