@@ -153,7 +153,10 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 				return nil, err
 			}
 		}
-		scope, _ := json.Marshal(push.Scope) // a struct of strings always marshals
+		scope, err := json.Marshal(push.Scope)
+		if err != nil {
+			return nil, err
+		}
 		env = append(env,
 			hooks.EnvState+"="+state,
 			hooks.EnvScope+"="+string(scope),
@@ -205,14 +208,15 @@ func writeSynced(path string, data []byte) error {
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
-	if err == nil {
-		err = f.Sync()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
 	}
-	if cerr := f.Close(); err == nil {
-		err = cerr
+	if err := f.Sync(); err != nil {
+		f.Close()
+		return err
 	}
-	return err
+	return f.Close()
 }
 
 func (b *Backend) env(user string) []string {
