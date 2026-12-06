@@ -157,11 +157,11 @@ func segments(escaped, prefix string) ([]string, bool) {
 	return strings.Split(rest, "/"), true
 }
 
+// unescape decodes one segment of r.URL.EscapedPath, which is always
+// validly escaped.
 func unescape(s string) string {
-	if u, err := url.PathUnescape(s); err == nil {
-		return u
-	}
-	return s
+	u, _ := url.PathUnescape(s)
+	return u
 }
 
 // trimGit drops git's conventional .git suffix: an id or a name never ends
@@ -253,12 +253,7 @@ func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op
 			RepoID: o.repo.ID, ProjectID: o.address.ProjectID, RepoName: o.address.RepoName,
 			Causation: httpx.From(r.Context()).CausationID, At: time.Now().UTC(),
 		}
-		raw, err := json.Marshal(rec)
-		if err != nil {
-			g.d.Fail(w, "push-record", err)
-			return
-		}
-		push.Record = raw
+		push.Record, _ = json.Marshal(rec) // strings and a time: never fails
 		push.Announce = func(got transport.Received) error {
 			return rec.announce(r.Context(), g.d, o.repo, got)
 		}

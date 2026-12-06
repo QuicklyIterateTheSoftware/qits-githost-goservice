@@ -50,12 +50,16 @@ func TestAPushThatCannotBeAnnouncedIsReplayed(t *testing.T) {
 	if len(kept) != 1 || len(f.Bus.Take()) != 0 {
 		t.Fatalf("kept %v", kept)
 	}
-	f.Bus.Fail = nil
 	// Within the grace the record is left alone.
 	if n := server.Recover(context.Background(), f.Deps, f.Deps.Config.StateDir()); n != 0 || len(pushDirs(t, f)) != 1 {
 		t.Fatalf("recovered %d inside the grace", n)
 	}
 	age(kept[0])
+	// Events still down: the record stays for the next run.
+	if n := server.Recover(context.Background(), f.Deps, f.Deps.Config.StateDir()); n != 0 || len(pushDirs(t, f)) != 1 {
+		t.Fatalf("recovered %d with the events down", n)
+	}
+	f.Bus.Fail = nil
 	if n := server.Recover(context.Background(), f.Deps, f.Deps.Config.StateDir()); n != 1 {
 		t.Fatalf("recovered %d", n)
 	}
@@ -103,12 +107,21 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	age(staleTmp)
 	os.Chtimes(making, time.Now(), time.Now())
 	running := write("push-running", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/later\n"})
-	age(running)
 	lock, _ := os.OpenFile(filepath.Join(running, transport.LockFile), os.O_CREATE|os.O_RDWR, 0o600)
 	defer lock.Close()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
+	age(running) // past the grace, so only the lock keeps it
+	// A push written to a moment ago, below an old directory: in the grace.
+	touched := write("push-touched", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/touched\n"})
+	age(touched)
+	os.Chtimes(filepath.Join(touched, "received"), time.Now(), time.Now())
+	// A push whose lock cannot be made is left for a later run.
+	unlockable := write("push-unlockable", map[string]string{transport.RecordFile: record, "received": strings.Repeat("0", 40) + " " + tip + " refs/heads/unlockable\n"})
+	age(unlockable)
+	os.Chmod(unlockable, 0o500)
+	defer os.Chmod(unlockable, 0o700)
 	old := filepath.Join(f.Deps.Repos.Root, ".create-x-1")
 	fresh := filepath.Join(f.Deps.Repos.Root, ".delete-y-2")
 	os.MkdirAll(old, 0o700)
@@ -123,7 +136,7 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	if len(evs) != 1 || !strings.Contains(mustJSON(evs[0].Payload), `"branch":"again"`) || !evs[0].OccurredAt.Equal(time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", evs)
 	}
-	for dir, want := range map[string]bool{"push-crashed": false, "push-nothing": false, "push-running": true,
+	for dir, want := range map[string]bool{"push-crashed": false, "push-nothing": false, "push-running": true, "push-touched": true, "push-unlockable": true,
 		filepath.Base(making): true, filepath.Base(young): true, filepath.Base(norecord): true, filepath.Base(staleTmp): false} {
 		if _, err := os.Stat(filepath.Join(state, dir)); (err == nil) != want {
 			t.Errorf("%s: exists=%v", dir, err == nil)
