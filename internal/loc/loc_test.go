@@ -71,6 +71,10 @@ func TestIsTest(t *testing.T) {
 		"src/app/layout/page-layout/__screenshots__/page-layout.browser.spec.ts/inputs-dark-chromium-linux.png",
 		"golden-masters/index.json",
 		"pacts/a_b.json",
+		"internal/loc/loc_test.go", // a Go test file
+		"main_test.go",
+		"internal/refrules/testdata/commit-message-vectors.tsv", // Go test fixtures
+		"testdata/repo/main.go",
 	}
 	mains := []string{
 		"src/main/java/edit.java", // the JVM suffix is case-sensitive
@@ -83,6 +87,9 @@ func TestIsTest(t *testing.T) {
 		"web/thing.ts",
 		"README.md",
 		"src/test", // the segment rule reads directories only
+		"internal/loc/language.go",
+		"internal/loc/test.go", // only the _test.go suffix is a Go test
+		"cmd/testdata.go",      // testdata counts as a directory only
 	}
 	for _, p := range tests {
 		if !IsTest(p) {

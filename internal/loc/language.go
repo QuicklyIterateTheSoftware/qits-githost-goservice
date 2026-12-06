@@ -121,10 +121,12 @@ func CategoryOf(language string) Category {
 }
 
 // testSegments put everything below them in the test column.
-// golden-masters and pacts hold recorded answers and consumer contracts.
+// golden-masters and pacts hold recorded answers and consumer contracts;
+// testdata holds Go test fixtures.
 var testSegments = map[string]bool{
 	"test": true, "tests": true, "spec": true, "specs": true,
 	"__tests__": true, "golden-masters": true, "pacts": true,
+	"testdata": true,
 }
 
 var (
@@ -147,5 +149,7 @@ func IsTest(path string) bool {
 		}
 	}
 	base := path[slash+1:]
-	return specSuffix.MatchString(strings.ToLower(base)) || jvmSuffix.MatchString(base)
+	lower := strings.ToLower(base)
+	return specSuffix.MatchString(lower) || jvmSuffix.MatchString(base) ||
+		strings.HasSuffix(lower, "_test.go")
 }
