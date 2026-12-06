@@ -1,0 +1,133 @@
+package access_test
+
+import (
+	"encoding/base64"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
+)
+
+func authenticator(t *testing.T) (*access.Authenticator, *testkit.Idp) {
+	t.Helper()
+	idp := testkit.NewIdp(t)
+	return &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}}, idp
+}
+
+func request(header string) *http.Request {
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	if header != "" {
+		r.Header.Set("Authorization", header)
+	}
+	return r
+}
+
+func basic(user, password string) string {
+	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
+}
+
+func TestIdentifyReadsBearerAndBasic(t *testing.T) {
+	a, idp := authenticator(t)
+	tok := idp.Mint(t, []string{"qits:agent"}, map[string]any{"git_refs": []string{"refs/heads/x"}})
+	for name, header := range map[string]string{
+		"bearer":       "Bearer " + tok,
+		"bearer lower": "bearer  " + tok + " ",
+		"basic":        basic("x-token", tok),
+	} {
+		id, err := a.Identify(request(header))
+		if err != nil || id == nil {
+			t.Fatalf("%s: %v %v", name, id, err)
+		}
+		if id.Subject() != "test-subject" || !id.HasRole("qits:agent") || id.HasRole("qits:admin") {
+			t.Fatalf("%s: %+v", name, id.Claims)
+		}
+		c := id.Credential()
+		if len(c.Roles) != 1 || c.Claims["git_refs"] == nil {
+			t.Fatalf("%s: credential %+v", name, c)
+		}
+	}
+}
+
+// A header that carries no bearer is no credential, not a refusal.
+func TestIdentifyWithoutACredential(t *testing.T) {
+	a, _ := authenticator(t)
+	for _, header := range []string{
+		"", "Bearer", "Bearer   ", "Digest abc", "Basic !!!not-base64",
+		basic("user", "no-jwt"), "Basic " + base64.StdEncoding.EncodeToString([]byte("no-colon")),
+	} {
+		if id, err := a.Identify(request(header)); id != nil || err != nil {
+			t.Errorf("%q: %v %v", header, id, err)
+		}
+	}
+}
+
+func TestIdentifyRefusesABadTokenAndReportsAnUnreachableIdp(t *testing.T) {
+	a, _ := authenticator(t)
+	_, err := a.Identify(request("Bearer a.b.c"))
+	if !errors.Is(err, auth.ErrUnauthenticated) {
+		t.Fatalf("bad token: %v", err)
+	}
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	gone := &access.Authenticator{Verifier: &auth.Validator{IdpURL: down.URL + "/idp"}}
+	if _, err := gone.Identify(request("Bearer a.b.c")); !errors.Is(err, access.ErrUnavailable) {
+		t.Fatalf("idp down: %v", err)
+	}
+}
+
+// No identity has no subject, no roles and no credential.
+func TestTheNilIdentity(t *testing.T) {
+	var id *access.Identity
+	if id.Subject() != "" || id.HasRole("qits:system") || id.HasAny([]string{"qits:system"}) || id.Credential() != nil {
+		t.Fatal("a nil identity holds something")
+	}
+	if access.From(httptest.NewRequest(http.MethodGet, "/", nil).Context()) != nil {
+		t.Fatal("an empty context has an identity")
+	}
+}
+
+func TestRequireAnswersByRole(t *testing.T) {
+	a, idp := authenticator(t)
+	var seen *access.Identity
+	h := a.Require("qits:agent")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = access.From(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	serve := func(header string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, request(header))
+		return w
+	}
+	if w := serve("Bearer " + idp.Mint(t, []string{"qits:agent"}, nil)); w.Code != http.StatusNoContent || seen == nil {
+		t.Fatalf("role held: %d", w.Code)
+	}
+	if w := serve("Bearer " + idp.Mint(t, []string{auth.RoleSystem}, nil)); w.Code != http.StatusNoContent {
+		t.Fatalf("qits:system: %d", w.Code)
+	}
+	if w := serve("Bearer " + idp.Mint(t, []string{"qits:admin"}, nil)); w.Code != http.StatusForbidden {
+		t.Fatalf("wrong role: %d", w.Code)
+	}
+	for header, want := range map[string]string{"": "credential required", "Bearer a.b.c": "invalid credential"} {
+		w := serve(header)
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("%q: %d %q", header, w.Code, w.Body)
+		}
+		if got := w.Header().Values("WWW-Authenticate"); len(got) != 2 {
+			t.Fatalf("%q: challenge %v", header, got)
+		}
+	}
+
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	gone := &access.Authenticator{Verifier: &auth.Validator{IdpURL: down.URL + "/idp"}}
+	w := httptest.NewRecorder()
+	gone.Require("qits:agent")(http.NotFoundHandler()).ServeHTTP(w, request("Bearer a.b.c"))
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("idp down: %d", w.Code)
+	}
+}
