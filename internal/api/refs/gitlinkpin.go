@@ -192,10 +192,14 @@ func (g *gitlinkRule) declarationsAt(ctx context.Context, head string) (map[stri
 			return nil, errors.New(".gitmodules is larger than " + strconv.Itoa(maxGitmodulesBytes) + " bytes")
 		}
 		out, err := g.wrapper.run(ctx, nil, "config", "--blob", e.sha, "-z", "--get-regexp", `^submodule\..*\.path$`)
+		var failed *gitrepo.Error
 		switch {
 		case err == nil:
-		case gitrepo.ExitCode(err) == 1: // no submodule declares a path
-		case gitrepo.ExitCode(err) == 128:
+		case errors.As(err, &failed) && failed.Code == 1 && strings.TrimSpace(failed.Stderr) == "":
+			// no submodule declares a path
+		case errors.As(err, &failed) && (failed.Code == 1 || failed.Code == 128):
+			// not a config file: git 2.39 exits 128, newer git exits 1
+			// and says why on stderr
 			declared = nil
 		default:
 			return nil, err
