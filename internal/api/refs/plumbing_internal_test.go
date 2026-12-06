@@ -443,6 +443,12 @@ func TestTheGitlinkRuleDeclinesWithAReason(t *testing.T) {
 	ctx := context.Background()
 	w := newGitlinkWorld(t)
 	const lead = "the conflict at sub is not one this service can decide: "
+	// olderGit is the reason git 2.39 (CI) gives instead: it reads a missing
+	// parent as "not an ancestor" where newer git fails. Either way the rule
+	// declines, never pins.
+	olderGit := map[string]string{
+		"history unreadable": "2026.930.5 of 'sib' is the later release but does not contain 2026.930.1, so pinning it would drop released work",
+	}
 	for _, c := range []struct {
 		name         string
 		path         string
@@ -468,6 +474,8 @@ func TestTheGitlinkRuleDeclinesWithAReason(t *testing.T) {
 			short(w.untagged) + " is not a release tag of 'sib'"},
 		{"the same version", "sub", gitlink(w.twin), gitlink(w.child), w.head,
 			"both releases of 'sib' carry the same version"},
+		// A missing parent is an error to newer git; git 2.39 (CI) reads it as
+		// "not an ancestor". Either way the rule must decline, never pin.
 		{"history unreadable", "sub", gitlink(w.root), gitlink(w.bad), w.head,
 			"the rule could not read what it needs: "},
 		{"sibling unreadable", "bro", gitlink(w.root), gitlink(w.child), w.head,
@@ -478,7 +486,9 @@ func TestTheGitlinkRuleDeclinesWithAReason(t *testing.T) {
 		rule := newGitlinkRule(w.d, w.wrapper, "proj")
 		decided, why := rule.decide(ctx, c.path, c.ours, c.theirs, c.head, "h")
 		want := strings.Replace(lead, "sub", c.path, 1) + c.want
-		if decided != nil || !strings.HasPrefix(why, want) {
+		alt, hasAlt := olderGit[c.name]
+		ok := strings.HasPrefix(why, want) || hasAlt && why == strings.Replace(lead, "sub", c.path, 1)+alt
+		if decided != nil || !ok {
 			t.Errorf("%s: %v %q, want %q", c.name, decided, why, want)
 		}
 	}
