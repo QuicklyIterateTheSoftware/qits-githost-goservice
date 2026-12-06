@@ -145,17 +145,14 @@ func token(r *http.Request) (string, bool) {
 	return "", false
 }
 
+// payload decodes the body of a token the verifier accepted, so a well
+// formed JWT; anything else gives an empty map.
 func payload(raw string) map[string]any {
-	parts := strings.Split(raw, ".")
 	out := map[string]any{}
-	if len(parts) != 3 {
-		return out
-	}
-	body, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return out
-	}
-	_ = json.Unmarshal(body, &out)
+	_, body, _ := strings.Cut(raw, ".")
+	body, _, _ = strings.Cut(body, ".")
+	decoded, _ := base64.RawURLEncoding.DecodeString(body)
+	_ = json.Unmarshal(decoded, &out)
 	return out
 }
 
@@ -193,21 +190,4 @@ func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler
 			next.ServeHTTP(w, r.WithContext(With(r.Context(), id)))
 		})
 	}
-}
-
-// Optional identifies the caller if it presents a credential and lets every
-// request through; an invalid credential is still a 401.
-func (a *Authenticator) Optional(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id, err := a.Identify(r)
-		if errors.Is(err, ErrUnavailable) {
-			http.Error(w, "cannot check the bearer now", http.StatusServiceUnavailable)
-			return
-		}
-		if err != nil {
-			Challenge(w, "invalid credential")
-			return
-		}
-		next.ServeHTTP(w, r.WithContext(With(r.Context(), id)))
-	})
 }
