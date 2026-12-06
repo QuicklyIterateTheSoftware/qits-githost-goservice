@@ -293,3 +293,22 @@ func TestExplanation(t *testing.T) {
 		t.Fatal(lines)
 	}
 }
+
+func TestDeletingTheProtectedRefIsRefused(t *testing.T) {
+	p := Protection{Ref: "refs/heads/main"}
+	got := p.Check([]Command{{Old: sha1, New: zero, Ref: "refs/heads/main"}}, nil, func(Command) bool { return true })
+	if len(got) != 1 || !strings.Contains(got[0].Reason, "deleting it directly is refused") {
+		t.Fatalf("%v", got)
+	}
+}
+
+// A service client may push anything; a scope with a problem pushes
+// nothing, whatever its list says.
+func TestPermitsServiceClientsAndRefusesProblems(t *testing.T) {
+	if !(Scope{Rule: RuleServiceClient}).Permits("refs/heads/main") {
+		t.Fatal("a service client was refused")
+	}
+	if (Scope{Rule: RuleGitRefs, Refs: []string{"refs/heads/*"}, Problem: InvalidPatternRefusal}).Permits("refs/heads/a") {
+		t.Fatal("a scope with a problem permitted a ref")
+	}
+}
