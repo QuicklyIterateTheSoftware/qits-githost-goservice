@@ -259,15 +259,6 @@ func (r *Repo) HeadRef(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
-// HasRefs reports whether any ref points at an object.
-func (r *Repo) HasRefs(ctx context.Context) (bool, error) {
-	out, err := r.Run(ctx, nil, "for-each-ref", "--count=1", "--format=%(objectname)")
-	if err != nil {
-		return false, err
-	}
-	return len(bytes.TrimSpace(out)) > 0, nil
-}
-
 // ResolveCommit resolves rev (a ref, tag or sha) to the commit it names,
 // peeling annotated tags. ok is false when rev names no commit here.
 func (r *Repo) ResolveCommit(ctx context.Context, rev string) (sha string, ok bool, err error) {

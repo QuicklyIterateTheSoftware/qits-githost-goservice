@@ -1,0 +1,316 @@
+package gitrepo
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+var ident = []string{"GIT_AUTHOR_NAME=a", "GIT_AUTHOR_EMAIL=a@x", "GIT_COMMITTER_NAME=a", "GIT_COMMITTER_EMAIL=a@x"}
+
+// fakeGit writes a shell script that stands in for git and returns its path.
+func fakeGit(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// seeded is a repository with one commit on main holding a.txt and dir/b.txt.
+func seeded(t *testing.T) (*Store, *Repo, string) {
+	t.Helper()
+	ctx := context.Background()
+	s, err := NewStore(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Git != "git" {
+		t.Fatalf("default git %q", s.Git)
+	}
+	repo, err := s.Create(ctx, "r1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := func(text string) string {
+		out, err := repo.Run(ctx, strings.NewReader(text), "hash-object", "-w", "--stdin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	index := []string{"GIT_INDEX_FILE=" + filepath.Join(t.TempDir(), "index")}
+	for path, text := range map[string]string{"a.txt": "alpha\n", "dir/b.txt": "beta\n"} {
+		if _, err := repo.RunEnv(ctx, index, nil, "update-index", "--add", "--cacheinfo", "100644,"+blob(text)+","+path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tree, err := repo.RunEnv(ctx, index, nil, "write-tree")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := repo.RunEnv(ctx, ident, nil, "commit-tree", strings.TrimSpace(string(tree)), "-m", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.TrimSpace(string(out))
+	if _, err := repo.Run(ctx, nil, "update-ref", "refs/heads/main", sha); err != nil {
+		t.Fatal(err)
+	}
+	return s, repo, sha
+}
+
+func TestNewStoreFailsWhereNoDirectoryCanBe(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	os.WriteFile(file, nil, 0o600)
+	if _, err := NewStore(filepath.Join(file, "repos"), "git"); err == nil {
+		t.Fatal("a store below a file")
+	}
+}
+
+func TestCreateOpenListDelete(t *testing.T) {
+	ctx := context.Background()
+	s, _, _ := seeded(t)
+	if s.Open("not an id") != nil || s.Open("absent") != nil {
+		t.Fatal("opened what is not there")
+	}
+	if _, err := s.Create(ctx, "-bad", "main"); err == nil {
+		t.Fatal("created a bad id")
+	}
+	if _, err := s.Create(ctx, "r1", "main"); !errors.Is(err, ErrExists) {
+		t.Fatalf("second create: %v", err)
+	}
+	// What List skips: a file named like a repository, a directory with a
+	// bad id, a directory with no HEAD.
+	os.WriteFile(filepath.Join(s.Root, "file.git"), nil, 0o600)
+	os.MkdirAll(filepath.Join(s.Root, "bad id.git"), 0o750)
+	os.MkdirAll(filepath.Join(s.Root, "nohead.git"), 0o750)
+	if _, err := s.Create(ctx, "r0", "trunk"); err != nil {
+		t.Fatal(err)
+	}
+	ids, err := s.List()
+	if err != nil || strings.Join(ids, ",") != "r0,r1" {
+		t.Fatalf("list %v %v", ids, err)
+	}
+	gone, err := s.Delete("r0")
+	if !gone || err != nil || s.Exists("r0") {
+		t.Fatalf("delete %v %v", gone, err)
+	}
+	if gone, err := s.Delete("r0"); gone || err != nil {
+		t.Fatalf("second delete %v %v", gone, err)
+	}
+	os.RemoveAll(s.Root)
+	if _, err := s.List(); err == nil {
+		t.Fatal("listed a missing root")
+	}
+}
+
+func TestCreateFailures(t *testing.T) {
+	ctx := context.Background()
+	// git init fails.
+	s, _ := NewStore(t.TempDir(), fakeGit(t, "echo broken >&2; exit 3"))
+	if _, err := s.Create(ctx, "r1", "main"); err == nil || !strings.Contains(err.Error(), "broken") {
+		t.Fatalf("init: %v", err)
+	}
+	// Something that is not a repository sits where it goes.
+	s, _ = NewStore(t.TempDir(), "git")
+	os.MkdirAll(filepath.Join(s.Path("r1"), "junk"), 0o750)
+	if _, err := s.Create(ctx, "r1", "main"); err == nil || errors.Is(err, ErrExists) {
+		t.Fatalf("placing: %v", err)
+	}
+	// Another create lands while this one runs: the loser says it exists.
+	root := t.TempDir()
+	racer := fakeGit(t, `git "$@" && git init -q --bare "`+filepath.Join(root, "r1.git")+`"`)
+	s, _ = NewStore(root, racer)
+	if _, err := s.Create(ctx, "r1", "main"); !errors.Is(err, ErrExists) {
+		t.Fatalf("race: %v", err)
+	}
+}
+
+func TestDeleteFailsWhenTheRootIsReadOnly(t *testing.T) {
+	s, _, _ := seeded(t)
+	os.Chmod(s.Root, 0o500)
+	defer os.Chmod(s.Root, 0o750)
+	if gone, err := s.Delete("r1"); gone || err == nil {
+		t.Fatalf("delete %v %v", gone, err)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	major, minor, err := Version("git")
+	if err != nil || major < 2 || minor < 0 {
+		t.Fatalf("%d.%d %v", major, minor, err)
+	}
+	for body, want := range map[string]string{
+		"exit 1":                          "exit status 1",
+		"echo git version":                "git version said",
+		"echo git version 2":              "git version said",
+		"echo git version x.1":            "invalid syntax",
+		"echo git version 2.39.5.windows": "",
+	} {
+		_, _, err := Version(fakeGit(t, body))
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", body, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", body, err, want)
+		}
+	}
+	if PackReuse(2, 44) != "multi" || PackReuse(3, 0) != "multi" || PackReuse(2, 39) != "true" {
+		t.Fatal("pack reuse")
+	}
+}
+
+func TestHeadAndResolve(t *testing.T) {
+	ctx := context.Background()
+	_, repo, sha := seeded(t)
+	if b, err := repo.DefaultBranch(ctx); b != "main" || err != nil {
+		t.Fatalf("default branch %q %v", b, err)
+	}
+	for _, rev := range []string{"", "-x", "nothing"} {
+		if _, ok, err := repo.ResolveCommit(ctx, rev); ok || err != nil {
+			t.Errorf("%q: %v %v", rev, ok, err)
+		}
+	}
+	if got, ok, err := repo.Resolve(ctx, "main"); got != sha || !ok || err != nil {
+		t.Fatalf("resolve %q %v %v", got, ok, err)
+	}
+	if got, err := repo.RefSHA(ctx, "refs/heads/none"); got != "" || err != nil {
+		t.Fatalf("absent ref %q %v", got, err)
+	}
+	// A detached HEAD names no branch.
+	os.WriteFile(filepath.Join(repo.Dir, "HEAD"), []byte(sha+"\n"), 0o644)
+	if _, err := repo.DefaultBranch(ctx); err == nil || ExitCode(err) != 1 {
+		t.Fatalf("detached: %v", err)
+	}
+	if ExitCode(errors.New("plain")) != -1 {
+		t.Fatal("exit code of a plain error")
+	}
+	if !strings.Contains((&Error{Args: []string{"x"}, Code: 2, Stderr: "boom\n"}).Error(), "git x: exit 2: boom") {
+		t.Fatal("error text")
+	}
+	// A git that cannot run is an error, never a miss.
+	broken := &Repo{ID: "r1", Dir: repo.Dir, git: filepath.Join(t.TempDir(), "none")}
+	if _, _, err := broken.ResolveCommit(ctx, "main"); err == nil {
+		t.Fatal("resolve with no git")
+	}
+	if _, err := broken.RefSHA(ctx, "refs/heads/main"); err == nil {
+		t.Fatal("ref sha with no git")
+	}
+	if _, err := broken.List(ctx, sha, false); err == nil {
+		t.Fatal("list with no git")
+	}
+}
+
+func TestLookupListAndCat(t *testing.T) {
+	ctx := context.Background()
+	_, repo, sha := seeded(t)
+	root, ok, err := repo.Lookup(ctx, sha, "")
+	if !ok || err != nil || root.Type != "tree" || root.Name() != "" {
+		t.Fatalf("root %+v %v %v", root, ok, err)
+	}
+	if _, ok, err := repo.Lookup(ctx, strings.Repeat("0", 40), ""); ok || err != nil {
+		t.Fatalf("root of nothing: %v %v", ok, err)
+	}
+	if _, _, err := repo.Lookup(ctx, strings.Repeat("0", 40), "a.txt"); err == nil {
+		t.Fatal("lookup in a missing commit")
+	}
+	if _, ok, err := repo.Lookup(ctx, sha, "dir/none"); ok || err != nil {
+		t.Fatalf("missing path: %v %v", ok, err)
+	}
+	b, ok, err := repo.Lookup(ctx, sha, "dir/b.txt")
+	if !ok || err != nil || b.Name() != "b.txt" || b.Size != 5 || !b.IsFile() {
+		t.Fatalf("b %+v %v %v", b, ok, err)
+	}
+	all, err := repo.List(ctx, sha, true)
+	if err != nil || len(all) != 2 || all[1].Path != "dir/b.txt" {
+		t.Fatalf("recursive %+v %v", all, err)
+	}
+	top, err := repo.List(ctx, sha, false)
+	if err != nil || len(top) != 2 || top[1].Type != "tree" || top[1].Size != -1 {
+		t.Fatalf("top %+v %v", top, err)
+	}
+	if data, big, err := repo.Cat(ctx, b.SHA, b.Size, 0); string(data) != "beta\n" || big || err != nil {
+		t.Fatalf("cat %q %v %v", data, big, err)
+	}
+	if data, big, err := repo.Cat(ctx, b.SHA, b.Size, 4); data != nil || !big || err != nil {
+		t.Fatalf("too big %q %v %v", data, big, err)
+	}
+	if _, _, err := repo.Cat(ctx, strings.Repeat("1", 40), 1, 10); err == nil {
+		t.Fatal("cat of a missing object")
+	}
+	// parseTree drops records it cannot read.
+	got := parseTree([]byte("100644 blob abc 3\tok\x00no tab here\x00100644 blob\tshort\x00\x00"))
+	if len(got) != 1 || got[0].Path != "ok" || got[0].Size != 3 {
+		t.Fatalf("parse %+v", got)
+	}
+}
+
+func TestEachBlob(t *testing.T) {
+	ctx := context.Background()
+	_, repo, sha := seeded(t)
+	if err := repo.EachBlob(ctx, nil, func(string, []byte) error { t.Fatal("called"); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := repo.List(ctx, sha, true)
+	var shas []string
+	for _, e := range entries {
+		shas = append(shas, e.SHA)
+	}
+	var texts []string
+	if err := repo.EachBlob(ctx, shas, func(_ string, data []byte) error {
+		texts = append(texts, string(data))
+		return nil
+	}); err != nil || strings.Join(texts, "") != "alpha\nbeta\n" {
+		t.Fatalf("%q %v", texts, err)
+	}
+	stop := errors.New("stop")
+	if err := repo.EachBlob(ctx, shas, func(string, []byte) error { return stop }); !errors.Is(err, stop) {
+		t.Fatalf("stop: %v", err)
+	}
+	if err := repo.EachBlob(ctx, []string{strings.Repeat("2", 40)}, func(string, []byte) error { return nil }); err == nil || !strings.Contains(err.Error(), "missing") {
+		t.Fatalf("missing: %v", err)
+	}
+	noGit := &Repo{ID: "r1", Dir: repo.Dir, git: filepath.Join(t.TempDir(), "none")}
+	if err := noGit.EachBlob(ctx, shas, func(string, []byte) error { return nil }); err == nil {
+		t.Fatal("no git")
+	}
+	// git answers everything and then fails.
+	failing := &Repo{ID: "r1", Dir: repo.Dir, git: fakeGit(t, `cat >/dev/null; printf 'abc blob 1\nx\n'; echo late >&2; exit 2`)}
+	if err := failing.EachBlob(ctx, []string{"abc"}, func(string, []byte) error { return nil }); err == nil || !strings.Contains(err.Error(), "late") {
+		t.Fatalf("late failure: %v", err)
+	}
+}
+
+func TestReadBatchRefusesWhatGitWouldNeverSay(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                      "reading the header",
+		"abc blob\n":            "bad header",
+		"abc blob x\n":          "bad size",
+		"abc blob -1\n":         "bad size",
+		"abc blob 5\nab":        "reading abc",
+		"abc blob 2\nabX":       "no newline",
+		"abc blob 2\nab":        "no newline",
+		"abc missing\n":         "missing",
+		"abc blob 1\na\nnext\n": "",
+	} {
+		err := readBatch(bufio.NewReader(strings.NewReader(in)), []string{"abc"}, func(string, []byte) error { return nil })
+		if want == "" {
+			if err != nil {
+				t.Errorf("%q: %v", in, err)
+			}
+			continue
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+}
