@@ -9,7 +9,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -38,20 +40,27 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
 )
 
-func main() {
-	if len(os.Args) > 2 && os.Args[1] == "hook" {
-		os.Exit(hooks.Main(os.Args[2], os.Args[3:], os.Stdin, os.Stderr))
+func main() { os.Exit(start(os.Args, os.Stdin, os.Stderr)) }
+
+// start runs the binary with args and returns its exit code: a git hook
+// when args name one, else the service until SIGINT or SIGTERM.
+func start(args []string, stdin io.Reader, stderr io.Writer) int {
+	if len(args) > 2 && args[1] == "hook" {
+		return hooks.Main(args[2], args[3:], stdin, stderr)
 	}
-	if err := run(); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	err := run(ctx, nil)
+	stop()
+	if err != nil {
 		slog.Error("qits-githost-goservice stopped", "error", err)
-		os.Exit(1)
+		return 1
 	}
+	return 0
 }
 
-func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-
+// run serves until ctx ends, configured from the environment. listening,
+// when set, is told the address the server listens on.
+func run(ctx context.Context, listening func(net.Addr)) error {
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -136,7 +145,7 @@ func run() error {
 	// What a crash left behind: unannounced pushes, scratch directories.
 	// Again every few minutes, for a push whose events could not be stored.
 	server.Recover(ctx, d, cfg.StateDir())
-	go every(ctx, 5*time.Minute, func() { server.Recover(ctx, d, cfg.StateDir()) })
+	go every(ctx, recoverInterval, func() { server.Recover(ctx, d, cfg.StateDir()) })
 
 	var probes health.Registry
 	probes.AddReadiness("database", pool.Ping)
@@ -151,9 +160,16 @@ func run() error {
 		Handler:           server.New(d, backend, &probes, api.Routes...),
 		ReadHeaderTimeout: 30 * time.Second,
 	}
+	ln, err := net.Listen("tcp", cfg.Addr)
+	if err != nil {
+		return err
+	}
 	errs := make(chan error, 1)
-	go func() { errs <- srv.ListenAndServe() }()
+	go func() { errs <- srv.Serve(ln) }()
 	log.Info("qits-githost-goservice listening", "addr", cfg.Addr, "repositories", cfg.ReposDir())
+	if listening != nil {
+		listening(ln.Addr())
+	}
 	select {
 	case err := <-errs:
 		return err
@@ -184,6 +200,10 @@ func repackLock(pool *db.Pool) func(context.Context) (func(), bool, error) {
 		}, true, nil
 	}
 }
+
+// recoverInterval is how often the leftovers of crashed pushes are looked
+// for again.
+var recoverInterval = 5 * time.Minute
 
 func every(ctx context.Context, interval time.Duration, fn func()) {
 	t := time.NewTicker(interval)
