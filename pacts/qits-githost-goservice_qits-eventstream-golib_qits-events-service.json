@@ -18,7 +18,7 @@
           "qits-via": {
             "artifact": "qits-eventstream-golib",
             "repository": "qits-eventstream-golib",
-            "version": "v0.20261205.152233"
+            "version": "v0.20261206.215337"
           }
         }
       },
@@ -93,7 +93,7 @@
           "qits-via": {
             "artifact": "qits-eventstream-golib",
             "repository": "qits-eventstream-golib",
-            "version": "v0.20261205.152233"
+            "version": "v0.20261206.215337"
           }
         }
       },
