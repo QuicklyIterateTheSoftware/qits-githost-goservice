@@ -145,14 +145,17 @@ func token(r *http.Request) (string, bool) {
 	return "", false
 }
 
-// payload decodes the body of a token the verifier accepted, so a well
-// formed JWT; anything else gives an empty map.
 func payload(raw string) map[string]any {
+	parts := strings.Split(raw, ".")
 	out := map[string]any{}
-	_, body, _ := strings.Cut(raw, ".")
-	body, _, _ = strings.Cut(body, ".")
-	decoded, _ := base64.RawURLEncoding.DecodeString(body)
-	_ = json.Unmarshal(decoded, &out)
+	if len(parts) != 3 {
+		return out
+	}
+	body, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return out
+	}
+	_ = json.Unmarshal(body, &out)
 	return out
 }
 
