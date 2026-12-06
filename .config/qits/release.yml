@@ -20,9 +20,8 @@ artifacts:
 # - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters) and
 #   packaged for now as eu.wohlben.qits:qits-githost-goservice-golden-masters and
 #   @qits/githost-goservice-golden-masters, each published only when its content changed.
-#   Consumers move onto them at their own pace, not at the cutover: qits-landing-app already pins
-#   @qits/githost-goservice-golden-masters, while the rest still read the Java githost's
-#   qits-githost-golden-masters.
+#   A consumer moves onto them from the Java githost's last qits-githost-golden-masters when it
+#   adopts them; the cutover did not move any.
 # - entities, database: the entity docs (qits-3182).
 # - pacts: this service's own calls, all made by the platform libraries, packed as
 #   eu.wohlben.qits:qits-githost-goservice-pacts-<provider>: TestOwnPacts and the call guard
