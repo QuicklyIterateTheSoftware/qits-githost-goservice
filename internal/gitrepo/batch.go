@@ -26,17 +26,23 @@ func (r *Repo) EachBlob(ctx context.Context, shas []string, fn func(sha string, 
 	cmd.Env = BaseEnv()
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
-	// The pipes fail only on a started command or a set Stdin/Stdout.
-	stdin, _ := cmd.StdinPipe()
-	stdout, _ := cmd.StdoutPipe()
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
 	if err := cmd.Start(); err != nil {
 		return err
 	}
 	go func() {
 		w := bufio.NewWriter(stdin)
-		// After a failed write the writer drops the rest: git is gone.
 		for _, sha := range shas {
-			_, _ = w.WriteString(sha + "\n")
+			if _, err := w.WriteString(sha + "\n"); err != nil {
+				break
+			}
 		}
 		_ = w.Flush()
 		_ = stdin.Close()
