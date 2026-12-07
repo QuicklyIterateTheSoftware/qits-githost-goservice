@@ -779,7 +779,9 @@ components:
           type:
           - string
           - "null"
-          description: The backup url
+          description: "The backup url: relative (../<name>.git, folded against the\
+            \ wrapper's backup url and kept in its forge organisation) or absolute on\
+            \ the wrapper's own scheme and host, with no credentials, query or fragment"
         archetype:
           type:
           - string
@@ -1316,7 +1318,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryAdopted"
         "400":
-          description: A malformed body
+          description: "A malformed body (bad-request), or a url that is not on the\
+            \ wrapper's forge (backup-url-refused)"
           content:
             application/json:
               schema:

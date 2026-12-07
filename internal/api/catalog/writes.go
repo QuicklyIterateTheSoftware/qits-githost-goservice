@@ -113,7 +113,8 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	}
 	twin := ""
 	if c.wrapperRow.BackupURL != nil {
-		twin, _ = wrapper.BackupTarget(*c.wrapperRow.BackupURL, "../"+name+".git")
+		// name is a plain segment, so ../<name>.git is never refused.
+		twin, _, _ = wrapper.BackupTarget(*c.wrapperRow.BackupURL, "../"+name+".git")
 	}
 	if twin != "" {
 		if err := a.twins.Admit(ctx, twin, name); err != nil {
@@ -235,6 +236,10 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	backupURL, ok := a.adoptBackupURL(w, r, p.ID, body.URL)
+	if !ok {
+		return
+	}
 	id := *body.RepositoryID
 	answer := func() {
 		rep, err := a.rows.Get(ctx, id)
@@ -262,8 +267,8 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: body.Name, MainBranch: &head, Archetype: body.Archetype}
-	if body.URL != nil && strings.TrimSpace(*body.URL) != "" {
-		in.BackupURL = ptr(strings.TrimSpace(*body.URL))
+	if backupURL != "" {
+		in.BackupURL = &backupURL
 	}
 	switch err := a.rows.Create(ctx, id, in); {
 	case errors.Is(err, repositories.ErrNameTaken):
@@ -274,6 +279,38 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	answer()
+}
+
+// adoptBackupURL is the backup url an adopt request may store: none for a
+// blank url, else the url as the wrapper's forge admits it (BackupTarget).
+// Anything else answers 400 backup-url-refused, so a caller cannot point a
+// repository's backup at a host of its choice.
+func (a *api) adoptBackupURL(w http.ResponseWriter, r *http.Request, projectID string, u *string) (string, bool) {
+	if u == nil || strings.TrimSpace(*u) == "" {
+		return "", true
+	}
+	rows, err := a.rows.ListProject(r.Context(), projectID)
+	if err != nil {
+		a.d.Fail(w, "list a project's repository rows", err)
+		return "", false
+	}
+	wrapperURL := ""
+	if wr := wrapper.WrapperOf(rows); wr != nil && wr.BackupURL != nil {
+		wrapperURL = *wr.BackupURL
+	}
+	target, warning, err := wrapper.BackupTarget(wrapperURL, *u)
+	switch {
+	case err != nil:
+		fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
+		return "", false
+	case target == "" && warning != "":
+		fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+warning)
+		return "", false
+	case target == "":
+		fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: the url is relative and the wrapper has no backup url to fold it against.")
+		return "", false
+	}
+	return target, true
 }
 
 type renameBody struct {

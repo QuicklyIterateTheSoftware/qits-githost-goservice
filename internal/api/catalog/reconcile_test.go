@@ -76,7 +76,7 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 	k.row(t, "n1", "qits-unknown", nil)
 	k.row(t, "f1", "qits-fork", ptr("FORK"))
 	gm := ciGitmodules +
-		"[submodule \"qits-x-service\"]\n\tpath = components/qits-x/qits-x-service\n\turl = https://githost.test/git/qits/qits-x-service\n" +
+		"[submodule \"qits-x-service\"]\n\tpath = components/qits-x/qits-x-service\n\turl = ../qits-x-service.git\n" +
 		"[submodule \"qits-y-service\"]\n\tpath = components/qits-y/qits-y-service\n\turl = ../qits-y-service.git\n" +
 		"[submodule \"qits-z-service\"]\n\tpath = components/qits-z/qits-z-service\n" +
 		"[submodule \"qits-taken-service\"]\n\tpath = components/qits-taken/qits-taken-service\n" +
@@ -100,10 +100,11 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 		t.Fatalf("ci row %+v", row)
 	}
 	x := lines["components/qits-x/qits-x-service"]
-	if x.Outcome != "ADOPTED" || val(x.RepositoryID) != "qits-x-service" || val(x.Archetype) != "LIBRARY" || !strings.Contains(val(x.Warning), "own git host") {
+	if x.Outcome != "ADOPTED" || val(x.RepositoryID) != "qits-x-service" || val(x.Archetype) != "LIBRARY" || x.Warning != nil {
 		t.Fatalf("x %+v", x)
 	}
-	if xr := k.get(t, "qits-x-service"); *xr.Name != "qits-x-service" || xr.BackupURL != nil || xr.ShortSlug == nil || *xr.MainBranch != "main" {
+	if xr := k.get(t, "qits-x-service"); *xr.Name != "qits-x-service" || val(xr.BackupURL) != "https://forge.test/org/qits-x-service.git" ||
+		xr.ShortSlug == nil || *xr.MainBranch != "main" {
 		t.Fatalf("x row %+v", xr)
 	}
 	y := lines["components/qits-y/qits-y-service"]
@@ -208,6 +209,41 @@ func TestReconcileSkipsAnEntryItCannotRead(t *testing.T) {
 		}
 	}
 	k.db.broken.Store("")
+}
+
+// An entry whose url would send the backup off the wrapper's forge is
+// SKIPPED: no row is written for it and a row it matches keeps its backup
+// url, without also being reported UNDECLARED.
+func TestReconcileRefusesABackupURLOffTheForge(t *testing.T) {
+	ctx := context.Background()
+	k := start(t, options{})
+	k.fixture(t)
+	if _, err := k.env.Deps.DB.Exec(ctx, "update repository set backup_url = 'https://forge.test/org/qits-ci-service.git' where id = $1", ciID); err != nil {
+		t.Fatal(err)
+	}
+	k.bare(t, "y1", map[string]string{"x": "x\n"})
+	if _, _, err := k.env.Deps.Names.Apply(ctx, "y1", project, slug, []string{"qits-y-service"}, 5); err != nil {
+		t.Fatal(err)
+	}
+	k.setGitmodules(t, "[submodule \"qits-ci-service\"]\n\tpath = "+ciPath+"\n\turl = https://evil.test/org/qits-ci-service.git\n"+
+		"[submodule \"qits-y-service\"]\n\tpath = components/qits-y/qits-y-service\n\turl = ../../elsewhere/qits-y-service.git\n")
+	lines := byPath(t, k.reconcile(t))
+	if l := lines[ciPath]; l.Outcome != "SKIPPED" || !strings.Contains(val(l.Warning), "backup url was refused") ||
+		!strings.Contains(val(l.Warning), "not on the wrapper's forge") {
+		t.Fatalf("ci %+v %s", l, val(l.Warning))
+	}
+	if l := lines["components/qits-y/qits-y-service"]; l.Outcome != "SKIPPED" || !strings.Contains(val(l.Warning), "climbs out") {
+		t.Fatalf("y %+v %s", l, val(l.Warning))
+	}
+	if _, undeclared := lines["undeclared qits-ci-service"]; undeclared || len(lines) != 2 {
+		t.Fatalf("%+v", lines)
+	}
+	if r := k.get(t, ciID); val(r.BackupURL) != "https://forge.test/org/qits-ci-service.git" || r.Component != nil {
+		t.Fatalf("ci row %+v", r)
+	}
+	if _, err := k.rows().Get(ctx, "y1"); err == nil {
+		t.Fatal("y1 got a row")
+	}
 }
 
 // A row without a bare keeps what it has: nothing can be read about it.

@@ -138,10 +138,17 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 	if x.wrapper.BackupURL != nil {
 		backupURL = *x.wrapper.BackupURL
 	}
-	target, targetWarning := wrapper.BackupTarget(backupURL, e.URL)
+	target, targetWarning, refusal := wrapper.BackupTarget(backupURL, e.URL)
 	id, found, err := x.a.d.Names.Resolve(ctx, x.project.ID, p.Name)
 	if err != nil {
 		return x.failed(e, p, err)
+	}
+	if refusal != nil {
+		if _, ok := x.byID[id]; found && ok {
+			x.matched[id] = true // declared, so not UNDECLARED as well
+		}
+		return skipped(e, &p.Component, "The entry's backup url was refused, so the entry was not read: "+
+			refusal.Error())
 	}
 	if row, ok := x.byID[id]; found && ok {
 		x.matched[id] = true

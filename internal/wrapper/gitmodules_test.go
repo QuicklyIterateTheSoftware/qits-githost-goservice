@@ -2,6 +2,7 @@ package wrapper_test
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -231,20 +232,110 @@ func TestURLs(t *testing.T) {
 			t.Errorf("safe url %q", u)
 		}
 	}
-	for _, c := range []struct {
-		wrapper, entry, target string
-		warned                 bool
-	}{
-		{"https://forge.test/org/qits-qits.git", "../x.git", "https://forge.test/org/x.git", false},
-		{"", "../x.git", "", false},
-		{"https://forge.test/org/qits-qits.git", "", "", false},
-		{"", "https://forge.test/org/x.git", "https://forge.test/org/x.git", false},
-		{"https://githost.test/git/qits/qits-qits", "../x.git", "", true},
-		{"", "-x", "", true},
+}
+
+const forgeWrapper = "https://forge.test/org/qits-qits.git"
+
+func TestBackupTargetAccepts(t *testing.T) {
+	for _, c := range [][3]string{
+		{forgeWrapper, "../x.git", "https://forge.test/org/x.git"},
+		{forgeWrapper + "/", " ../x.git ", "https://forge.test/org/x.git"},
+		{forgeWrapper, "./sub.git", "https://forge.test/org/qits-qits.git/sub.git"},
+		{"https://Forge.Test/org/qits-qits.git", "../x.git", "https://Forge.Test/org/x.git"},
+		{"https://forge.test/qits-qits.git", "../x.git", "https://forge.test/x.git"}, // a wrapper at the host's root
+		{"https://forge.test:8443/org/qits-qits.git", "../x.git", "https://forge.test:8443/org/x.git"},
+		// An absolute url on the wrapper's scheme and host, in any case.
+		{forgeWrapper, "https://forge.test/org/x.git", "https://forge.test/org/x.git"},
+		{forgeWrapper, "HTTPS://FORGE.test/other-org/x.git", "HTTPS://FORGE.test/other-org/x.git"},
+		{forgeWrapper, "", ""},
+		{"", "../x.git", ""}, // no wrapper backup url: a relative entry gives no target
 	} {
-		target, warning := wrapper.BackupTarget(c.wrapper, c.entry)
-		if target != c.target || (warning != "") != c.warned {
-			t.Errorf("%+v: %q %q", c, target, warning)
+		target, warning, err := wrapper.BackupTarget(c[0], c[1])
+		if target != c[2] || warning != "" || err != nil {
+			t.Errorf("%q + %q = %q %q %v, want %q", c[0], c[1], target, warning, err, c[2])
+		}
+	}
+}
+
+func TestBackupTargetRefuses(t *testing.T) {
+	for _, c := range []struct{ wrapper, entry, why string }{
+		{"", "https://forge.test/org/x.git", "no backup url"},
+		{"", "-x", "no backup url"},
+		{"git@forge.test:org/qits-qits.git", "https://forge.test/org/x.git", "not an https url"},
+		{forgeWrapper, "https://evil.test/org/x.git", "not on the wrapper's forge"},
+		{forgeWrapper, "https://forge.test.evil.test/org/x.git", "not on the wrapper's forge"}, // the forge host as prefix
+		{forgeWrapper, "https://evilforge.test/org/x.git", "not on the wrapper's forge"},       // and as suffix
+		{forgeWrapper, "https://forge.test:8443/org/x.git", "not on the wrapper's forge"},      // another port
+		{forgeWrapper, "https://forge.test:443/org/x.git", "not on the wrapper's forge"},
+		{forgeWrapper, "http://forge.test/org/x.git", "not on the wrapper's forge"},
+		{forgeWrapper, "ssh://forge.test/org/x.git", "not on the wrapper's forge"},
+		{forgeWrapper, "file:///srv/git/x.git", "not a plain https url"},
+		{forgeWrapper, "file://forge.test/srv/x.git", "not on the wrapper's forge"},
+		{forgeWrapper, "/srv/git/x.git", "not a plain https url"},
+		{forgeWrapper, "x.git", "not a plain https url"},
+		{forgeWrapper, "git@forge.test:org/x.git", "not a plain https url"},
+		{forgeWrapper, "forge.test:org/x.git", "not a plain https url"},
+		{forgeWrapper, "https://user:secret@forge.test/org/x.git", "not a plain https url"},
+		{forgeWrapper, "https://forge.test@evil.test/org/x.git", "not a plain https url"},
+		{forgeWrapper, "https://forge.test/org/x.git?a=b", "not a plain https url"},
+		{forgeWrapper, "https://forge.test/org/x.git#f", "not a plain https url"},
+		{forgeWrapper, "https://forge.test/org/../x.git", "not a plain https url"},
+		{forgeWrapper, "https://forge.test/org/%2e%2e/x.git", "not a plain https url"},
+		{forgeWrapper, "https://forge.test", "not a plain https url"},
+		{forgeWrapper, "ext::sh -c x", "not a plain https url"},
+		// Relative entries that leave the organisation or hide a climb.
+		{forgeWrapper, "../../x.git", "climbs out"},
+		{forgeWrapper, "../../../evil.test/x.git", "climbs out"},
+		{forgeWrapper, "../../other-org/x.git", "climbs out"},
+		{forgeWrapper, "../x/../../y.git", "not a plain https url"},
+		{forgeWrapper, "../%2e%2e/x.git", "not a plain https url"},
+		{forgeWrapper, "../%2E%2E/%2e%2e/x.git", "not a plain https url"},
+		{forgeWrapper, "../x.git?a=b", "not a plain https url"},
+		{forgeWrapper, "../x.git#f", "not a plain https url"},
+		{forgeWrapper, "../", "not a plain https url"},
+		{forgeWrapper, "../x\\..\\y.git", "not a plain https url"},
+	} {
+		target, warning, err := wrapper.BackupTarget(c.wrapper, c.entry)
+		var refusal *wrapper.BackupURLError
+		if target != "" || warning != "" || !errors.As(err, &refusal) || !strings.Contains(refusal.Error(), c.why) {
+			t.Errorf("%q + %q = %q %q %v, want refused: %s", c.wrapper, c.entry, target, warning, err, c.why)
+		}
+	}
+}
+
+// A wrapper backup url this host cannot fold against gives a relative entry
+// no target and a warning, and the entry is still read.
+func TestBackupTargetWarnsOnAnUnusableWrapper(t *testing.T) {
+	for _, c := range []struct{ wrapper, why string }{
+		{"https://githost.test/git/qits/qits-qits", "own git host"},
+		{"git@forge.test:org/qits-qits.git", "not an https url"},
+		{"http://forge.test/org/qits-qits.git", "not an https url"},
+		{"https://user@forge.test/org/qits-qits.git", "not an https url"},
+		{"https://forge.test", "not an https url"},
+	} {
+		target, warning, err := wrapper.BackupTarget(c.wrapper, "../x.git")
+		if target != "" || err != nil || !strings.Contains(warning, c.why) {
+			t.Errorf("%q = %q %q %v, want a warning: %s", c.wrapper, target, warning, err, c.why)
+		}
+	}
+}
+
+// Every entry of the estate's own wrapper resolves to a twin in the
+// wrapper's forge organisation (testdata/estate.gitmodules is a copy of
+// qits-qits' .gitmodules).
+func TestBackupTargetAcceptsTheEstate(t *testing.T) {
+	content, err := os.ReadFile("testdata/estate.gitmodules")
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := wrapper.Parse(string(content))
+	if err != nil || len(entries) < 50 {
+		t.Fatalf("%d entries, %v", len(entries), err)
+	}
+	for _, e := range entries {
+		target, warning, err := wrapper.BackupTarget("https://github.com/an-org/qits-qits.git", e.URL)
+		if err != nil || warning != "" || target != "https://github.com/an-org/"+e.Name+".git" {
+			t.Errorf("%s (%s): %q %q %v", e.Name, e.URL, target, warning, err)
 		}
 	}
 }

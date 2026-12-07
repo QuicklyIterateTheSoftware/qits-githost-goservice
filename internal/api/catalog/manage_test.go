@@ -15,6 +15,30 @@ import (
 
 const repoBase = "/githost/api/repositories/"
 
+// Without a wrapper forge to compare with, adopt stores no backup url.
+func TestAdoptBackupURLWithoutAForge(t *testing.T) {
+	ctx := context.Background()
+	k := start(t, options{})
+	k.row(t, ciID, "qits-ci-service", ptr("SERVICE"))
+	k.bare(t, "a1", map[string]string{"x": "x\n"})
+	for _, u := range []string{"https://forge.test/org/x.git", "../x.git"} {
+		raw := k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a1","name":"x","url":"`+u+`"}`, 400, "backup-url-refused")
+		if !strings.Contains(raw, "no backup url") {
+			t.Fatal(raw)
+		}
+	}
+	k.wrapperWith(t, ciGitmodules, nil)
+	if _, err := k.env.Deps.DB.Exec(ctx, "update repository set backup_url = 'https://githost.test/git/qits/qits-qits' where id = $1", wrapperID); err != nil {
+		t.Fatal(err)
+	}
+	if raw := k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a1","name":"x","url":"../x.git"}`, 400, "backup-url-refused"); !strings.Contains(raw, "own git host") {
+		t.Fatal(raw)
+	}
+	k.db.broken.Store("from repository r")
+	k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a1","name":"x","url":"../x.git"}`, 500)
+	k.db.broken.Store("")
+}
+
 func TestAdopt(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
@@ -45,6 +69,17 @@ func TestAdopt(t *testing.T) {
 	}
 	for _, who := range []string{k.admin, k.agent, k.desk} {
 		k.call(t, "POST", base+"/adopt", who, `{"repositoryId":"a2","name":"x"}`, 403)
+	}
+	// A url off the wrapper's forge is refused; a relative one is folded.
+	for _, u := range []string{"https://evil.test/org/x.git", "https://forge.test.evil.test/org/x.git", "https://forge.test:8443/org/x.git",
+		"http://forge.test/org/x.git", "file:///srv/x.git", "/srv/x.git", "forge.test:org/x.git", "https://u:p@forge.test/org/x.git",
+		"https://forge.test/org/x.git?a", "https://forge.test/org/x.git#a", "https://forge.test/org/%2e%2e/x.git", "../../x.git"} {
+		k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a2","name":"x","url":"`+u+`"}`, 400, "backup-url-refused")
+	}
+	k.bare(t, "a5", map[string]string{"x": "x\n"})
+	r5 := decode[adopted](t, k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a5","name":"qits-five","url":"../qits-five.git"}`, http.StatusOK)).Repository
+	if val(r5.BackupURL) != "https://forge.test/org/qits-five.git" {
+		t.Fatalf("%+v", r5)
 	}
 	// A blank url is no backup url.
 	r2 := decode[adopted](t, k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a2","name":"x","url":" "}`, http.StatusOK)).Repository

@@ -107,6 +107,14 @@ Bodies are capped at 64 KiB.
 | `PUT /githost/api/repositories/<id>/main-branch` | the same | `{"branch"}`: the branch must exist (400 `unknown-branch`). |
 | `DELETE /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent` | Deletes the row, its names and its bare. One the wrapper still declares is refused (409 `still-declared`) unless `?removeFromWrapper=true`, which first takes its entry and gitlink out in one commit. |
 
+**The backup url** of a repository is where its content is pushed, so it fails closed. A
+`.gitmodules` entry's url, or adopt's `url`, is relative (`../<name>.git`), folded against the
+wrapper's backup url and kept in that url's directory (the forge organisation); or absolute on the
+wrapper's own https scheme and host. No credentials, query, fragment, percent-encoding or `.`/`..`
+segments; no other host, port, scheme, local path or scp-style `host:path`. Without a wrapper backup
+url a relative entry gives none and an absolute one is refused. A refused entry is `SKIPPED` by the
+reconcile; adopt answers 400 `backup-url-refused`.
+
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.
 
