@@ -32,6 +32,9 @@ const (
 	imageBase64   = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mPQqr8CAAJUAX5kvxnrAAAAAElFTkSuQmCC"
 	absentSHA     = "0123456789abcdef0123456789abcdef01234567"
 	submoduleSHA  = "89abcdef0123456789abcdef0123456789abcdef"
+	submoduleName = "qits-ci-service"
+	submodulePath = "components/qits-ci/" + submoduleName
+	gitmodules    = "[submodule \"" + submoduleName + "\"]\n\tpath = " + submodulePath + "\n\turl = ../" + submoduleName + ".git\n"
 )
 
 var contentFiles = map[string]string{
@@ -137,8 +140,8 @@ func (s *states) handlers() map[string]func() params {
 			s.create(id)
 			repo := s.env.Deps.Repos.Open(id)
 			c := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{
-				".gitmodules": "[submodule \"qits-ci-service\"]\n\tpath = components/qits-ci/qits-ci-service\n\turl = ../qits-ci-service.git\n",
-			}), map[string]string{"components/qits-ci/qits-ci-service": submoduleSHA}, "feat(contract-1): pin the submodule\n")
+				".gitmodules": gitmodules,
+			}), map[string]string{submodulePath: submoduleSHA}, "feat(contract-1): pin the submodule\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", c)
 			s.name(project, id)
 			return params{"repositoryId": id, "projectId": project, "repoName": repoName, "rev": "main",
@@ -235,6 +238,44 @@ func (s *states) handlers() map[string]func() params {
 			project, id := uuid(), uuid()
 			s.row(id, project, true)
 			return params{"projectId": project, "repositoryId": id}
+		},
+		// The history reads (qits-3387): a branch two commits ahead of main
+		// and one behind, the second commit in no accepted form.
+		"a repository with a branch off main": func() params {
+			n := s.named(contentFiles, true)
+			repo := s.env.Deps.Repos.Open(n.id)
+			main := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nOn main.\n"}), nil,
+				"fix(contract-1): main\n")
+			first := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{
+				"pom.xml": "<project>\n  <version>1.1.0</version>\n</project>\n", "src/Feature.java": "class Feature {}\n",
+			}), nil, "feat(contract-1): branch\n")
+			second := testkit.Commit(s.t, repo, first, testkit.Text(map[string]string{"docs/notes.md": "# Notes\n"}), nil, "tidy up the notes\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", main)
+			testkit.SetRef(s.t, repo, "refs/heads/"+foldBranch, second)
+			return n.with(params{"branch": foldBranch, "commit": first, "path": "pom.xml"})
+		},
+		// A wrapper whose commit moves a submodule from one release to the
+		// next; the submodule is a repository of the same project.
+		"a wrapper repository moving a submodule": func() params {
+			project, wrapperID, subID := uuid(), uuid(), uuid()
+			s.create(subID)
+			sub := s.env.Deps.Repos.Open(subID)
+			s1 := testkit.Commit(s.t, sub, "", testkit.Text(map[string]string{"README.md": "# CI\n"}), nil, "feat(contract-1): one\n")
+			s2 := testkit.Commit(s.t, sub, s1, testkit.Text(map[string]string{"README.md": "# CI\n\nTwo.\n", "src/Two.java": "class Two {}\n"}), nil,
+				"feat(contract-2): two\n")
+			testkit.SetRef(s.t, sub, "refs/heads/main", s2)
+			if _, _, err := s.env.Deps.Names.Apply(context.Background(), subID, project, "slug-"+project, []string{submoduleName}, 1); err != nil {
+				s.t.Fatal(err)
+			}
+			s.create(wrapperID)
+			wrapper := s.env.Deps.Repos.Open(wrapperID)
+			w1 := testkit.Commit(s.t, wrapper, "", testkit.Text(map[string]string{".gitmodules": gitmodules}), map[string]string{submodulePath: s1},
+				"feat(contract-1): pin the submodule\n")
+			w2 := testkit.Commit(s.t, wrapper, w1, nil, map[string]string{submodulePath: s2}, "feat(contract-2): move the submodule\n")
+			testkit.SetRef(s.t, wrapper, "refs/heads/main", w2)
+			s.name(project, wrapperID)
+			return named{wrapperID, project, w2}.with(params{"commit": w2, "parent": w1, "path": submodulePath,
+				"file": "README.md", "submoduleRepositoryId": subID})
 		},
 		"a repository with an image on main": func() params {
 			files := testkit.Text(contentFiles)

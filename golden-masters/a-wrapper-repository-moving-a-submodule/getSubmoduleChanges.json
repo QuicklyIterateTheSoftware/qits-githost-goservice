@@ -1,0 +1,47 @@
+{
+  "path": "components/qits-ci/qits-ci-service",
+  "repositoryId": "00000000-0000-4000-8000-000000000003",
+  "name": "qits-ci-service",
+  "oldSha": "0000000000000000000000000000000000000003",
+  "newSha": "0000000000000000000000000000000000000004",
+  "commits": [
+    {
+      "hash": "0000000000000000000000000000000000000004",
+      "shortHash": "f278c6f",
+      "author": "qits contract",
+      "email": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z",
+      "message": "feat(contract-2): two",
+      "files": [
+        "README.md",
+        "src/Two.java"
+      ],
+      "parents": [
+        "0000000000000000000000000000000000000003"
+      ],
+      "fold": false
+    }
+  ],
+  "files": [
+    {
+      "path": "README.md",
+      "oldPath": null,
+      "changeType": "MODIFIED",
+      "oldMode": "100644",
+      "newMode": "100644",
+      "oldSha": "0000000000000000000000000000000000000005",
+      "newSha": "0000000000000000000000000000000000000006"
+    },
+    {
+      "path": "src/Two.java",
+      "oldPath": null,
+      "changeType": "ADDED",
+      "oldMode": null,
+      "newMode": "100644",
+      "oldSha": null,
+      "newSha": "0000000000000000000000000000000000000007"
+    }
+  ],
+  "truncated": false,
+  "detail": null
+}

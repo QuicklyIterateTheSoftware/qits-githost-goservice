@@ -1,0 +1,26 @@
+{
+  "commit": "0000000000000000000000000000000000000001",
+  "parent": "0000000000000000000000000000000000000002",
+  "files": [
+    {
+      "path": "pom.xml",
+      "oldPath": null,
+      "changeType": "MODIFIED",
+      "oldMode": "100644",
+      "newMode": "100644",
+      "oldSha": "0000000000000000000000000000000000000003",
+      "newSha": "0000000000000000000000000000000000000004"
+    },
+    {
+      "path": "src/Feature.java",
+      "oldPath": null,
+      "changeType": "ADDED",
+      "oldMode": null,
+      "newMode": "100644",
+      "oldSha": null,
+      "newSha": "0000000000000000000000000000000000000005"
+    }
+  ],
+  "truncated": false,
+  "total": 2
+}

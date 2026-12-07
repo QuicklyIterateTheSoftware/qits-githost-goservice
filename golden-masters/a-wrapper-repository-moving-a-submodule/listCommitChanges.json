@@ -1,0 +1,17 @@
+{
+  "commit": "0000000000000000000000000000000000000001",
+  "parent": "0000000000000000000000000000000000000002",
+  "files": [
+    {
+      "path": "components/qits-ci/qits-ci-service",
+      "oldPath": null,
+      "changeType": "MODIFIED",
+      "oldMode": "160000",
+      "newMode": "160000",
+      "oldSha": "0000000000000000000000000000000000000003",
+      "newSha": "0000000000000000000000000000000000000004"
+    }
+  ],
+  "truncated": false,
+  "total": 1
+}

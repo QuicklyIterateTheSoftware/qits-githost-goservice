@@ -751,6 +751,114 @@
       ]
     },
     {
+      "name": "a repository with a branch off main",
+      "slug": "a-repository-with-a-branch-off-main",
+      "params": {
+        "branch": "feature/contract",
+        "commit": "0000000000000000000000000000000000000001",
+        "path": "pom.xml",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getCommitFileDiff",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits/{commit}/diff",
+          "query": {
+            "path": "{path}"
+          },
+          "status": 200,
+          "file": "a-repository-with-a-branch-off-main/getCommitFileDiff.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listBranchCommits",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits",
+          "query": {
+            "branch": "{branch}"
+          },
+          "status": 200,
+          "file": "a-repository-with-a-branch-off-main/listBranchCommits.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.commits[*].date"
+            ],
+            "strings": [],
+            "shas": [
+              "$.commits[*].hash",
+              "$.commits[*].parents[*]"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listCommitChanges",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits/{commit}/changes",
+          "status": 200,
+          "file": "a-repository-with-a-branch-off-main/listCommitChanges.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.commit",
+              "$.parent",
+              "$.files[*].oldSha",
+              "$.files[*].newSha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listRepositoryBranches",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/branches",
+          "status": 200,
+          "file": "a-repository-with-a-branch-off-main/listRepositoryBranches.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "measureCommitSubjects",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commit-subjects",
+          "query": {
+            "branch": "{branch}"
+          },
+          "status": 200,
+          "file": "a-repository-with-a-branch-off-main/measureCommitSubjects.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.nonComplying[*].date"
+            ],
+            "strings": [],
+            "shas": [
+              "$.nonComplying[*].hash"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository with a branch that conflicts with main",
       "slug": "a-repository-with-a-branch-that-conflicts-with-main",
       "params": {
@@ -1424,6 +1532,117 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a wrapper repository moving a submodule",
+      "slug": "a-wrapper-repository-moving-a-submodule",
+      "params": {
+        "commit": "0000000000000000000000000000000000000001",
+        "file": "README.md",
+        "parent": "0000000000000000000000000000000000000002",
+        "path": "components/qits-ci/qits-ci-service",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "submoduleRepositoryId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getSubmoduleChanges",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits/{commit}/submodule",
+          "query": {
+            "parent": "{parent}",
+            "path": "{path}"
+          },
+          "status": 200,
+          "file": "a-wrapper-repository-moving-a-submodule/getSubmoduleChanges.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.commits[*].date"
+            ],
+            "strings": [],
+            "shas": [
+              "$.oldSha",
+              "$.newSha",
+              "$.commits[*].hash",
+              "$.commits[*].parents[*]",
+              "$.files[*].oldSha",
+              "$.files[*].newSha"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getSubmoduleFileDiff",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits/{commit}/submodule/diff",
+          "query": {
+            "file": "{file}",
+            "parent": "{parent}",
+            "path": "{path}"
+          },
+          "status": 200,
+          "file": "a-wrapper-repository-moving-a-submodule/getSubmoduleFileDiff.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listBranchCommits",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits",
+          "query": {
+            "branch": "{commit}",
+            "parent": "{parent}"
+          },
+          "status": 200,
+          "file": "a-wrapper-repository-moving-a-submodule/listBranchCommits.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.commits[*].date"
+            ],
+            "strings": [],
+            "shas": [
+              "$.branch",
+              "$.parent",
+              "$.commits[*].hash",
+              "$.commits[*].parents[*]"
+            ],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listCommitChanges",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/commits/{commit}/changes",
+          "query": {
+            "parent": "{parent}"
+          },
+          "status": 200,
+          "file": "a-wrapper-repository-moving-a-submodule/listCommitChanges.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.commit",
+              "$.parent",
+              "$.files[*].oldSha",
+              "$.files[*].newSha"
+            ],
             "listFilteredTo": null
           }
         }
