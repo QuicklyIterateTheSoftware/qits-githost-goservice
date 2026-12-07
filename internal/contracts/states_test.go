@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"testing"
+	"time"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
@@ -30,6 +32,9 @@ const (
 	imageBase64   = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mPQqr8CAAJUAX5kvxnrAAAAAElFTkSuQmCC"
 	absentSHA     = "0123456789abcdef0123456789abcdef01234567"
 	submoduleSHA  = "89abcdef0123456789abcdef0123456789abcdef"
+	submoduleName = "qits-ci-service"
+	submodulePath = "components/qits-ci/" + submoduleName
+	gitmodules    = "[submodule \"" + submoduleName + "\"]\n\tpath = " + submodulePath + "\n\turl = ../" + submoduleName + ".git\n"
 )
 
 var contentFiles = map[string]string{
@@ -135,8 +140,8 @@ func (s *states) handlers() map[string]func() params {
 			s.create(id)
 			repo := s.env.Deps.Repos.Open(id)
 			c := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{
-				".gitmodules": "[submodule \"qits-ci-service\"]\n\tpath = components/qits-ci/qits-ci-service\n\turl = ../qits-ci-service.git\n",
-			}), map[string]string{"components/qits-ci/qits-ci-service": submoduleSHA}, "feat(contract-1): pin the submodule\n")
+				".gitmodules": gitmodules,
+			}), map[string]string{submodulePath: submoduleSHA}, "feat(contract-1): pin the submodule\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", c)
 			s.name(project, id)
 			return params{"repositoryId": id, "projectId": project, "repoName": repoName, "rev": "main",
@@ -215,6 +220,97 @@ func (s *states) handlers() map[string]func() params {
 			n := s.named(files, true)
 			return n.with(params{"rev": "main", "sha": n.commit, "directory": configDir})
 		},
+		"a project with repository rows": func() params {
+			project, first, second := uuid(), uuid(), uuid()
+			if first > second {
+				first, second = second, first
+			}
+			s.row(first, project, true)
+			s.row(second, project, false)
+			if err := s.rows().SetShortSlug(context.Background(), first, "ccons"); err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"projectId": project, "projectSlug": "contract", "repoName": repoName,
+				"repositoryId": first, "secondRepositoryId": second}
+		},
+		"the repository follow is off": func() params { return params{} },
+		// The githost as the writer of repository rows (qits-3385): project
+		// contract's wrapper declares qits-ci-service; one row the wrapper
+		// does not declare, and one bare with no row yet.
+		"a project with a wrapper repository": func() params {
+			project, wrapperID, ciID, oldID, adoptID := uuid(), uuid(), uuid(), uuid(), uuid()
+			s.create(ciID)
+			ci := s.env.Deps.Repos.Open(ciID)
+			c := testkit.Commit(s.t, ci, "", testkit.Text(map[string]string{"README.md": "# CI\n",
+				".config/qits/repository.yml": "repository:\n  archetype: SERVICE\n"}), nil, "feat(contract-1): seed\n")
+			testkit.SetRef(s.t, ci, "refs/heads/main", c)
+			s.create(wrapperID)
+			w := s.env.Deps.Repos.Open(wrapperID)
+			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": gitmodules}), map[string]string{submodulePath: c},
+				"feat(contract-1): pin the submodule\n")
+			testkit.SetRef(s.t, w, "refs/heads/main", wc)
+			s.create(oldID)
+			s.create(adoptID)
+			for _, r := range []struct{ id, name, archetype, component string }{
+				{wrapperID, "contract-qits", "PROJECT", ""},
+				{ciID, submoduleName, "SERVICE", "qits-ci"},
+				{oldID, "contract-old-service", "SERVICE", "contract-old"},
+			} {
+				in := repositories.Input{ProjectID: project, ProjectSlug: "contract", Name: ptr(r.name), MainBranch: ptr("main"),
+					Archetype: ptr(r.archetype), Names: []string{r.name}, NamesRevision: 1}
+				if r.component != "" {
+					in.Component = ptr(r.component)
+				}
+				if _, err := s.rows().Upsert(context.Background(), r.id, in); err != nil {
+					s.t.Fatal(err)
+				}
+			}
+			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
+				"repositoryId": ciID, "undeclaredRepositoryId": oldID, "adoptRepositoryId": adoptID}
+		},
+		"a repository row exists": func() params {
+			project, id := uuid(), uuid()
+			s.row(id, project, true)
+			return params{"projectId": project, "repositoryId": id}
+		},
+		// The history reads (qits-3387): a branch two commits ahead of main
+		// and one behind, the second commit in no accepted form.
+		"a repository with a branch off main": func() params {
+			n := s.named(contentFiles, true)
+			repo := s.env.Deps.Repos.Open(n.id)
+			main := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nOn main.\n"}), nil,
+				"fix(contract-1): main\n")
+			first := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{
+				"pom.xml": "<project>\n  <version>1.1.0</version>\n</project>\n", "src/Feature.java": "class Feature {}\n",
+			}), nil, "feat(contract-1): branch\n")
+			second := testkit.Commit(s.t, repo, first, testkit.Text(map[string]string{"docs/notes.md": "# Notes\n"}), nil, "tidy up the notes\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", main)
+			testkit.SetRef(s.t, repo, "refs/heads/"+foldBranch, second)
+			return n.with(params{"branch": foldBranch, "commit": first, "path": "pom.xml"})
+		},
+		// A wrapper whose commit moves a submodule from one release to the
+		// next; the submodule is a repository of the same project.
+		"a wrapper repository moving a submodule": func() params {
+			project, wrapperID, subID := uuid(), uuid(), uuid()
+			s.create(subID)
+			sub := s.env.Deps.Repos.Open(subID)
+			s1 := testkit.Commit(s.t, sub, "", testkit.Text(map[string]string{"README.md": "# CI\n"}), nil, "feat(contract-1): one\n")
+			s2 := testkit.Commit(s.t, sub, s1, testkit.Text(map[string]string{"README.md": "# CI\n\nTwo.\n", "src/Two.java": "class Two {}\n"}), nil,
+				"feat(contract-2): two\n")
+			testkit.SetRef(s.t, sub, "refs/heads/main", s2)
+			if _, _, err := s.env.Deps.Names.Apply(context.Background(), subID, project, "slug-"+project, []string{submoduleName}, 1); err != nil {
+				s.t.Fatal(err)
+			}
+			s.create(wrapperID)
+			wrapper := s.env.Deps.Repos.Open(wrapperID)
+			w1 := testkit.Commit(s.t, wrapper, "", testkit.Text(map[string]string{".gitmodules": gitmodules}), map[string]string{submodulePath: s1},
+				"feat(contract-1): pin the submodule\n")
+			w2 := testkit.Commit(s.t, wrapper, w1, nil, map[string]string{submodulePath: s2}, "feat(contract-2): move the submodule\n")
+			testkit.SetRef(s.t, wrapper, "refs/heads/main", w2)
+			s.name(project, wrapperID)
+			return named{wrapperID, project, w2}.with(params{"commit": w2, "parent": w1, "path": submodulePath,
+				"file": "README.md", "submoduleRepositoryId": subID})
+		},
 		"a repository with an image on main": func() params {
 			files := testkit.Text(contentFiles)
 			png, _ := base64.StdEncoding.DecodeString(imageBase64)
@@ -256,6 +352,29 @@ func (s *states) name(project, id string) {
 		s.t.Fatal(err)
 	}
 }
+
+func (s *states) rows() *repositories.Rows {
+	return &repositories.Rows{DB: s.env.Deps.DB, PublicURL: s.env.Deps.Config.PublicURL}
+}
+
+// row writes a repository row of the contract project: named, a service
+// with a backup behind it, or neither.
+func (s *states) row(id, project string, named bool) {
+	in := repositories.Input{ProjectID: project, ProjectSlug: "contract", Archetype: ptr("LIBRARY")}
+	if named {
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		in = repositories.Input{
+			ProjectID: project, ProjectSlug: "contract", Name: ptr(repoName), MainBranch: ptr("main"),
+			Archetype: ptr("SERVICE"), Component: ptr("contract"), Names: []string{repoName}, NamesRevision: 1,
+			LastBackup: &repositories.BackupInput{Outcome: "SUCCEEDED", At: &at},
+		}
+	}
+	if _, err := s.rows().Upsert(context.Background(), id, in); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func ptr(v string) *string { return &v }
 
 func (s *states) named(files map[string]string, register bool) named {
 	id, project := uuid(), uuid()
@@ -305,7 +424,7 @@ func (s *states) reset() {
 			s.t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc"} {
+	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc", "repository"} {
 		if _, err := s.env.Deps.DB.Exec(ctx, "delete from "+table); err != nil {
 			s.t.Fatal(err)
 		}

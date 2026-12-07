@@ -13,6 +13,56 @@
       "operations": []
     },
     {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.Repository",
+      "table": "repository",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [
+        {
+          "type": "qits.wohlben.eu/qits-githost-goservice/internal/repositories.Repository",
+          "kind": "declared",
+          "via": null,
+          "site": null
+        }
+      ],
+      "operations": [
+        {
+          "operationId": "getRepositoryRecord",
+          "method": "GET",
+          "path": "/githost/api/repository-records/{repoId}",
+          "dto": "RepositoryRowAnswer",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listProjectRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/projects/{project}/repositories",
+          "dto": "ProjectRepositoryList",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/repository-records",
+          "dto": "RepositoryRowList",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "resolveRepositoryRecordName",
+          "method": "GET",
+          "path": "/githost/api/projects/{project}/repositories/{repoName}",
+          "dto": "RepositoryRowResolved",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
       "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryLoc",
       "table": "repository_loc",
       "marking": "domain",

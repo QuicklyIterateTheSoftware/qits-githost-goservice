@@ -1,0 +1,23 @@
+{
+  "repository": {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "name": "contract-api",
+    "backupUrl": null,
+    "mainBranch": "main",
+    "archetype": "SERVICE",
+    "component": "contract",
+    "projectId": "00000000-0000-4000-8000-000000000002",
+    "lastBackup": null,
+    "cloneUrl": "https://githost.example.test/git/contract/contract-api",
+    "projectSlug": "contract",
+    "shortSlug": "capia",
+    "archived": false,
+    "configWarning": null,
+    "names": [
+      "contract-api"
+    ],
+    "namesRevision": 0
+  },
+  "projectId": "00000000-0000-4000-8000-000000000002",
+  "wrapperPath": "components/contract/contract-api"
+}

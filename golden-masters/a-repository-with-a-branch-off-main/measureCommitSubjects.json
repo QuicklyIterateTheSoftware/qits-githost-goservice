@@ -1,0 +1,27 @@
+{
+  "repositoryId": "00000000-0000-4000-8000-000000000002",
+  "branch": "feature/contract",
+  "limit": 100,
+  "counts": {
+    "total": 3,
+    "merge": 0,
+    "bump": 0,
+    "release": 0,
+    "platform": 0,
+    "subject": 2,
+    "nonComplying": 1
+  },
+  "nonComplying": [
+    {
+      "hash": "0000000000000000000000000000000000000002",
+      "shortHash": "5b3c14f",
+      "subject": "tidy up the notes",
+      "authorName": "qits contract",
+      "authorEmail": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z"
+    }
+  ],
+  "qualifiedIds": [
+    "contract-1"
+  ]
+}

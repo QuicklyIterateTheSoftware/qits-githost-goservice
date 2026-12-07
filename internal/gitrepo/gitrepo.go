@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -197,13 +198,19 @@ type Repo struct {
 
 // Error is a failed git command, with what it wrote to stderr.
 type Error struct {
+	// Repo is the id of the repository git ran in.
+	Repo   string
 	Args   []string
 	Code   int
 	Stderr string
 }
 
 func (e *Error) Error() string {
-	return fmt.Sprintf("git %s: exit %d: %s", strings.Join(e.Args, " "), e.Code, strings.TrimSpace(e.Stderr))
+	msg := fmt.Sprintf("git %s: exit %d: %s", strings.Join(e.Args, " "), e.Code, strings.TrimSpace(e.Stderr))
+	if e.Repo != "" {
+		msg = "repository " + e.Repo + ": " + msg
+	}
+	return msg
 }
 
 // Run runs git in the repository with stdin (may be nil) and returns stdout.
@@ -225,7 +232,7 @@ func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args .
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return stdout.Bytes(), &Error{Args: args, Code: exit.ExitCode(), Stderr: stderr.String()}
+			return stdout.Bytes(), &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String()}
 		}
 		return stdout.Bytes(), err
 	}
@@ -276,17 +283,72 @@ func (r *Repo) resolve(ctx context.Context, rev, suffix string) (string, bool, e
 	}
 	out, err := r.Run(ctx, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev+suffix)
 	if err != nil {
-		if ExitCode(err) == 1 || ExitCode(err) == 128 {
-			return "", false, nil
-		}
-		return "", false, err
+		return "", false, r.Fault(err)
 	}
 	return strings.TrimSpace(string(out)), true, nil
 }
 
+// notThere are the lines git writes on stderr for a rev that names nothing
+// although nothing is wrong: a peel to another type (a tree asked for as a
+// commit) and a symbolic ref whose target does not exist. git 2.39 to 2.53
+// word them the same.
+var notThere = regexp.MustCompile(`^(error: .+: expected [a-z]+ type, but the object dereferences to [a-z]+ type|warning: ignoring dangling symref \S+)$`)
+
+// Fault sorts the error of a git call that asks whether something is there
+// (rev-parse --verify --quiet, cat-file -e). It returns nil when git said
+// "not there": exit 1, and nothing on stderr but notThere lines. Anything
+// else (exit 128, or exit 1 with a read error or a broken ref on stderr) is
+// a fault, returned as it is. git takes a ref or pack file it cannot open for
+// one that is not there and says nothing, so "not there" also needs a
+// readable repository (Readable).
+func (r *Repo) Fault(err error) error {
+	var e *Error
+	if !errors.As(err, &e) || e.Code != 1 {
+		return err
+	}
+	for _, line := range strings.Split(strings.TrimSpace(e.Stderr), "\n") {
+		if line != "" && !notThere.MatchString(line) {
+			return err
+		}
+	}
+	return r.Readable()
+}
+
+// Readable checks what git skips without a word: every file under refs/ and
+// every file in objects/pack must open. It is the check behind each "not
+// there" answer.
+func (r *Repo) Readable() error {
+	check := func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			err = canOpen(path)
+		}
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil // gone since it was listed (a repack, a deleted ref): not unreadable
+		}
+		return err
+	}
+	err := filepath.WalkDir(filepath.Join(r.Dir, "refs"), check)
+	if err == nil {
+		err = filepath.WalkDir(filepath.Join(r.Dir, "objects", "pack"), check)
+	}
+	if err != nil {
+		return fmt.Errorf("gitrepo: repository %s is not readable: %w", r.ID, err)
+	}
+	return nil
+}
+
+func canOpen(path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
 // RefSHA is the object a full ref points at, or "" when there is no such ref.
 // for-each-ref matches by prefix (refs/heads/a also lists refs/heads/a/b), so
-// only the exact name counts.
+// only the exact name counts. It lists an unreadable ref as no ref, so a
+// miss is checked with Readable.
 func (r *Repo) RefSHA(ctx context.Context, ref string) (string, error) {
 	out, err := r.Run(ctx, nil, "for-each-ref", "--format=%(objectname) %(refname)", "--", ref)
 	if err != nil {
@@ -297,7 +359,7 @@ func (r *Repo) RefSHA(ctx context.Context, ref string) (string, error) {
 			return sha, nil
 		}
 	}
-	return "", nil
+	return "", r.Readable()
 }
 
 // Entry is one entry of a tree.
@@ -321,7 +383,7 @@ func (r *Repo) Lookup(ctx context.Context, commit, path string) (Entry, bool, er
 	if path == "" {
 		out, err := r.Run(ctx, nil, "rev-parse", "--verify", "--quiet", commit+"^{tree}")
 		if err != nil {
-			return Entry{}, false, nil
+			return Entry{}, false, r.Fault(err)
 		}
 		return Entry{Mode: "040000", Type: "tree", SHA: strings.TrimSpace(string(out)), Size: -1}, true, nil
 	}

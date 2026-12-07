@@ -1,0 +1,22 @@
+{
+  "branch": "0000000000000000000000000000000000000001",
+  "parent": "0000000000000000000000000000000000000002",
+  "commits": [
+    {
+      "hash": "0000000000000000000000000000000000000001",
+      "shortHash": "19b7166",
+      "author": "qits contract",
+      "email": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z",
+      "message": "feat(contract-2): move the submodule",
+      "files": [
+        "components/qits-ci/qits-ci-service"
+      ],
+      "parents": [
+        "0000000000000000000000000000000000000002"
+      ],
+      "fold": false
+    }
+  ],
+  "truncated": false
+}

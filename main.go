@@ -25,11 +25,13 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
 	"qits.wohlben.eu/qits-githost-goservice/internal/ingress"
 	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 	"qits.wohlben.eu/qits-githost-goservice/migrations"
@@ -109,6 +111,23 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if _, err := db.Migrate(ctx, esdb, eventstream.Migrations, db.MigrateOptions{}); err != nil {
 		return err
 	}
+	// The follow of qits-projects' repository rows (qits-3384), off unless
+	// QITS_GITHOST_FOLLOW_ENABLED=true. Its listener exists only when it runs.
+	var follower *follow.Follower
+	var listeners []eventstream.Listener
+	if cfg.Follow.Enabled {
+		follower = &follow.Follower{
+			Source:   &follow.ProjectsClient{URL: cfg.Follow.ProjectsURL, HTTP: httpx.NewClient(tokens)},
+			Rows:     &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL},
+			Interval: cfg.Follow.Interval,
+			Log:      log,
+		}
+		listeners = append(listeners, follower.Listener())
+		if err := follow.Metrics(follower); err != nil {
+			return err
+		}
+	}
+
 	bus, err := eventstream.New(eventstream.Options{
 		Tokens:        tokens,
 		Client:        httpx.NewClient(nil),
@@ -118,6 +137,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		OnBehalfOf:    func(ctx context.Context) string { return httpx.From(ctx).OnBehalfOf },
 		Logger:        telemetry.Logger("eventstream"),
 		Publisher:     Publisher,
+		Listeners:     listeners,
 	})
 	if err != nil {
 		return err
@@ -146,7 +166,11 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Names:     &names.Index{DB: pool},
 		Auth:      &access.Authenticator{Verifier: validator},
 		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker}},
+		Follow:    follower,
 		Log:       log,
+	}
+	if follower != nil {
+		go follower.Run(ctx)
 	}
 
 	// What a crash left behind: unannounced pushes, scratch directories.

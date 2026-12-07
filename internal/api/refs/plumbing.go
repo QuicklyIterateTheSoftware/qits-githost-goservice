@@ -356,17 +356,18 @@ func isAncestor(ctx context.Context, o *odb, a, b string) (bool, error) {
 }
 
 // resolve resolves rev (a ref, a short ref name or a sha) to an object id
-// without peeling. ok is false when rev names nothing. A full sha resolves
-// to itself whether or not the object is here, as in JGit.
-func resolve(ctx context.Context, o *odb, rev string) (string, bool) {
+// without peeling. ok is false when rev names nothing; a git or disk fault
+// is an error. A full sha resolves to itself whether or not the object is
+// here, as in JGit.
+func resolve(ctx context.Context, o *odb, rev string) (string, bool, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
-		return "", false
+		return "", false, nil
 	}
 	out, err := o.run(ctx, nil, "rev-parse", "--verify", "--quiet", "--end-of-options", rev)
 	if err != nil {
-		return "", false
+		return "", false, o.repo.Fault(err)
 	}
-	return strings.TrimSpace(string(out)), true
+	return strings.TrimSpace(string(out)), true, nil
 }
 
 // What an object id turned out to name.
@@ -378,16 +379,23 @@ const (
 	isNotCommit
 )
 
-// commitOf peels sha to the commit it names. A tag peels to its commit.
-func commitOf(ctx context.Context, o *odb, sha string) (string, objectKind) {
+// commitOf peels sha to the commit it names. A tag peels to its commit. A
+// git or disk fault is an error, never isMissing or isNotCommit.
+func commitOf(ctx context.Context, o *odb, sha string) (string, objectKind, error) {
 	if _, err := o.run(ctx, nil, "cat-file", "-e", sha); err != nil {
-		return "", isMissing
+		if fault := o.repo.Fault(err); fault != nil {
+			return "", 0, fault
+		}
+		return "", isMissing, nil
 	}
 	out, err := o.run(ctx, nil, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
 	if err != nil {
-		return "", isNotCommit
+		if fault := o.repo.Fault(err); fault != nil {
+			return "", 0, fault
+		}
+		return "", isNotCommit, nil
 	}
-	return strings.TrimSpace(string(out)), isCommit
+	return strings.TrimSpace(string(out)), isCommit, nil
 }
 
 // treeOf is a commit's tree.
@@ -416,17 +424,7 @@ func parentsOf(ctx context.Context, o *odb, commit string) ([]string, error) {
 // such ref. Unlike a for-each-ref pattern, refs/heads/a never matches
 // refs/heads/a/b.
 func exactRef(ctx context.Context, repo *gitrepo.Repo, ref string) (string, error) {
-	out, err := repo.Run(ctx, nil, "for-each-ref", "--format=%(objectname) %(refname)", "--", ref)
-	if err != nil {
-		return "", err
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		sha, name, ok := strings.Cut(line, " ")
-		if ok && name == ref {
-			return sha, nil
-		}
-	}
-	return "", nil
+	return repo.RefSHA(ctx, ref)
 }
 
 func sortedKeys[V any](m map[string]V) []string {

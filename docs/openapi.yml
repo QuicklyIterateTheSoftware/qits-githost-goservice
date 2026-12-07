@@ -299,6 +299,233 @@ components:
           type: boolean
         gitlinkPins:
           type: boolean
+    Branch:
+      type: object
+      properties:
+        name:
+          type: string
+        parent:
+          type:
+          - string
+          - "null"
+        ahead:
+          type:
+          - integer
+          - "null"
+          format: int32
+        behind:
+          type:
+          - integer
+          - "null"
+          format: int32
+    BranchList:
+      type: object
+      properties:
+        branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/Branch"
+    Commit:
+      type: object
+      description: "qits-projects' CommitDto. date is the committer date (git %cI); message the first line; files empty for a merge; fold always false here."
+      properties:
+        hash:
+          type: string
+        shortHash:
+          type: string
+        author:
+          type: string
+        email:
+          type: string
+        date:
+          type: string
+        message:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+        parents:
+          type: array
+          items:
+            type: string
+        fold:
+          type: boolean
+    CommitLog:
+      type: object
+      properties:
+        branch:
+          type: string
+        parent:
+          type:
+          - string
+          - "null"
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/Commit"
+        truncated:
+          type: boolean
+    CommitFileChange:
+      type: object
+      description: "qits-projects' CommitFileChangeDto without submodule. A side that does not exist has null mode and sha."
+      properties:
+        path:
+          type: string
+        oldPath:
+          type:
+          - string
+          - "null"
+        changeType:
+          type: string
+          enum:
+          - ADDED
+          - MODIFIED
+          - DELETED
+          - RENAMED
+          - COPIED
+          - TYPE_CHANGED
+        oldMode:
+          type:
+          - string
+          - "null"
+        newMode:
+          type:
+          - string
+          - "null"
+        oldSha:
+          type:
+          - string
+          - "null"
+        newSha:
+          type:
+          - string
+          - "null"
+    CommitChanges:
+      type: object
+      properties:
+        commit:
+          type: string
+        parent:
+          type:
+          - string
+          - "null"
+          description: "The base as given, else the first parent's sha; null for a root commit"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommitFileChange"
+        truncated:
+          type: boolean
+        total:
+          type: integer
+          format: int32
+    CommitFileDiff:
+      type: object
+      properties:
+        path:
+          type: string
+        changeType:
+          type: string
+        diff:
+          type: string
+        truncated:
+          type: boolean
+    CommitSubjectCounts:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int32
+        merge:
+          type: integer
+          format: int32
+        bump:
+          type: integer
+          format: int32
+        release:
+          type: integer
+          format: int32
+        platform:
+          type: integer
+          format: int32
+        subject:
+          type: integer
+          format: int32
+        nonComplying:
+          type: integer
+          format: int32
+    NonComplyingCommit:
+      type: object
+      properties:
+        hash:
+          type: string
+        shortHash:
+          type: string
+        subject:
+          type: string
+        authorName:
+          type: string
+        authorEmail:
+          type: string
+        date:
+          type: string
+    CommitSubjects:
+      type: object
+      properties:
+        repositoryId:
+          type: string
+        branch:
+          type: string
+        limit:
+          type: integer
+          format: int32
+        counts:
+          $ref: "#/components/schemas/CommitSubjectCounts"
+        nonComplying:
+          type: array
+          items:
+            $ref: "#/components/schemas/NonComplyingCommit"
+        qualifiedIds:
+          type: array
+          items:
+            type: string
+    SubmoduleChanges:
+      type: object
+      description: "qits-projects' SubmoduleChangesDto. repositoryId, name and the shas are null where the chain stopped before them; detail is null only for a full, plain answer."
+      properties:
+        path:
+          type: string
+        repositoryId:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        oldSha:
+          type:
+          - string
+          - "null"
+        newSha:
+          type:
+          - string
+          - "null"
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/Commit"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommitFileChange"
+        truncated:
+          type: boolean
+        detail:
+          type:
+          - string
+          - "null"
     PrimitiveError:
       type: object
       properties:
@@ -306,6 +533,423 @@ components:
           type: string
         detail:
           type: string
+    RepositoryRow:
+      type: object
+      description: "A repository row: qits-projects' RepositoryDto, then what the githost\
+        \ adds (qits-3383)."
+      properties:
+        id:
+          type: string
+        name:
+          type:
+          - string
+          - "null"
+          description: The name the repository is shown by; null when it has none
+        backupUrl:
+          type:
+          - string
+          - "null"
+        mainBranch:
+          type:
+          - string
+          - "null"
+        archetype:
+          type:
+          - string
+          - "null"
+          enum:
+          - PROJECT
+          - SERVICE
+          - DAEMON
+          - LIBRARY
+          - FRONTEND
+          - APP
+          - CLI
+          - IMAGE
+          - SERVICE_TEMPLATE
+          - FORK
+          - AGENT_CONFIG
+          - null
+        component:
+          type:
+          - string
+          - "null"
+        projectId:
+          type: string
+        lastBackup:
+          oneOf:
+          - $ref: "#/components/schemas/RepositoryRowLastBackup"
+          - type: "null"
+        cloneUrl:
+          type:
+          - string
+          - "null"
+          description: "<git host>/git/<project slug>/<name>; null without a public origin,\
+            \ a project slug or a name"
+        projectSlug:
+          type:
+          - string
+          - "null"
+        shortSlug:
+          type:
+          - string
+          - "null"
+          pattern: "^[a-z]{4,6}$"
+          description: Unique on the platform; null until set
+        archived:
+          type: boolean
+        configWarning:
+          type:
+          - string
+          - "null"
+        names:
+          type: array
+          description: "Every name the repository answers to, sorted"
+          items:
+            type: string
+        namesRevision:
+          type: integer
+          format: int64
+          description: The name set's revision; -1 when nobody stated one
+    RepositoryRowLastBackup:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - SUCCEEDED
+          - AUTH_REQUIRED
+          - UNREACHABLE
+          - FAILED
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+        detail:
+          type:
+          - string
+          - "null"
+          maxLength: 1000
+    RepositoryFollow:
+      type: object
+      description: The follow of qits-projects' repository rows (qits-3384)
+      properties:
+        enabled:
+          type: boolean
+        lastSuccessAt:
+          type:
+          - string
+          - "null"
+          description: When the last reconcile went through; null before the first
+        lastAttemptAt:
+          type:
+          - string
+          - "null"
+        lastError:
+          type:
+          - string
+          - "null"
+          description: The last reconcile's error; null after a success
+        last:
+          type:
+          - object
+          - "null"
+          description: What the last successful reconcile did
+          properties:
+            created:
+              type: integer
+            changed:
+              type: integer
+            deleted:
+              type: integer
+            unchanged:
+              type: integer
+            shortSlugs:
+              type: integer
+    RepositoryRowList:
+      type: object
+      properties:
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositoryRow"
+    ProjectRepositoryList:
+      type: object
+      description: "A project's rows, then the same rows as qits-projects' project\
+        \ list answers them: each with whether the wrapper declares it, and the wrapper's\
+        \ catalog (qits-3385)."
+      properties:
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositoryRow"
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              repository:
+                $ref: "#/components/schemas/RepositoryRow"
+              declared:
+                type: boolean
+                description: "False only for a repository that belongs in the wrapper\
+                  \ (not a fork, template or agent configuration) and that no entry\
+                  \ names; true while the catalog cannot be read"
+        wrapper:
+          oneOf:
+          - $ref: "#/components/schemas/WrapperView"
+          - type: "null"
+    WrapperView:
+      type: object
+      description: The wrapper's .gitmodules at its main branch
+      properties:
+        repositoryId:
+          type: string
+        branch:
+          type: string
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type: string
+              name:
+                type: string
+              component:
+                type:
+                - string
+                - "null"
+                description: "The <component> of components/<component>/<name>; null\
+                  \ for any other path"
+              url:
+                type:
+                - string
+                - "null"
+              branch:
+                type:
+                - string
+                - "null"
+              repositoryId:
+                type:
+                - string
+                - "null"
+                description: The repository the entry's name addresses; null when none
+    CreateProjectRepository:
+      type: object
+      description: "A blank repository, seeded from the repository template. Attaching\
+        \ an existing remote (url) is refused."
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        component:
+          type:
+          - string
+          - "null"
+          description: The wrapper's components/<component>/ directory; the name when absent
+        archetype:
+          type:
+          - string
+          - "null"
+          description: "Any archetype but PROJECT, SERVICE_TEMPLATE, FORK and AGENT_CONFIG"
+    ProjectRepositoryCreated:
+      type: object
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+        projectId:
+          type: string
+        wrapperPath:
+          type: string
+    AdoptProjectRepository:
+      type: object
+      required:
+      - repositoryId
+      - name
+      properties:
+        repositoryId:
+          type: string
+        name:
+          type: string
+        url:
+          type:
+          - string
+          - "null"
+          description: "The backup url: relative (../<name>.git, folded against the\
+            \ wrapper's backup url and kept in its forge organisation) or absolute on\
+            \ the wrapper's own scheme and host, with no credentials, query or fragment"
+        archetype:
+          type:
+          - string
+          - "null"
+    ProjectRepositoryAdopted:
+      type: object
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+        projectId:
+          type: string
+    RepositoryReconcile:
+      type: object
+      description: qits-projects' reconcile answer without its configuration part
+      properties:
+        projectId:
+          type: string
+        wrapperRepositoryId:
+          type: string
+        branch:
+          type: string
+        entries:
+          type: array
+          items:
+            type: object
+            properties:
+              path:
+                type:
+                - string
+                - "null"
+              name:
+                type:
+                - string
+                - "null"
+              repositoryId:
+                type:
+                - string
+                - "null"
+              archetype:
+                type:
+                - string
+                - "null"
+              component:
+                type:
+                - string
+                - "null"
+              outcome:
+                type: string
+                enum:
+                - ADOPTED
+                - KEPT
+                - COMPONENT_UPDATED
+                - SYNC_TARGET_UPDATED
+                - UNDECLARED
+                - SKIPPED
+              warning:
+                type:
+                - string
+                - "null"
+    RenameProjectRepository:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+    ProjectRepositoryRenamed:
+      type: object
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+        previousName:
+          type:
+          - string
+          - "null"
+        changed:
+          type: boolean
+    SetMainBranch:
+      type: object
+      required:
+      - branch
+      properties:
+        branch:
+          type: string
+    ProjectRepositoryDeleted:
+      type: object
+      properties:
+        success:
+          type: boolean
+    RepositoryRowAnswer:
+      type: object
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+    RepositoryRowResolved:
+      type: object
+      properties:
+        repositoryId:
+          type: string
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+    RepositoryRowWrite:
+      type: object
+      description: "A whole row. Absent and null fields are written as null; the short\
+        \ slug is kept. names, with namesRevision, is the whole name set, applied\
+        \ only when namesRevision is newer than the one held; without names the names\
+        \ stay."
+      required:
+      - projectId
+      - projectSlug
+      properties:
+        projectId:
+          type: string
+          maxLength: 64
+        projectSlug:
+          type: string
+          maxLength: 255
+        name:
+          type:
+          - string
+          - "null"
+          description: "A valid name, and one of names when names is given"
+        mainBranch:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+        archetype:
+          type:
+          - string
+          - "null"
+        component:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+        backupUrl:
+          type:
+          - string
+          - "null"
+          maxLength: 1000
+        archived:
+          type: boolean
+        configWarning:
+          type:
+          - string
+          - "null"
+          maxLength: 4000
+        lastBackup:
+          oneOf:
+          - $ref: "#/components/schemas/RepositoryRowLastBackup"
+          - type: "null"
+        names:
+          type: array
+          items:
+            type: string
+        namesRevision:
+          type: integer
+          format: int64
+          minimum: 0
+    ShortSlugRequest:
+      type: object
+      required:
+      - shortSlug
+      properties:
+        shortSlug:
+          type: string
+          pattern: "^[a-z]{4,6}$"
     RepositoriesResponse:
       type: object
       properties:
@@ -553,6 +1197,255 @@ paths:
                 $ref: "#/components/schemas/LocListResponse"
       tags:
       - Loc List Resource
+  /githost/api/projects/{project}/repositories:
+    get:
+      summary: "A project's repository rows, by name"
+      operationId: listProjectRepositoryRecords
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryList"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+    post:
+      summary: Create a blank repository and mount it in the project's wrapper
+      description: "Makes the bare, seeds it with the repository template, writes the\
+        \ row with a proposed short slug, and adds the gitlink and the .gitmodules entry\
+        \ to the wrapper's main in one commit. The backup twin the wrapper implies\
+        \ must admit it (qits-3386; until then every twin is admitted)."
+      operationId: createProjectRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateProjectRepository"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryCreated"
+        "400":
+          description: "A malformed body, no wrapper repository, or the backup twin refused (backup-twin-refused)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The name is taken (name-taken), the wrapper already declares the name or path (wrapper-entry-taken), its main kept moving (wrapper-moved) or has no commit (wrapper-without-branch), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: The wrapper's .gitmodules does not parse (malformed-gitmodules)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+        - qits:system
+  /githost/api/projects/{project}/repositories/adopt:
+    post:
+      summary: Register a row for a bare this host already holds
+      description: Adopting a repository that has a row answers that row unchanged.
+      operationId: adoptProjectRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AdoptProjectRepository"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryAdopted"
+        "400":
+          description: "A malformed body (bad-request), or a url that is not on the\
+            \ wrapper's forge (backup-url-refused)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such project (no-such-project), or no bare with that id (no-such-repository)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The name is taken (name-taken), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+  /githost/api/projects/{project}/repositories/reconcile:
+    post:
+      summary: Bring the project's repository rows in line with its wrapper
+      description: "Rows are adopted for declared repositories whose bare this project's\
+        \ names index names; each\
+        \ declared row takes its component, its backup url and the archetype and archived\
+        \ flag of its .config/qits/repository.yml; rows no entry declares are reported\
+        \ UNDECLARED. Project configuration is not touched."
+      operationId: reconcileProjectRepositories
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryReconcile"
+        "400":
+          description: The project has no wrapper repository on this host
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and the githost follows it. Other 409s are named in the error."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: The wrapper's .gitmodules does not parse (malformed-gitmodules)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+  /githost/api/projects/{project}/repositories/{repoName}:
+    get:
+      summary: The repository row a project-scoped name addresses
+      description: "A .git suffix on the name is dropped. repositoryId is the storage\
+        \ id qits-projects' resolveRepositoryName answers."
+      operationId: resolveRepositoryRecordName
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      - name: repoName
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowResolved"
+        "404":
+          description: No such project, or no repository by that name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:agent
   /githost/api/repositories:
     get:
       summary: "Every repository, with its protection"
@@ -584,6 +1477,170 @@ paths:
               schema: {}
       tags:
       - Repository Browse Resource
+    patch:
+      summary: Rename a repository
+      description: "The repository answers to the new name alone; its wrapper entry\
+        \ and gitlink move to components/<component>/<new name> in one commit, and\
+        \ RepositoryRenamed is published. The wrapper repository itself is refused."
+      operationId: renameProjectRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenameProjectRepository"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryRenamed"
+        "400":
+          description: A malformed name, or the wrapper repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository row (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The name is taken (name-taken), the wrapper declares the new name or path (wrapper-entry-taken) or kept moving (wrapper-moved), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: The wrapper's .gitmodules does not parse (malformed-gitmodules)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+    delete:
+      summary: Delete a repository
+      description: "Removes the row, its names and its bare. A repository the wrapper\
+        \ still declares is refused (still-declared) unless removeFromWrapper=true,\
+        \ which first takes its entry and gitlink out of the wrapper in one commit.\
+        \ The wrapper repository itself is refused."
+      operationId: deleteProjectRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: removeFromWrapper
+        in: query
+        schema:
+          type: boolean
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryDeleted"
+        "400":
+          description: The wrapper repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository row (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The wrapper still declares it (still-declared), its main kept moving (wrapper-moved), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: The wrapper's .gitmodules does not parse (malformed-gitmodules)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+  /githost/api/repositories/{repoId}/branches:
+    get:
+      summary: "The branches, each with how far it is ahead of and behind the main branch"
+      description: "Sorted by name. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. qits-projects' canCleanup is left out: it needs release and workspace state this host does not have."
+      operationId: listRepositoryBranches
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchList"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
   /githost/api/repositories/{repoId}/branches/{name}:
     delete:
       summary: Delete a branch
@@ -658,7 +1715,120 @@ paths:
       - SecurityScheme:
         - qits:system
         - qits:agent
+  /githost/api/repositories/{repoId}/commit-subjects:
+    get:
+      summary: "How a branch's newest commits fit the commit-message forms"
+      description: "Each commit counts under the first form it fits: MERGE (two or more parents), BUMP, RELEASE, PLATFORM, SUBJECT. Only the message's first line counts. Lists every commit that fits none, and the distinct qualified ids the SUBJECT commits name, newest first."
+      operationId: measureCommitSubjects
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: branch
+        in: query
+        description: "The branch; the main branch when absent"
+        schema:
+          type: string
+      - name: limit
+        in: query
+        description: "How many of the newest commits; default 100, 1 to 1000"
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitSubjects"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
   /githost/api/repositories/{repoId}/commits:
+    get:
+      summary: "The commits on a branch that are not on its parent, newest first"
+      description: "parent..branch. At most limit commits; truncated says more were there."
+      operationId: listBranchCommits
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: branch
+        in: query
+        required: true
+        description: "A branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base of the range; the main branch when absent. Without a base that resolves, or when branch is the main branch, the whole history."
+        schema:
+          type: string
+      - name: limit
+        in: query
+        description: "The most commits; default and at most 1000"
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitLog"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
     post:
       summary: Commit file changes onto a branch
       operationId: commitFiles
@@ -697,6 +1867,246 @@ paths:
       security:
       - SecurityScheme:
         - qits:system
+  /githost/api/repositories/{repoId}/commits/{commitHash}/changes:
+    get:
+      summary: "The files a commit changed against its base"
+      description: "Renames are found (-M). At most 2000 files; truncated says more were there and total counts them all."
+      operationId: listCommitChanges
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitChanges"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/commits/{commitHash}/diff:
+    get:
+      summary: "The patch of one file in a commit, against its base"
+      description: "diff is empty for a binary file, a path the commit did not change, and a patch over 1 MiB, which also sets truncated."
+      operationId: getCommitFileDiff
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "A repository-relative file path"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitFileDiff"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/commits/{commitHash}/submodule:
+    get:
+      summary: "One submodule a commit moves, expanded into the submodule's own history"
+      description: "The commit must move the gitlink at path from one commit to another against its base. Its .gitmodules names the submodule (the url's last segment, else the path's), and this repository's project resolves the name. The answer is the submodule's commits between the two pins and the files they change (at most 2000, truncated). Every step that stops is a sentence in detail on a 200, never an error."
+      operationId: getSubmoduleChanges
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "The submodule's path in this repository"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmoduleChanges"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/commits/{commitHash}/submodule/diff:
+    get:
+      summary: "The patch of one file inside a submodule a commit moves"
+      description: "Taken in the submodule between the two pins, as getSubmoduleChanges resolves them. A chain that stops answers an empty patch; a patch over 1 MiB answers no text and truncated."
+      operationId: getSubmoduleFileDiff
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "The submodule's path in this repository"
+        schema:
+          type: string
+      - name: file
+        in: query
+        required: true
+        description: "A file path inside the submodule"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitFileDiff"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
   /githost/api/repositories/{repoId}/contains:
     get:
       summary: Whether one commit is an ancestor of another
@@ -786,6 +2196,60 @@ paths:
                 $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
+  /githost/api/repositories/{repoId}/main-branch:
+    put:
+      summary: Set the branch that is the repository's main
+      operationId: setProjectRepositoryMainBranch
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetMainBranch"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "400":
+          description: "A malformed branch name, or a branch the repository does not have (unknown-branch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository row, or no bare (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and the githost follows it. Other 409s are named in the error."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
   /githost/api/repositories/{repoId}/merges:
     post:
       summary: Fold branches into a target branch
@@ -944,6 +2408,218 @@ paths:
               schema: {}
       tags:
       - Repository Browse Resource
+  /githost/api/repository-records:
+    get:
+      summary: "Every repository row, by project, then name"
+      operationId: listRepositoryRecords
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowList"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repository-records/{repoId}:
+    get:
+      summary: One repository row
+      operationId: getRepositoryRecord
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "404":
+          description: No such repository row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+    put:
+      summary: Write a whole repository row
+      description: "Creates the row or replaces it; the short slug stays. Publishes\
+        \ no event yet."
+      operationId: putRepositoryRecord
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepositoryRowWrite"
+        required: true
+      responses:
+        "201":
+          description: The row is new
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "400":
+          description: A malformed row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+    delete:
+      summary: Delete a repository row
+      description: "The bare and the name index stay; DELETE /git/{repoId} removes them."
+      operationId: deleteRepositoryRecord
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: The row is gone
+        "404":
+          description: No such repository row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+  /githost/api/repository-records/{repoId}/short-slug:
+    put:
+      summary: Set the repository's short slug
+      description: "4 to 6 lowercase letters, unique on the platform. Setting the slug\
+        \ the row holds changes nothing."
+      operationId: setRepositoryShortSlug
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShortSlugRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "400":
+          description: A malformed short slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: Another repository holds the short slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:system
+  /githost/api/repository-follow:
+    get:
+      summary: The state of the follow of qits-projects' repository rows
+      description: "Whether the follow runs, and when its last reconcile went through,\
+        \ with what it did. Temporary: it goes at the cutover (qits-3388)."
+      operationId: getRepositoryFollow
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryFollow"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
 info:
   title: qits-githost API
   version: 2026.1026.181411

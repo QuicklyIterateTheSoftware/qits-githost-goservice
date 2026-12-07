@@ -52,7 +52,8 @@ func clean(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_HTTPS_ADDR", "QITS_INGRESS_TLS_ENABLED",
-		"QITS_INGRESS_AUTH_ENABLED", "QITS_INGRESS_CORS_ENABLED",
+		"QITS_INGRESS_AUTH_ENABLED", "QITS_INGRESS_CORS_ENABLED", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
+		"QITS_GITHOST_FOLLOW_ENABLED", "QITS_GITHOST_FOLLOW_INTERVAL", "QITS_PROJECTS_URL",
 	} {
 		t.Setenv(name, "")
 	}
@@ -69,7 +70,8 @@ func TestLoadDefaults(t *testing.T) {
 		c.AuthorEmail != "qits@local" || !c.ProtectDefaultBranch || c.MaxNegotiation != 64<<20 ||
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
 		c.ContentReaders != nil || c.PushToken != "" || c.TLSAddr != ":443" ||
-		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) {
+		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) || c.PublicURL != "" ||
+		c.Follow.Enabled || c.Follow.Interval != time.Minute || c.Follow.ProjectsURL != "" {
 		t.Fatalf("%+v", c)
 	}
 	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
@@ -112,6 +114,24 @@ func TestLoadReadsEverySetting(t *testing.T) {
 	}
 }
 
+// The clone URL's origin: the setting, else the githost's host on the
+// domain, else none.
+func TestThePublicURL(t *testing.T) {
+	for _, c := range []struct{ setting, domain, want string }{
+		{"https://git.example.test//", "example.test", "https://git.example.test"},
+		{"", "example.test", "https://githost.qits.example.test"},
+		{" ", " ", ""},
+	} {
+		clean(t)
+		t.Setenv("QITS_GITHOST_PUBLIC_URL", c.setting)
+		t.Setenv("QITS_DOMAIN", c.domain)
+		cfg, err := Load()
+		if err != nil || cfg.PublicURL != c.want {
+			t.Errorf("%q %q: %q %v, want %q", c.setting, c.domain, cfg.PublicURL, err, c.want)
+		}
+	}
+}
+
 func TestSizesTakeASuffix(t *testing.T) {
 	for v, want := range map[string]int64{"100": 100, "3K": 3 << 10, "64m": 64 << 20, "1G": 1 << 30} {
 		if got, err := size(v); err != nil || got != want {
@@ -122,6 +142,26 @@ func TestSizesTakeASuffix(t *testing.T) {
 		if _, err := size(v); err == nil {
 			t.Errorf("size(%q) accepted", v)
 		}
+	}
+}
+
+// The follow is off by default; on, it needs qits-projects' origin: the
+// setting, else the projects host on the domain.
+func TestTheFollowSettings(t *testing.T) {
+	clean(t)
+	t.Setenv("QITS_GITHOST_FOLLOW_ENABLED", "true")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "QITS_PROJECTS_URL") {
+		t.Fatalf("on without an origin: %v", err)
+	}
+	t.Setenv("QITS_DOMAIN", "example.test")
+	t.Setenv("QITS_GITHOST_FOLLOW_INTERVAL", "5s")
+	c, err := Load()
+	if err != nil || !c.Follow.Enabled || c.Follow.Interval != 5*time.Second || c.Follow.ProjectsURL != "https://projects.qits.example.test" {
+		t.Fatalf("%+v %v", c.Follow, err)
+	}
+	t.Setenv("QITS_PROJECTS_URL", "http://projects:8080/")
+	if c, err = Load(); err != nil || c.Follow.ProjectsURL != "http://projects:8080" {
+		t.Fatalf("%+v %v", c.Follow, err)
 	}
 }
 
@@ -137,6 +177,8 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_INGRESS_AUTH_ENABLED":                    "off-ish",
 		"QITS_INGRESS_CORS_ENABLED":                    "nope",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
+		"QITS_GITHOST_FOLLOW_ENABLED":                  "yes please",
+		"QITS_GITHOST_FOLLOW_INTERVAL":                 "0s",
 	} {
 		t.Run(name, func(t *testing.T) {
 			clean(t)

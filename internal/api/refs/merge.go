@@ -173,7 +173,10 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 	var heads []head
 	seen := map[string]bool{}
 	if targetOld != "" && !req.Rebuild {
-		tip, kind := commitOf(ctx, real, targetOld)
+		tip, kind, err := commitOf(ctx, real, targetOld)
+		if err != nil {
+			return nil, err
+		}
 		if kind != isCommit {
 			return nil, fmt.Errorf("%s names no commit", target)
 		}
@@ -181,11 +184,17 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 		seen[tip] = true
 	}
 	for _, source := range req.Sources {
-		id, ok := resolve(ctx, real, source)
+		id, ok, err := resolve(ctx, real, source)
+		if err != nil {
+			return nil, err
+		}
 		if !ok {
 			return reply(http.StatusNotFound, errorBody{"no-such-source", source}), nil
 		}
-		commit, kind := commitOf(ctx, real, id)
+		commit, kind, err := commitOf(ctx, real, id)
+		if err != nil {
+			return nil, err
+		}
 		if kind != isCommit {
 			return refusal("source does not name a commit: " + source), nil
 		}

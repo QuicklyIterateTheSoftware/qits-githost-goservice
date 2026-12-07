@@ -20,15 +20,18 @@ artifacts:
 #   are named by repository), and this service verifies those, as published (deployed and rollback
 #   versions): TestConsumerPacts.
 # - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters), each
-#   package published only when its content changed.
+#   package published only when its content changed; also as the Go module
+#   qits.<QITS_DOMAIN>/qits-githost-golden-masters, which Go consumers build their pacts from
+#   (qits-3387).
 # - entities, database: the entity docs (qits-3182).
-# - pacts: this service's own calls, all made by the platform libraries, packed as
+# - pacts: this service's own calls, made by the platform libraries and by the follow of
+#   qits-projects' repository rows (qits-3384), packed as
 #   eu.wohlben.qits:qits-githost-goservice-pacts-<provider>: TestOwnPacts and the call guard
 #   TestEveryCallHasAPact. Pact packages are named by repository, so they keep this repository's name.
 contracts:
   application: qits-githost
   provider: qits-githost-goservice
-  golden-masters: { from: golden-masters/, packages: [maven, npm] }
+  golden-masters: { from: golden-masters/, packages: [maven, npm, go] }
   # The entity docs, as the Java githost publishes them: the entity exposure map and the ER
   # diagram, written from the migrations and the sqlc models by TestEntityExposure and
   # TestEntityDiagram (internal/contracts, qits-integrations-golib entitydocs) and bundled in
@@ -38,3 +41,5 @@ contracts:
   pacts:
     qits-idp-service: { packages: [maven] }
     qits-events-service: { packages: [maven] }
+    # The follow's reads of the repository rows (qits-3384), until the cutover (qits-3388).
+    qits-projects-service: { packages: [maven] }

@@ -1,6 +1,7 @@
 // Package browse is the browser's read API under /githost/api: the
 // repository catalogue, one repository's branches and tags, its tree, its
-// files as JSON or raw bytes, and its lines of code.
+// files as JSON or raw bytes, its lines of code, and its history: commits,
+// changes, diffs and the submodules a change moves.
 //
 // Addressing is the storage id. A 404 body says what is absent:
 // {"error": "no-such-repository" | "no-such-rev" | "no-such-path"}.
@@ -55,6 +56,15 @@ func Register(mux app.Mux, d *app.Deps) {
 		"GET /githost/api/repositories/{repoId}/raw":  a.raw,
 		"GET /githost/api/repositories/{repoId}/loc":  a.repositoryLoc,
 		"GET /githost/api/loc":                        a.locList,
+		// The history reads (history.go, submodule.go): qits-projects'
+		// repository reads, with qits:system admitted as on every API.
+		"GET /githost/api/repositories/{repoId}/branches":                            a.branches,
+		"GET /githost/api/repositories/{repoId}/commits":                             a.commits,
+		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/changes":        a.changes,
+		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/diff":           a.diff,
+		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/submodule":      a.submoduleChanges,
+		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/submodule/diff": a.submoduleDiff,
+		"GET /githost/api/repositories/{repoId}/commit-subjects":                     a.commitSubjects,
 	}
 	for pattern, h := range routes {
 		mux.Handle(pattern, browse(h))

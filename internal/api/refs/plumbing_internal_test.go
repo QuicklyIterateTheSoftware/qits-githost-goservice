@@ -102,10 +102,10 @@ func TestPlumbingFailsOnABrokenRepository(t *testing.T) {
 	if _, _, err := newScratch(o.repo); err == nil {
 		t.Error("newScratch")
 	}
-	if _, ok := resolve(ctx, o, ""); ok {
+	if _, ok, err := resolve(ctx, o, ""); err != nil || ok {
 		t.Error("resolve of nothing")
 	}
-	if _, ok := resolve(ctx, o, "-x"); ok {
+	if _, ok, err := resolve(ctx, o, "-x"); err != nil || ok {
 		t.Error("resolve of an option")
 	}
 	if _, _, _, err := decideVersions(ctx, o, "pom.xml", nil, &entry{"100644", sha}, &entry{"100644", sha}); err == nil {

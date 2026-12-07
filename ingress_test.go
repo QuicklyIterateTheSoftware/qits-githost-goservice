@@ -237,6 +237,31 @@ func TestDirectIngressAdmitsEveryCaller(t *testing.T) {
 			}
 		}
 
+		// The reads qits-3383, qits-3384 and qits-3387 added: the same callers
+		// with a role pass the gate and reach the route.
+		for _, p := range []string{"/githost/api/repository-records", "/githost/api/projects/p-direct/repositories",
+			"/githost/api/repository-follow", "/githost/api/repositories/r-direct/branches",
+			"/githost/api/repositories/r-direct/commits?branch=main"} {
+			for name, authorization := range map[string]string{"system": "Bearer " + system, "person": "Bearer " + person} {
+				if r := send(t, "GET", base+p, map[string]string{"Authorization": authorization}); r.code != http.StatusOK {
+					t.Fatalf("%s %s %s: %d %s", base, name, p, r.code, r.body)
+				}
+			}
+			if r := send(t, "GET", base+p, nil); r.code != http.StatusUnauthorized {
+				t.Fatalf("%s anonymous %s: %d", base, p, r.code)
+			}
+		}
+		// The repository writes qits-3385 added: a person's JWT passes the
+		// gate (the route then answers, here 404 for a project with no
+		// wrapper); no credential is 401 at the gate.
+		create := base + "/githost/api/projects/p-direct/repositories"
+		if r := send(t, "POST", create, map[string]string{"Authorization": "Bearer " + person, "body": `{"name":"x"}`}); r.code == http.StatusUnauthorized || r.code == http.StatusForbidden {
+			t.Fatalf("%s person create: %d %s", base, r.code, r.body)
+		}
+		if r := send(t, "POST", create, map[string]string{"body": `{"name":"x"}`}); r.code != http.StatusUnauthorized {
+			t.Fatalf("%s anonymous create: %d", base, r.code)
+		}
+
 		// Open today, open after: health, the API document, the catalogue.
 		for _, p := range []string{"/githost/q/health/ready", "/githost/q/health/live", "/githost/q/health",
 			"/githost/q/health/started", "/githost/q/openapi", "/githost/api/repositories"} {
@@ -291,6 +316,10 @@ func TestDirectIngressAdmitsEveryCaller(t *testing.T) {
 	}
 	if r := send(t, "GET", secure+"/githost/q/health/ready", map[string]string{"Host": "registry.qits." + domain}); r.code != http.StatusMisdirectedRequest {
 		t.Fatalf("foreign name: %d", r.code)
+	}
+	// 421 is the TLS listener's only: on 8080 the edge proxies with any Host.
+	if r := send(t, "GET", plain+"/githost/q/health/ready", map[string]string{"Host": "registry.qits." + domain}); r.code != http.StatusOK {
+		t.Fatalf("foreign name on 8080: %d", r.code)
 	}
 }
 

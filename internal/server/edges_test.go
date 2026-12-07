@@ -198,6 +198,24 @@ func TestContentReadRefusalsAndFaults(t *testing.T) {
 			t.Errorf("%s: %d, want 500", path, res.StatusCode)
 		}
 	}
+	// A rev git cannot resolve for a fault is a 500, never a 404
+	// (qits-3358): here the commit object no longer inflates.
+	commitFile := filepath.Join(repo.Dir, "objects", commit[:2], commit[2:])
+	_ = os.Chmod(commitFile, 0o644)
+	if err := os.WriteFile(commitFile, []byte("not zlib"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{
+		"/git/contract/contract-service/blob/main/small.txt",
+		"/git/contract/contract-service/tree/main",
+	} {
+		if res, _ := f.Request(t, "GET", path, f.system, ""); res.StatusCode != 500 {
+			t.Errorf("%s with a corrupt commit: %d, want 500", path, res.StatusCode)
+		}
+	}
+	if res, _ := f.Request(t, "GET", "/git/contract/contract-service/blob/nothing/small.txt", f.system, ""); res.StatusCode != 404 {
+		t.Errorf("a missing rev beside a corrupt commit: %d, want 404", res.StatusCode)
+	}
 	// git that cannot run fails every read.
 	f.Deps.Repos.Git = filepath.Join(t.TempDir(), "no-git")
 	for _, path := range []string{"/git/contract/contract-service/blob/main/small.txt", "/git/contract/contract-service/tree/main", "/git/" + repoID} {

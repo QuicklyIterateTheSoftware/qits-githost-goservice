@@ -49,6 +49,11 @@ type Config struct {
 	// MaxNegotiation bounds a fetch negotiation body
 	// (QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE, bytes, default 64 MiB).
 	MaxNegotiation int64
+	// PublicURL is the origin of the public clone URL,
+	// <PublicURL>/git/<project slug>/<name> (QITS_GITHOST_PUBLIC_URL, default
+	// https://githost.qits.<QITS_DOMAIN>, as qits-projects' PublicCloneUrls).
+	// Empty: there is no public origin and no clone URL.
+	PublicURL string
 	// Bootstrap is the short-lived bootstrap ingress (/bootstrap-git),
 	// off unless QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true.
 	Bootstrap Bootstrap
@@ -62,6 +67,21 @@ type Config struct {
 	// is not there yet (QITS_GITHOST_DB_RETRY_DEADLINE, the Java githost's
 	// qits.githost.db-retry-deadline; default 15s; "15S" and "PT15S" too).
 	DBRetryDeadline time.Duration
+	// Follow is the copy of qits-projects' repository rows (qits-3384).
+	Follow Follow
+}
+
+// Follow configures the follow of qits-projects' repository rows: until the
+// cutover (qits-3388) qits-projects writes them and this host copies them.
+type Follow struct {
+	// Enabled turns the follow on (QITS_GITHOST_FOLLOW_ENABLED, default false).
+	Enabled bool
+	// Interval is how often every row is compared (QITS_GITHOST_FOLLOW_INTERVAL,
+	// default 60s).
+	Interval time.Duration
+	// ProjectsURL is qits-projects' origin (QITS_PROJECTS_URL, default
+	// https://projects.qits.<QITS_DOMAIN>).
+	ProjectsURL string
 }
 
 // Ingress are the switches of direct ingress (qits-3260). They act only
@@ -115,6 +135,7 @@ func Load() (Config, error) {
 		ProtectDefaultBranch: true,
 		MaxNegotiation:       64 << 20,
 	}
+	c.PublicURL = publicURL(os.Getenv("QITS_GITHOST_PUBLIC_URL"), os.Getenv("QITS_DOMAIN"))
 	if v, ok := os.LookupEnv("QITS_GITHOST_STORAGE_CLIENT"); ok {
 		c.StorageClient = strings.TrimSpace(v)
 	}
@@ -148,6 +169,16 @@ func Load() (Config, error) {
 	if c.Ingress.CORS, err = boolean("QITS_INGRESS_CORS_ENABLED", true); err != nil {
 		return c, err
 	}
+	if c.Follow.Enabled, err = boolean("QITS_GITHOST_FOLLOW_ENABLED", false); err != nil {
+		return c, err
+	}
+	if c.Follow.Interval, err = duration("QITS_GITHOST_FOLLOW_INTERVAL", time.Minute); err != nil {
+		return c, err
+	}
+	c.Follow.ProjectsURL = origin(os.Getenv("QITS_PROJECTS_URL"), "projects", os.Getenv("QITS_DOMAIN"))
+	if c.Follow.Enabled && c.Follow.ProjectsURL == "" {
+		return c, fmt.Errorf("QITS_GITHOST_FOLLOW_ENABLED is true, but there is no QITS_PROJECTS_URL or QITS_DOMAIN to reach qits-projects")
+	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
 		return c, err
 	}
@@ -160,6 +191,22 @@ func Load() (Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// publicURL is the configured origin without a trailing slash, else the
+// githost's host on the domain, else "".
+func publicURL(configured, domain string) string { return origin(configured, "githost", domain) }
+
+// origin is the configured origin without a trailing slash, else
+// https://<host>.qits.<domain>, else "".
+func origin(configured, host, domain string) string {
+	if v := strings.TrimRight(strings.TrimSpace(configured), "/"); v != "" {
+		return v
+	}
+	if d := strings.TrimSpace(domain); d != "" {
+		return "https://" + host + ".qits." + d
+	}
+	return ""
 }
 
 func get(name, def string) string {
