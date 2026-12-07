@@ -51,7 +51,7 @@ func clean(t *testing.T) {
 		"QITS_GITHOST_DB_RETRY_DEADLINE", "QITS_GITHOST_REPACK_INTERVAL",
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
-		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT",
+		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
 	} {
 		t.Setenv(name, "")
 	}
@@ -67,7 +67,7 @@ func TestLoadDefaults(t *testing.T) {
 	if c.Addr != ":8080" || c.DataDir != "/data" || c.Git != "git" || c.AuthorName != "qits" ||
 		c.AuthorEmail != "qits@local" || !c.ProtectDefaultBranch || c.MaxNegotiation != 64<<20 ||
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
-		c.ContentReaders != nil || c.PushToken != "" {
+		c.ContentReaders != nil || c.PushToken != "" || c.PublicURL != "" {
 		t.Fatalf("%+v", c)
 	}
 	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
@@ -103,6 +103,24 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		!b.Enabled || b.SecretHash != "hash" || b.Repository != "repo" || b.RefPattern != "refs/heads/*" ||
 		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// The clone URL's origin: the setting, else the githost's host on the
+// domain, else none.
+func TestThePublicURL(t *testing.T) {
+	for _, c := range []struct{ setting, domain, want string }{
+		{"https://git.example.test//", "example.test", "https://git.example.test"},
+		{"", "example.test", "https://githost.qits.example.test"},
+		{" ", " ", ""},
+	} {
+		clean(t)
+		t.Setenv("QITS_GITHOST_PUBLIC_URL", c.setting)
+		t.Setenv("QITS_DOMAIN", c.domain)
+		cfg, err := Load()
+		if err != nil || cfg.PublicURL != c.want {
+			t.Errorf("%q %q: %q %v, want %q", c.setting, c.domain, cfg.PublicURL, err, c.want)
+		}
 	}
 }
 

@@ -196,6 +196,9 @@ type Env struct {
 // mint its self-role clients/<StorageClient> to reach /git/<repoId>.
 const StorageClient = "dev-qits-projects"
 
+// PublicURL is the clone URL origin a test service is configured with.
+const PublicURL = "https://githost.example.test"
+
 // Options change the service a test starts.
 type Options struct {
 	// Config changes the configuration before the service starts.
@@ -215,6 +218,7 @@ func Start(t testing.TB, opts Options) *Env {
 		AuthorName:     "qits",
 		AuthorEmail:    "qits@local",
 		MaxNegotiation: 64 << 20,
+		PublicURL:      PublicURL,
 	}
 	if opts.Config != nil {
 		opts.Config(&cfg)

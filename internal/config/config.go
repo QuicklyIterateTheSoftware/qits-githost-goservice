@@ -43,6 +43,11 @@ type Config struct {
 	// MaxNegotiation bounds a fetch negotiation body
 	// (QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE, bytes, default 64 MiB).
 	MaxNegotiation int64
+	// PublicURL is the origin of the public clone URL,
+	// <PublicURL>/git/<project slug>/<name> (QITS_GITHOST_PUBLIC_URL, default
+	// https://githost.qits.<QITS_DOMAIN>, as qits-projects' PublicCloneUrls).
+	// Empty: there is no public origin and no clone URL.
+	PublicURL string
 	// Bootstrap is the short-lived bootstrap ingress (/bootstrap-git),
 	// off unless QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true.
 	Bootstrap Bootstrap
@@ -92,6 +97,7 @@ func Load() (Config, error) {
 		ProtectDefaultBranch: true,
 		MaxNegotiation:       64 << 20,
 	}
+	c.PublicURL = publicURL(os.Getenv("QITS_GITHOST_PUBLIC_URL"), os.Getenv("QITS_DOMAIN"))
 	if v, ok := os.LookupEnv("QITS_GITHOST_STORAGE_CLIENT"); ok {
 		c.StorageClient = strings.TrimSpace(v)
 	}
@@ -128,6 +134,18 @@ func Load() (Config, error) {
 		}
 	}
 	return c, nil
+}
+
+// publicURL is the configured origin without a trailing slash, else the
+// githost's host on the domain, else "".
+func publicURL(configured, domain string) string {
+	if v := strings.TrimRight(strings.TrimSpace(configured), "/"); v != "" {
+		return v
+	}
+	if d := strings.TrimSpace(domain); d != "" {
+		return "https://githost.qits." + d
+	}
+	return ""
 }
 
 func get(name, def string) string {

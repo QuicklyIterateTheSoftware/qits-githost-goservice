@@ -517,11 +517,7 @@ func itoa(n int) string {
 	return string(b)
 }
 
-func validName(name string) bool {
-	return strings.TrimSpace(name) != "" && len([]rune(name)) <= maxNameLength && !strings.Contains(name, "/") &&
-		!strings.ContainsFunc(name, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v' }) &&
-		!strings.HasSuffix(name, ".git")
-}
+func validName(name string) bool { return names.Valid(name) }
 
 // bootstrapHandler serves /bootstrap-git/<repoId>/..., the cold boot's
 // short-lived ingress: an opaque capability whose hash, repository, ref
