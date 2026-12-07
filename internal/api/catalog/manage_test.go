@@ -1,0 +1,248 @@
+package catalog_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
+)
+
+const repoBase = "/githost/api/repositories/"
+
+func TestAdopt(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	k.bare(t, "a1", map[string]string{"x": "x\n"})
+	type adopted struct {
+		Repository repositories.Repository
+		ProjectID  string
+	}
+	got := decode[adopted](t, k.call(t, "POST", "/githost/api/projects/"+slug+"/repositories/adopt", k.system,
+		`{"repositoryId":"a1","name":"qits-a-service","url":" https://forge.test/org/qits-a-service.git ","archetype":"SERVICE"}`, http.StatusOK))
+	r := got.Repository
+	if got.ProjectID != project || r.ID != "a1" || *r.Name != "qits-a-service" || *r.MainBranch != "main" ||
+		*r.BackupURL != "https://forge.test/org/qits-a-service.git" || *r.Archetype != "SERVICE" || r.ShortSlug == nil {
+		t.Fatalf("%+v", got)
+	}
+	// Adopting it again answers the row as it is.
+	again := decode[adopted](t, k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a1","name":"other"}`, http.StatusOK))
+	if *again.Repository.Name != "qits-a-service" {
+		t.Fatalf("%+v", again)
+	}
+	k.bare(t, "a2", map[string]string{"x": "x\n"})
+	k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a2","name":"qits-ci-service"}`, 409, "name-taken")
+	k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a3","name":"x"}`, 404, "no-such-repository")
+	k.refused(t, "POST", "/githost/api/projects/nobody/repositories/adopt", k.system, `{"repositoryId":"a2","name":"x"}`, 404, "no-such-project")
+	for _, body := range []string{`{"name":"x"}`, `{"repositoryId":"../x","name":"x"}`, `{"repositoryId":"a2"}`, `{"repositoryId":"a2","name":"-x"}`,
+		`{"repositoryId":"a2","name":"x","url":"-u"}`, `{"repositoryId":"a2","name":"x","archetype":"WIDGET"}`, `{`} {
+		k.refused(t, "POST", base+"/adopt", k.system, body, 400, "bad-request")
+	}
+	for _, who := range []string{k.admin, k.agent, k.desk} {
+		k.call(t, "POST", base+"/adopt", who, `{"repositoryId":"a2","name":"x"}`, 403)
+	}
+	// A blank url is no backup url.
+	r2 := decode[adopted](t, k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a2","name":"x","url":" "}`, http.StatusOK)).Repository
+	if r2.BackupURL != nil {
+		t.Fatalf("%+v", r2)
+	}
+	// The database down.
+	k.bare(t, "a4", map[string]string{"x": "x\n"})
+	for _, broken := range []string{"from repository r", "begin"} {
+		k.db.broken.Store(broken)
+		k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a4","name":"y"}`, 500)
+	}
+	k.db.broken.Store("")
+}
+
+type renamed struct {
+	Repository   repositories.Repository
+	PreviousName *string
+	Changed      bool
+}
+
+// A rename moves the row's name, the wrapper's entry and its gitlink in one
+// commit, and publishes RepositoryRenamed as qits-projects does.
+func TestRenameMovesTheEntryAndAnnouncesIt(t *testing.T) {
+	k := start(t, options{})
+	ciHead := k.fixture(t)
+	k.env.Bus.Take()
+	got := decode[renamed](t, k.call(t, "PATCH", repoBase+ciID, k.desk, `{"name":" qits-ci-goservice "}`, http.StatusOK))
+	if *got.Repository.Name != "qits-ci-goservice" || *got.PreviousName != "qits-ci-service" || !got.Changed ||
+		!slices.Equal(got.Repository.Names, []string{"qits-ci-goservice"}) {
+		t.Fatalf("%+v", got)
+	}
+	entries, _ := wrapper.Parse(k.gitmodules(t))
+	if len(entries) != 1 || entries[0] != (wrapper.Entry{Name: "qits-ci-goservice", Path: "components/qits-ci/qits-ci-goservice", URL: "../qits-ci-goservice.git", Branch: "main"}) {
+		t.Fatalf("%+v", entries)
+	}
+	if k.gitlink(t, "components/qits-ci/qits-ci-goservice") != ciHead || k.gitlink(t, ciPath) != "" ||
+		k.subject(t, wrapperID) != "chore(platform): rename "+ciPath+" to components/qits-ci/qits-ci-goservice in the project" {
+		t.Fatal("the wrapper commit")
+	}
+	evs := k.env.Bus.Take()
+	var payload map[string]any
+	for _, e := range evs {
+		if e.Name == catalog.RenamedEvent {
+			raw, _ := json.Marshal(e.Payload)
+			_ = json.Unmarshal(raw, &payload)
+		}
+	}
+	if payload["projectId"] != slug || payload["repositoryId"] != ciID || payload["oldName"] != "qits-ci-service" ||
+		payload["newName"] != "qits-ci-goservice" || !strings.HasSuffix(payload["renamedAt"].(string), "Z") || len(payload) != 5 {
+		t.Fatalf("%+v", evs)
+	}
+	// The same name again changes nothing and announces nothing.
+	same := decode[renamed](t, k.call(t, "PATCH", repoBase+ciID, k.admin, `{"name":"qits-ci-goservice"}`, http.StatusOK))
+	if same.Changed || len(k.env.Bus.Take()) != 0 {
+		t.Fatalf("%+v", same)
+	}
+}
+
+func TestRenameRefusals(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	k.row(t, "b1", "qits-b-service", ptr("SERVICE"))
+	k.refused(t, "PATCH", repoBase+ciID, k.admin, `{"name":"qits-b-service"}`, 409, "name-taken")
+	k.refused(t, "PATCH", repoBase+wrapperID, k.admin, `{"name":"qits-root"}`, 400, "bad-request")
+	for _, body := range []string{`{}`, `{"name":"--force"}`, `{"name":"a/b"}`, `[`} {
+		k.refused(t, "PATCH", repoBase+ciID, k.admin, body, 400, "bad-request")
+	}
+	k.refused(t, "PATCH", repoBase+"nothing", k.admin, `{"name":"x"}`, 404, "no-such-repository")
+	k.refused(t, "PATCH", repoBase+"..x", k.admin, `{"name":"x"}`, 400, "bad-request")
+	k.refused(t, "PATCH", repoBase+ciID, k.outside, `{"name":"x"}`, 403, "forbidden")
+	k.call(t, "PATCH", repoBase+ciID, k.agent, `{"name":"x"}`, 403)
+	// Another entry already holds the name the entry would take.
+	k.setGitmodules(t, ciGitmodules+"[submodule \"qits-c-service\"]\n\tpath = components/qits-c/qits-c-service\n")
+	k.refused(t, "PATCH", repoBase+ciID, k.admin, `{"name":"qits-c-service"}`, 409, "wrapper-entry-taken")
+	// A wrapper entry whose path this host does not write.
+	k.setGitmodules(t, "[submodule \"qits-ci-service\"]\n\tpath = components/qits-ci/../qits-ci-service\n")
+	k.refused(t, "PATCH", repoBase+ciID, k.admin, `{"name":"x"}`, 422, "malformed-gitmodules")
+	k.setGitmodules(t, "[submodule \"qits-ci-service\"\n")
+	k.refused(t, "PATCH", repoBase+ciID, k.admin, `{"name":"x"}`, 422, "malformed-gitmodules")
+	if *k.get(t, ciID).Name != "qits-ci-service" {
+		t.Fatal("renamed after all")
+	}
+}
+
+// A wrapper commit that fails puts the names back.
+func TestAFailedRenameKeepsTheNames(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	unlock := k.lock(t)
+	k.call(t, "PATCH", repoBase+ciID, k.admin, `{"name":"x"}`, 500)
+	unlock()
+	if r := k.get(t, ciID); *r.Name != "qits-ci-service" || !slices.Equal(r.Names, []string{"qits-ci-service"}) {
+		t.Fatalf("%+v", r)
+	}
+	k.env.Bus.Take()
+	// An undeclared repository is renamed without a wrapper commit.
+	k.row(t, "u1", "qits-old-service", ptr("SERVICE"))
+	tip := k.tip(t, wrapperID)
+	k.call(t, "PATCH", repoBase+"u1", k.admin, `{"name":"qits-older-service"}`, 200)
+	if k.tip(t, wrapperID) != tip {
+		t.Fatal("the wrapper moved")
+	}
+	// The database down.
+	for _, broken := range []string{"from repository r", "begin"} {
+		k.db.broken.Store(broken)
+		k.call(t, "PATCH", repoBase+"u1", k.admin, `{"name":"y"}`, 500)
+	}
+	k.db.broken.Store("")
+	// The project gone from this host.
+	if _, err := k.env.Deps.DB.Exec(context.Background(), "delete from project"); err != nil {
+		t.Fatal(err)
+	}
+	k.refused(t, "PATCH", repoBase+"u1", k.admin, `{"name":"y"}`, 404, "no-such-project")
+}
+
+func TestMainBranch(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	r := k.repo(t, ciID)
+	k.commitOn(t, ciID, map[string]string{"y": "y\n"}, nil)
+	tip := k.tip(t, ciID)
+	if _, err := r.Run(context.Background(), nil, "update-ref", "refs/heads/trunk", tip); err != nil {
+		t.Fatal(err)
+	}
+	type one struct{ Repository repositories.Repository }
+	got := decode[one](t, k.call(t, "PUT", repoBase+ciID+"/main-branch", k.desk, `{"branch":"trunk"}`, http.StatusOK))
+	if *got.Repository.MainBranch != "trunk" {
+		t.Fatalf("%+v", got)
+	}
+	k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"nothing"}`, 400, "unknown-branch")
+	for _, body := range []string{`{}`, `{"branch":"-x"}`, `{"branch":"a..b"}`, `]`} {
+		k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.admin, body, 400, "bad-request")
+	}
+	k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.outside, `{"branch":"main"}`, 403, "forbidden")
+	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.agent, `{"branch":"main"}`, 403)
+	k.row(t, "nobare", "x", nil)
+	k.refused(t, "PUT", repoBase+"nobare/main-branch", k.admin, `{"branch":"main"}`, 404, "no-such-repository")
+	k.db.broken.Store("update repository set main_branch")
+	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"main"}`, 500)
+	k.db.broken.Store("")
+}
+
+// A declared repository is deleted only when asked to leave the wrapper too.
+func TestDelete(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	raw := k.refused(t, "DELETE", repoBase+ciID, k.admin, "", 409, "still-declared")
+	if !strings.Contains(raw, ciPath) {
+		t.Fatal(raw)
+	}
+	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.desk, "", 403)
+	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.agent, "", 403)
+	if body := k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.admin, "", 200); body != `{"success":true}`+"\n" && body != `{"success":true}` {
+		t.Fatal(body)
+	}
+	if k.env.Deps.Repos.Open(ciID) != nil || k.gitmodules(t) != "" || k.gitlink(t, ciPath) != "" ||
+		k.subject(t, wrapperID) != "chore(platform): remove "+ciPath+" from the project" {
+		t.Fatal("left something")
+	}
+	if _, err := k.rows().Get(context.Background(), ciID); err == nil {
+		t.Fatal("the row stayed")
+	}
+	if _, ok, _ := k.env.Deps.Names.Resolve(context.Background(), project, "qits-ci-service"); ok {
+		t.Fatal("the name stayed")
+	}
+	// An undeclared one, and a row without a bare, go without a wrapper commit.
+	tip := k.tip(t, wrapperID)
+	k.bare(t, "u1", map[string]string{"x": "x\n"})
+	k.row(t, "u1", "qits-old-service", ptr("SERVICE"))
+	k.call(t, "DELETE", repoBase+"u1", k.system, "", 200)
+	k.row(t, "f1", "qits-fork", ptr("FORK"))
+	k.call(t, "DELETE", repoBase+"f1", k.admin, "", 200)
+	if k.tip(t, wrapperID) != tip {
+		t.Fatal("the wrapper moved")
+	}
+	k.refused(t, "DELETE", repoBase+wrapperID, k.admin, "", 400, "bad-request")
+	k.refused(t, "DELETE", repoBase+"nothing", k.admin, "", 404, "no-such-repository")
+}
+
+func TestDeleteFaults(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	k.setGitmodules(t, "[submodule \"qits-ci-service\"]\n\tpath = /qits-ci-service\n")
+	k.refused(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.admin, "", 422, "malformed-gitmodules")
+	k.setGitmodules(t, ciGitmodules)
+	unlock := k.lock(t)
+	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.admin, "", 500)
+	unlock()
+	if k.env.Deps.Repos.Open(ciID) == nil {
+		t.Fatal("the bare went")
+	}
+	k.setGitmodules(t, "[x\n")
+	k.refused(t, "DELETE", repoBase+ciID, k.admin, "", 422, "malformed-gitmodules")
+	k.setGitmodules(t, "")
+	for _, broken := range []string{"from repository r", "begin", "delete from repository where"} {
+		k.db.broken.Store(broken)
+		k.call(t, "DELETE", repoBase+ciID, k.admin, "", 500)
+	}
+	k.db.broken.Store("")
+}

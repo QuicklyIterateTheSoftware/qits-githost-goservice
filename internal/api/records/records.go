@@ -16,6 +16,7 @@
 package records
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -32,6 +33,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/shortslug"
+	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
 const (
@@ -117,6 +119,21 @@ type listResponse struct {
 	Repositories []repositories.Repository `json:"repositories"`
 }
 
+// projectListResponse is a project's rows, then the same rows as
+// qits-projects' project list answers them: each with whether the wrapper
+// declares it, and the wrapper's catalog (null for a project without a
+// wrapper on this host).
+type projectListResponse struct {
+	Repositories []repositories.Repository `json:"repositories"`
+	Entries      []projectEntry            `json:"entries"`
+	Wrapper      *wrapper.View             `json:"wrapper"`
+}
+
+type projectEntry struct {
+	Repository repositories.Repository `json:"repository"`
+	Declared   bool                    `json:"declared"`
+}
+
 type oneResponse struct {
 	Repository repositories.Repository `json:"repository"`
 }
@@ -136,12 +153,28 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *api) listProject(w http.ResponseWriter, r *http.Request) {
-	list, err := a.rows.ListProject(r.Context(), r.PathValue("project"))
+	ctx := r.Context()
+	list, err := a.rows.ListProject(ctx, r.PathValue("project"))
 	if err != nil {
 		a.d.Fail(w, "list a project's repository rows", err)
 		return
 	}
-	app.JSON(w, http.StatusOK, listResponse{list})
+	out := projectListResponse{Repositories: list, Entries: []projectEntry{}}
+	if wr := wrapper.WrapperOf(list); wr != nil {
+		resolve := func(ctx context.Context, name string) (string, bool, error) {
+			return a.d.Names.Resolve(ctx, wr.ProjectID, name)
+		}
+		// A catalog that cannot be read is no reason to fail the list: the
+		// rows are listed as declared, as qits-projects lists them.
+		out.Wrapper, err = wrapper.BuildView(ctx, a.d.Repos, *wr, resolve)
+		if err != nil {
+			a.d.Log.Warn("could not read the wrapper's catalog; listing the rows without it", "repository", wr.ID, "error", err)
+		}
+	}
+	for _, rep := range list {
+		out.Entries = append(out.Entries, projectEntry{rep, wrapper.Declares(out.Wrapper, rep.ID, rep.Archetype)})
+	}
+	app.JSON(w, http.StatusOK, out)
 }
 
 // id reads the repoId path value; it answers 400 itself and returns "" when
