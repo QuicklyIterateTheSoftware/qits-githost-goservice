@@ -32,8 +32,8 @@ func start(t *testing.T) (*testkit.Env, *states, func(*http.Request)) {
 }
 
 // TestConsumerPacts verifies the pacts the consumers PUBLISHED for the
-// provider .config/qits/release.yml names (qits-githost-service, which this
-// service stands in for): every deployed and rollback version.
+// provider .config/qits/release.yml names (this repository,
+// qits-githost-goservice): every deployed and rollback version.
 func TestConsumerPacts(t *testing.T) {
 	env, s, prepare := start(t)
 	handlers := models.StateHandlers{}
