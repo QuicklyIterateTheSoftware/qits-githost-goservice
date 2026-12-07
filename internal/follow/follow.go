@@ -17,6 +17,7 @@
 package follow
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -312,10 +313,7 @@ func (f *Follower) read(ctx context.Context) (wanted, error) {
 		return w, err
 	}
 	slices.SortFunc(projects, func(a, b Project) int {
-		if a.Slug != b.Slug {
-			return compare(a.Slug, b.Slug)
-		}
-		return compare(a.ID, b.ID)
+		return cmp.Or(cmp.Compare(a.Slug, b.Slug), cmp.Compare(a.ID, b.ID))
 	})
 	w.projects = projects
 	for _, p := range projects {
@@ -435,14 +433,4 @@ func text(t pgtype.Text) *string {
 		return nil
 	}
 	return &t.String
-}
-
-func compare(a, b string) int {
-	switch {
-	case a < b:
-		return -1
-	case a > b:
-		return 1
-	}
-	return 0
 }
