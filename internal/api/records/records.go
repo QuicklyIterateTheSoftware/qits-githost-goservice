@@ -88,7 +88,9 @@ func (a *api) follow(w http.ResponseWriter, _ *http.Request) {
 	}
 	out.LastSuccessAt, out.LastAttemptAt = instant(st.LastSuccess), instant(st.LastAttempt)
 	if st.LastError != "" {
-		out.LastError = &st.LastError
+		// The detail may name addresses; it stays in the service log.
+		failed := "the last reconcile failed; see the service log"
+		out.LastError = &failed
 	}
 	if !st.LastSuccess.IsZero() {
 		out.Last = &st.Last
