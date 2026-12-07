@@ -82,6 +82,10 @@ type Backup struct {
 	// TwinCheckTimeout bounds the probe of a twin before its url is stored
 	// (QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT, default 30s).
 	TwinCheckTimeout time.Duration
+	// SignInLinger is how long a sign-in terminal with no client lives on
+	// (QITS_GITHOST_SIGNIN_LINGER, default 60s; qits-projects'
+	// qits.repositories.remote-login-linger-ms).
+	SignInLinger time.Duration
 }
 
 // Follow configures the follow of qits-projects' repository rows: until the
@@ -182,6 +186,9 @@ func Load() (Config, error) {
 		return c, err
 	}
 	if c.Backup.TwinCheckTimeout, err = duration("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", 30*time.Second); err != nil {
+		return c, err
+	}
+	if c.Backup.SignInLinger, err = duration("QITS_GITHOST_SIGNIN_LINGER", time.Minute); err != nil {
 		return c, err
 	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {

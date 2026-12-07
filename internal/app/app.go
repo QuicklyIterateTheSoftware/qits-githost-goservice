@@ -19,6 +19,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
 
@@ -50,7 +51,9 @@ type Deps struct {
 	Forge *forge.Git
 	// Backups push repositories to their backup twins.
 	Backups *backup.Service
-	Log     *slog.Logger
+	// SignIn runs the remote sign-in terminals.
+	SignIn *signin.Sessions
+	Log    *slog.Logger
 }
 
 // Queries returns the sqlc queries on the database.

@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
@@ -298,4 +300,161 @@ func TestEveryWriteWaitsWhileTheFollowRuns(t *testing.T) {
 	if !strings.Contains(backups.FollowsDetail, "qits-projects") {
 		t.Fatal(backups.FollowsDetail)
 	}
+}
+
+// terminal is a websocket client of the sign-in terminal.
+type terminal struct {
+	ws  *websocket.Conn
+	out strings.Builder
+}
+
+func (k *kit) dial(t *testing.T, bearer string) (*terminal, *http.Response, error) {
+	t.Helper()
+	h := http.Header{}
+	if bearer != "" {
+		h.Set("Authorization", "Bearer "+bearer)
+	}
+	ws, res, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(k.env.URL, "http")+base+"/remote-login",
+		&websocket.DialOptions{HTTPHeader: h})
+	if err != nil {
+		return nil, res, err
+	}
+	return &terminal{ws: ws}, res, nil
+}
+
+// until reads frames until the output holds want; it reports the close
+// status once the server closed.
+func (c *terminal) until(t *testing.T, want string) websocket.StatusCode {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for !strings.Contains(c.out.String(), want) {
+		_, raw, err := c.ws.Read(ctx)
+		if err != nil {
+			if s := websocket.CloseStatus(err); s != -1 && strings.Contains(c.out.String(), want) {
+				return s
+			}
+			t.Fatalf("no %q in %q: %v", want, c.out.String(), err)
+		}
+		c.out.Write(raw)
+	}
+	return -1
+}
+
+func (c *terminal) send(t *testing.T, m map[string]any) {
+	t.Helper()
+	raw, _ := json.Marshal(m)
+	if err := c.ws.Write(context.Background(), websocket.MessageText, raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// closed reads to the server's close and returns its status.
+func (c *terminal) closed(t *testing.T) websocket.StatusCode {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for {
+		_, raw, err := c.ws.Read(ctx)
+		if err != nil {
+			return websocket.CloseStatus(err)
+		}
+		c.out.Write(raw)
+	}
+}
+
+// The sign-in terminal over the websocket: git prompts, the person types,
+// main is pushed, the credential is stored, and the server closes with
+// the exit code.
+func TestRemoteLoginSignsIn(t *testing.T) {
+	k := start(t, false)
+	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := k.dial(t, k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(t, "Signing in to "+k.twin)
+	c.send(t, map[string]any{"type": "resize", "cols": 100, "rows": 30})
+	c.send(t, map[string]any{"type": "resize"})
+	c.ws.Write(context.Background(), websocket.MessageText, []byte("not json"))
+	c.send(t, map[string]any{"type": "ping"})
+	c.until(t, "Username for")
+	c.send(t, map[string]any{"type": "data", "data": "bot\r"})
+	c.until(t, "Password for")
+	c.send(t, map[string]any{"type": "data", "data": secret + "\r"})
+	if s := c.closed(t); s != websocket.StatusNormalClosure || !strings.Contains(c.out.String(), "[sign-in terminal exited (code 0)]") {
+		t.Fatalf("%v %q", s, c.out.String())
+	}
+	if strings.Contains(c.out.String(), secret) {
+		t.Fatal("the credential was echoed")
+	}
+	stored, _ := os.ReadFile(k.env.Deps.Forge.Credentials)
+	if !strings.Contains(string(stored), secret) || k.twinMain(t) != k.main {
+		t.Fatal("not signed in")
+	}
+}
+
+// Only a person or the system may open it; a refusal of the session is
+// said in the terminal; while the follow runs it is refused.
+func TestRemoteLoginRefusals(t *testing.T) {
+	k := start(t, false)
+	for _, bearer := range []string{k.admin, k.agent, k.desk, k.deskAdmin, k.env.Idp.Mint(t, []string{"qits:admin-agent"},
+		map[string]any{"credential_type": "cli", "context_kind": "agent-container"})} {
+		if _, res, err := k.dial(t, bearer); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+			t.Fatalf("admitted: %v", err)
+		}
+	}
+	if _, res, err := k.dial(t, ""); err == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %v", err)
+	}
+	// The system may; a repository without a twin is said in the terminal.
+	if _, err := k.env.Deps.DB.Exec(context.Background(), "update repository set backup_url = null where id = $1", repoID); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := k.dial(t, k.system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.closed(t); s != websocket.StatusNormalClosure || !strings.Contains(c.out.String(), "no backup remote configured") {
+		t.Fatalf("%v %q", s, c.out.String())
+	}
+	k.db.broken.Store("from repository r")
+	if _, res, err := k.dial(t, k.system); err == nil || res.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("a fault: %v", err)
+	}
+	// A plain HTTP request is no websocket.
+	k.db.broken.Store("")
+	k.call(t, "GET", base+"/remote-login", k.system, "", http.StatusUpgradeRequired)
+	f := start(t, true)
+	if _, res, err := f.dial(t, f.person); err == nil || res.StatusCode != http.StatusConflict {
+		t.Fatalf("while the follow runs: %v", err)
+	}
+	if f.env.Deps.SignIn.Live(repoID) {
+		t.Fatal("a session started")
+	}
+}
+
+// A client that goes away only detaches: the next one gets the replay.
+func TestRemoteLoginReattaches(t *testing.T) {
+	k := start(t, false)
+	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := k.dial(t, k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(t, "Username for")
+	_ = c.ws.Close(websocket.StatusGoingAway, "")
+	again, _, err := k.dial(t, k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.until(t, "Username for")
+	if !k.env.Deps.SignIn.Live(repoID) {
+		t.Fatal("the session ended with its first client")
+	}
+	_ = again.ws.CloseNow()
 }

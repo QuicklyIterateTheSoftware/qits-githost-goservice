@@ -39,6 +39,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 	"qits.wohlben.eu/qits-githost-goservice/migrations"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -261,6 +262,8 @@ func Start(t testing.TB, opts Options) *Env {
 	backups := &backup.Service{Rows: rows, Repos: repos, Git: fg, Enabled: cfg.Backup.Enabled,
 		Paused: func() bool { return cfg.Follow.Enabled }, Debounce: cfg.Backup.Debounce, Log: log}
 	t.Cleanup(backups.Wait)
+	sessions := &signin.Sessions{Rows: rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
+	t.Cleanup(sessions.Close)
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
@@ -270,6 +273,7 @@ func Start(t testing.TB, opts Options) *Env {
 		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{backups}},
 		Forge:     fg,
 		Backups:   backups,
+		SignIn:    sessions,
 		Log:       log,
 	}
 	backend := &transport.Backend{

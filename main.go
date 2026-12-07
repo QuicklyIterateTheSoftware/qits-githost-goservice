@@ -35,6 +35,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 	"qits.wohlben.eu/qits-githost-goservice/migrations"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -166,6 +167,8 @@ func run(ctx context.Context, listening func(net.Addr)) error {
 		Debounce: cfg.Backup.Debounce, Log: log,
 	}
 	go backups.Run(ctx, cfg.Backup.Interval)
+	sessions := &signin.Sessions{Rows: backups.Rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
+	defer sessions.Close()
 
 	d := &app.Deps{
 		Config:    cfg,
@@ -177,6 +180,7 @@ func run(ctx context.Context, listening func(net.Addr)) error {
 		Follow:    follower,
 		Forge:     fg,
 		Backups:   backups,
+		SignIn:    sessions,
 		Log:       log,
 	}
 	if follower != nil {

@@ -7,6 +7,7 @@
 //	POST /githost/api/repositories/{repoId}/backup-reset                push our main over a twin the backup cannot push to
 //	GET  /githost/api/repositories/{repoId}/backup-resets               the resets, newest first
 //	GET  /githost/api/repositories/{repoId}/sync-status                 main against the twin's
+//	GET  /githost/api/repositories/{repoId}/remote-login                the sign-in terminal (websocket)
 //
 // Until the cutover (qits-3388) qits-projects owns the repositories and
 // makes the backups; while the follow runs (QITS_GITHOST_FOLLOW_ENABLED=true)
@@ -49,6 +50,7 @@ func Register(mux app.Mux, d *app.Deps) {
 	mux.Handle("POST /githost/api/repositories/{repoId}/backup-reset", deciders(http.HandlerFunc(a.reset)))
 	mux.Handle("GET /githost/api/repositories/{repoId}/backup-resets", readers(http.HandlerFunc(a.resets)))
 	mux.Handle("GET /githost/api/repositories/{repoId}/sync-status", readers(http.HandlerFunc(a.status)))
+	mux.Handle("GET /githost/api/repositories/{repoId}/remote-login", admins(http.HandlerFunc(a.remoteLogin)))
 }
 
 type errorBody struct {

@@ -2740,6 +2740,63 @@ paths:
         - qits:desk-admin
         - qits:agent
         - qits:system
+  /githost/api/repositories/{repoId}/remote-login:
+    get:
+      summary: The sign-in terminal for the repository's backup remote (websocket)
+      description: "Upgrades to a websocket attached to an interactive `git push` of main\
+        \ to the repository's backup twin, in a terminal of its own: git asks for a username\
+        \ and password, and what the forge takes is stored for every later backup to it.\
+        \ The client sends {\"type\":\"data\",\"data\":…} for keys and {\"type\":\"resize\",\"cols\":N,\"rows\":M}\
+        \ for its size; the server sends the output as text frames, an exit note, then closes\
+        \ with 1000. One session per repository: a second client attaches with the output\
+        \ replayed, and a session with no client ends after QITS_GITHOST_SIGNIN_LINGER.\
+        \ Why a session could not start is said in the terminal before the close. Only a\
+        \ person (a person's qits CLI token holding qits:admin or qits:admin-agent) or qits:system."
+      operationId: remoteLoginRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "101":
+          description: Switching to the websocket
+        "400":
+          description: A malformed repository id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "403":
+          description: "Not a verified person nor qits:system (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "426":
+          description: Not a websocket request
+        "401":
+          description: Not Authorized
+      tags:
+      - Repository Backup Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
   /githost/api/repository-records:
     get:
       summary: "Every repository row, by project, then name"

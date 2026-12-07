@@ -54,7 +54,7 @@ func clean(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
 		"QITS_GITHOST_FOLLOW_ENABLED", "QITS_GITHOST_FOLLOW_INTERVAL", "QITS_PROJECTS_URL",
 		"QITS_GITHOST_BACKUP_ENABLED", "QITS_GITHOST_BACKUP_INTERVAL", "QITS_GITHOST_BACKUP_DEBOUNCE",
-		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT",
+		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
 	} {
 		t.Setenv(name, "")
 	}
@@ -166,7 +166,8 @@ func TestTheFollowSettings(t *testing.T) {
 func TestTheBackupSettings(t *testing.T) {
 	clean(t)
 	c, err := Load()
-	if err != nil || c.Backup != (Backup{Enabled: true, Interval: time.Hour, Debounce: 2 * time.Second, TwinCheckTimeout: 30 * time.Second}) {
+	if err != nil || c.Backup != (Backup{Enabled: true, Interval: time.Hour, Debounce: 2 * time.Second, TwinCheckTimeout: 30 * time.Second,
+		SignInLinger: time.Minute}) {
 		t.Fatalf("%+v %v", c.Backup, err)
 	}
 	if c.CredentialsFile() != "/data/credentials/git-credentials" {
@@ -176,8 +177,10 @@ func TestTheBackupSettings(t *testing.T) {
 	t.Setenv("QITS_GITHOST_BACKUP_INTERVAL", "PT30M")
 	t.Setenv("QITS_GITHOST_BACKUP_DEBOUNCE", "5s")
 	t.Setenv("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "10S")
+	t.Setenv("QITS_GITHOST_SIGNIN_LINGER", "2m")
 	c, err = Load()
-	if err != nil || c.Backup != (Backup{Interval: 30 * time.Minute, Debounce: 5 * time.Second, TwinCheckTimeout: 10 * time.Second}) {
+	if err != nil || c.Backup != (Backup{Interval: 30 * time.Minute, Debounce: 5 * time.Second, TwinCheckTimeout: 10 * time.Second,
+		SignInLinger: 2 * time.Minute}) {
 		t.Fatalf("%+v %v", c.Backup, err)
 	}
 }
@@ -197,6 +200,7 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_GITHOST_BACKUP_INTERVAL":                 "hourly",
 		"QITS_GITHOST_BACKUP_DEBOUNCE":                 "0s",
 		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT":       "-5s",
+		"QITS_GITHOST_SIGNIN_LINGER":                   "a while",
 	} {
 		t.Run(name, func(t *testing.T) {
 			clean(t)
