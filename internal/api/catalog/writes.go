@@ -240,6 +240,12 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if backupURL != "" {
+		if err := a.twins.Admit(ctx, backupURL, *body.Name); err != nil {
+			fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
+			return
+		}
+	}
 	id := *body.RepositoryID
 	answer := func() {
 		rep, err := a.rows.Get(ctx, id)
@@ -284,7 +290,8 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 // adoptBackupURL is the backup url an adopt request may store: none for a
 // blank url, else the url as the wrapper's forge admits it (BackupTarget).
 // Anything else answers 400 backup-url-refused, so a caller cannot point a
-// repository's backup at a host of its choice.
+// repository's backup at a host of its choice. The caller then asks the
+// backup twin check (Twins) before it stores the url.
 func (a *api) adoptBackupURL(w http.ResponseWriter, r *http.Request, projectID string, u *string) (string, bool) {
 	if u == nil || strings.TrimSpace(*u) == "" {
 		return "", true

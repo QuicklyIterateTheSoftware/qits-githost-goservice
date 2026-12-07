@@ -113,7 +113,9 @@ wrapper's backup url and kept in that url's directory (the forge organisation); 
 wrapper's own https scheme and host. No credentials, query, fragment, percent-encoding or `.`/`..`
 segments; no other host, port, scheme, local path or scp-style `host:path`. Without a wrapper backup
 url a relative entry gives none and an absolute one is refused. A refused entry is `SKIPPED` by the
-reconcile; adopt answers 400 `backup-url-refused`.
+reconcile; adopt answers 400 `backup-url-refused`. Before any new backup url is stored (create,
+adopt, the reconcile) the backup twin check is asked; its refusal is the same SKIPPED line or 400
+(create: `backup-twin-refused`). Until qits-3386 the check admits every twin.
 
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.

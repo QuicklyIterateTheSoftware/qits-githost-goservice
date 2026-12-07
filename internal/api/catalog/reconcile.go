@@ -212,6 +212,9 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	}
 	retargeted := target != "" && !same(row.BackupURL, &target)
 	if retargeted {
+		if refused := x.admit(ctx, e, p, target); refused != nil {
+			return *refused
+		}
 		c.BackupURL = &target
 	}
 	if err := x.a.rows.SetCatalog(ctx, row.ID, c); err != nil {
@@ -243,6 +246,9 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 	in := repositories.Input{ProjectID: x.project.ID, ProjectSlug: x.project.Slug, Name: &p.Name, MainBranch: &head,
 		Archetype: cfg.Archetype, Component: &p.Component, Archived: cfg.Archived, ConfigWarning: configWarning}
 	if target != "" {
+		if refused := x.admit(ctx, e, p, target); refused != nil {
+			return *refused
+		}
 		in.BackupURL = &target
 	}
 	switch err := x.a.rows.Create(ctx, id, in); {
@@ -257,6 +263,16 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 		notes = append(notes, targetWarning)
 	}
 	return outcome{Path: &p.Path, Name: &p.Name, RepositoryID: &id, Archetype: cfg.Archetype, Component: &p.Component, Outcome: Adopted, Warning: joined(notes)}
+}
+
+// admit asks the backup twin check before a new backup url is stored; a
+// refusal is the entry's SKIPPED line, and nothing is written.
+func (x *reconcileRun) admit(ctx context.Context, e wrapper.Entry, p wrapper.Path, target string) *outcome {
+	if err := x.a.twins.Admit(ctx, target, p.Name); err != nil {
+		o := skipped(e, &p.Component, "The backup target this entry implies ("+target+") was refused, so the entry was not applied: "+err.Error())
+		return &o
+	}
+	return nil
 }
 
 func same(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }

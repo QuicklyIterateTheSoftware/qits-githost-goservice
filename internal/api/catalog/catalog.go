@@ -37,12 +37,13 @@ import (
 // maxBody caps a request body.
 const maxBody = 64 << 10
 
-// Twins decides whether a new repository may be created against its backup
-// twin, the url its wrapper implies for it (qits-projects' BackupTwinCheck:
-// a twin that does not answer refuses the create). The check belongs to the
+// Twins decides whether a backup twin may be stored for a repository (as
+// qits-projects' BackupTwinCheck: a twin that does not answer is refused).
+// Every path that stores a backup url asks it first: create, adopt and the
+// reconcile. qits-projects asks only on create. The check belongs to the
 // backup feature (qits-3386); until then AdmitAll stands in.
 type Twins interface {
-	// Admit returns nil when the create may go on; its error is the refusal
+	// Admit returns nil when url may be stored; its error is the refusal
 	// a person reads.
 	Admit(ctx context.Context, url, name string) error
 }

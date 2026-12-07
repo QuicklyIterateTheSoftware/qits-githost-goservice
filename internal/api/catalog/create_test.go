@@ -254,3 +254,48 @@ func TestRegisterAdmitsEveryTwin(t *testing.T) {
 	k.fixture(t)
 	k.call(t, "POST", base, env.Idp.Mint(t, []string{"qits:admin"}, nil), `{"name":"y"}`, http.StatusOK)
 }
+
+// Every path that stores a backup url asks the twin check first: a refusal
+// stores nothing, as a SKIPPED reconcile line or a 400 from adopt.
+func TestEveryBackupURLAsksTheBackupTwin(t *testing.T) {
+	ctx := context.Background()
+	twins := &refuser{}
+	k := start(t, options{twins: twins})
+	k.fixture(t)
+	k.bare(t, "y1", map[string]string{"x": "x\n"})
+	if _, _, err := k.env.Deps.Names.Apply(ctx, "y1", project, slug, []string{"qits-y-service"}, 5); err != nil {
+		t.Fatal(err)
+	}
+	k.setGitmodules(t, ciGitmodules+"[submodule \"qits-y-service\"]\n\tpath = components/qits-y/qits-y-service\n\turl = ../qits-y-service.git\n")
+	lines := byPath(t, k.reconcile(t))
+	for path, url := range map[string]string{ciPath: "https://forge.test/org/qits-ci-service.git", "components/qits-y/qits-y-service": "https://forge.test/org/qits-y-service.git"} {
+		if l := lines[path]; l.Outcome != "SKIPPED" || !strings.Contains(val(l.Warning), "("+url+") was refused") || !strings.Contains(val(l.Warning), "does not answer") {
+			t.Errorf("%s: %+v %s", path, l, val(l.Warning))
+		}
+	}
+	if r := k.get(t, ciID); r.BackupURL != nil || r.Component != nil {
+		t.Fatalf("ci row %+v", r)
+	}
+	if _, err := k.rows().Get(ctx, "y1"); err == nil {
+		t.Fatal("y1 got a row")
+	}
+	if _, undeclared := lines["undeclared qits-ci-service"]; undeclared {
+		t.Fatalf("%+v", lines)
+	}
+	// Adopt asks too; with no url there is nothing to ask.
+	k.bare(t, "a1", map[string]string{"x": "x\n"})
+	raw := k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a1","name":"qits-a","url":"../qits-a.git"}`, 400, "backup-url-refused")
+	if !strings.Contains(raw, "does not answer") {
+		t.Fatal(raw)
+	}
+	if _, err := k.rows().Get(ctx, "a1"); err == nil {
+		t.Fatal("a1 got a row")
+	}
+	asked := len(twins.asked)
+	k.call(t, "POST", base+"/adopt", k.system, `{"repositoryId":"a1","name":"qits-a"}`, http.StatusOK)
+	if len(twins.asked) != asked || asked != 3 || twins.asked[2] != "https://forge.test/org/qits-a.git qits-a" {
+		t.Fatalf("%v", twins.asked)
+	}
+	// Create still refuses as before.
+	k.refused(t, "POST", base, k.admin, `{"name":"z"}`, 400, "backup-twin-refused")
+}
