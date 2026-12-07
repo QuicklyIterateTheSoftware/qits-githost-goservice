@@ -3,6 +3,93 @@
   "provider": "qits-githost",
   "states": [
     {
+      "name": "a project with repository rows",
+      "slug": "a-project-with-repository-rows",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "secondRepositoryId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRepositoryRecord",
+          "method": "GET",
+          "path": "/githost/api/repository-records/{repositoryId}",
+          "status": 200,
+          "file": "a-project-with-repository-rows/getRepositoryRecord.json",
+          "frozen": {
+            "ids": [
+              "$.repository.id",
+              "$.repository.projectId"
+            ],
+            "instants": [
+              "$.repository.lastBackup.at"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listProjectRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectId}/repositories",
+          "status": 200,
+          "file": "a-project-with-repository-rows/listProjectRepositoryRecords.json",
+          "frozen": {
+            "ids": [
+              "$.repositories[*].id",
+              "$.repositories[*].projectId"
+            ],
+            "instants": [
+              "$.repositories[*].lastBackup.at"
+            ],
+            "strings": [],
+            "listFilteredTo": "$.repositories"
+          }
+        },
+        {
+          "operationId": "listRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/repository-records",
+          "status": 200,
+          "file": "a-project-with-repository-rows/listRepositoryRecords.json",
+          "frozen": {
+            "ids": [
+              "$.repositories[*].id",
+              "$.repositories[*].projectId"
+            ],
+            "instants": [
+              "$.repositories[*].lastBackup.at"
+            ],
+            "strings": [],
+            "listFilteredTo": "$.repositories"
+          }
+        },
+        {
+          "operationId": "resolveRepositoryRecordName",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectSlug}/repositories/{repoName}",
+          "status": 200,
+          "file": "a-project-with-repository-rows/resolveRepositoryRecordName.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId",
+              "$.repository.id",
+              "$.repository.projectId"
+            ],
+            "instants": [
+              "$.repository.lastBackup.at"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository counted at an older commit",
       "slug": "a-repository-counted-at-an-older-commit",
       "params": {
@@ -547,6 +634,81 @@
               "$.entries[*].commitSha"
             ],
             "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository row exists",
+      "slug": "a-repository-row-exists",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteRepositoryRecord",
+          "method": "DELETE",
+          "path": "/githost/api/repository-records/{repositoryId}",
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "putRepositoryRecord",
+          "method": "PUT",
+          "path": "/githost/api/repository-records/{repositoryId}",
+          "body": {
+            "projectId": "{projectId}",
+            "projectSlug": "contract",
+            "name": "contract-api",
+            "mainBranch": "main",
+            "archetype": "SERVICE",
+            "component": "contract",
+            "backupUrl": null,
+            "archived": false,
+            "configWarning": null,
+            "lastBackup": null,
+            "names": [
+              "contract-api"
+            ],
+            "namesRevision": 2
+          },
+          "status": 200,
+          "file": "a-repository-row-exists/putRepositoryRecord.json",
+          "frozen": {
+            "ids": [
+              "$.repository.id",
+              "$.repository.projectId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "setRepositoryShortSlug",
+          "method": "PUT",
+          "path": "/githost/api/repository-records/{repositoryId}/short-slug",
+          "body": {
+            "shortSlug": "ccons"
+          },
+          "status": 200,
+          "file": "a-repository-row-exists/setRepositoryShortSlug.json",
+          "frozen": {
+            "ids": [
+              "$.repository.id",
+              "$.repository.projectId"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
           }
         }
       ]

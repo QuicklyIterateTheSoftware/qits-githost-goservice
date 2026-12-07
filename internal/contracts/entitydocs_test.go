@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-integrations-golib/entitydocs"
 	"qits.wohlben.eu/qits-integrations-golib/pgtest"
 )
@@ -21,6 +22,8 @@ var entityDocs = entitydocs.Options{
 			"name-set writes so a stale or duplicated PUT changes nothing; sync bookkeeping, not product data"),
 		"repository_loc":        entitydocs.Domain("getLoc", "listLoc").Through(loc.Summary{}),
 		"repository_protection": entitydocs.Domain("listRepositories"),
+		"repository": entitydocs.Domain("listRepositoryRecords", "getRepositoryRecord",
+			"listProjectRepositoryRecords", "resolveRepositoryRecordName").Through(repositories.Repository{}),
 	},
 }
 

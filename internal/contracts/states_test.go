@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"maps"
 	"testing"
+	"time"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
@@ -215,6 +217,24 @@ func (s *states) handlers() map[string]func() params {
 			n := s.named(files, true)
 			return n.with(params{"rev": "main", "sha": n.commit, "directory": configDir})
 		},
+		"a project with repository rows": func() params {
+			project, first, second := uuid(), uuid(), uuid()
+			if first > second {
+				first, second = second, first
+			}
+			s.row(first, project, true)
+			s.row(second, project, false)
+			if err := s.rows().SetShortSlug(context.Background(), first, "ccons"); err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"projectId": project, "projectSlug": "contract", "repoName": repoName,
+				"repositoryId": first, "secondRepositoryId": second}
+		},
+		"a repository row exists": func() params {
+			project, id := uuid(), uuid()
+			s.row(id, project, true)
+			return params{"projectId": project, "repositoryId": id}
+		},
 		"a repository with an image on main": func() params {
 			files := testkit.Text(contentFiles)
 			png, _ := base64.StdEncoding.DecodeString(imageBase64)
@@ -256,6 +276,29 @@ func (s *states) name(project, id string) {
 		s.t.Fatal(err)
 	}
 }
+
+func (s *states) rows() *repositories.Rows {
+	return &repositories.Rows{DB: s.env.Deps.DB, PublicURL: s.env.Deps.Config.PublicURL}
+}
+
+// row writes a repository row of the contract project: named, a service
+// with a backup behind it, or neither.
+func (s *states) row(id, project string, named bool) {
+	in := repositories.Input{ProjectID: project, ProjectSlug: "contract", Archetype: ptr("LIBRARY")}
+	if named {
+		at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+		in = repositories.Input{
+			ProjectID: project, ProjectSlug: "contract", Name: ptr(repoName), MainBranch: ptr("main"),
+			Archetype: ptr("SERVICE"), Component: ptr("contract"), Names: []string{repoName}, NamesRevision: 1,
+			LastBackup: &repositories.BackupInput{Outcome: "SUCCEEDED", At: &at},
+		}
+	}
+	if _, err := s.rows().Upsert(context.Background(), id, in); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func ptr(v string) *string { return &v }
 
 func (s *states) named(files map[string]string, register bool) named {
 	id, project := uuid(), uuid()
@@ -305,7 +348,7 @@ func (s *states) reset() {
 			s.t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc"} {
+	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc", "repository"} {
 		if _, err := s.env.Deps.DB.Exec(ctx, "delete from "+table); err != nil {
 			s.t.Fatal(err)
 		}

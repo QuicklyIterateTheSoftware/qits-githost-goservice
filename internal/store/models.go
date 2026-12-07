@@ -13,6 +13,24 @@ type Project struct {
 	Slug      string
 }
 
+type Repository struct {
+	ID                string
+	ProjectID         string
+	Name              pgtype.Text
+	MainBranch        pgtype.Text
+	Archetype         pgtype.Text
+	Component         pgtype.Text
+	ShortSlug         pgtype.Text
+	Archived          bool
+	ConfigWarning     pgtype.Text
+	BackupUrl         pgtype.Text
+	LastBackupAt      pgtype.Timestamptz
+	LastBackupOutcome pgtype.Text
+	LastBackupDetail  pgtype.Text
+	CreatedAt         pgtype.Timestamptz
+	UpdatedAt         pgtype.Timestamptz
+}
+
 type RepositoryLoc struct {
 	RepositoryID string
 	CommitSha    string

@@ -2,8 +2,8 @@
 
 The platform's git host, rewritten in Go (epic qits-3133). It keeps every repository as a plain bare
 repository on a volume and serves it with `git http-backend`: clone, fetch and push over smart HTTP,
-protocol v2 included. Its own database holds only metadata (the name index, protection overrides,
-line counts); nothing of a repository is in Postgres.
+protocol v2 included. Its own database holds only metadata (the repository rows, the name index,
+protection overrides, line counts); nothing of a repository's content is in Postgres.
 
 It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) name, since the cutover
 (qits-3156). The public repository url is `/git/<project>/<name>`.
@@ -21,10 +21,41 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `PUT`, `GET /git/<id>/names` | qits-projects states a repository's whole name set, ordered by `revision`. |
 | `/git/<id>/info/refs`, `…/git-upload-pack`, `…/git-receive-pack`, `…/blob/…`, `…/tree/…` | The same on the id-addressed storage scheme. |
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
+| `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
 
 The behaviour of each route is the Java githost's; its README is the long form.
+
+## Repository rows
+
+Everything qits-projects keeps about a repository moves here (epic qits-3368). The row
+(`repository`) holds the project, the name it is shown by, the main branch, the archetype, the
+component, the archived flag, the configuration warning, the backup state and the **short slug**.
+Its names are the name index's. Until the cutover qits-projects writes the rows and this host
+follows (qits-3384); no API here publishes an event yet.
+
+| API | Roles | What it does |
+|---|---|---|
+| `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name. |
+| `GET /githost/api/repository-records/<id>` | the same | One row; 404 `no-such-repository`. |
+| `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. |
+| `GET /githost/api/projects/<project>/repositories/<name>` | `qits:system`, `qits:agent` | The row a name addresses, with `repositoryId`; a `.git` suffix is dropped. |
+| `PUT /githost/api/repository-records/<id>` | `qits:system` | Writes the whole row: 201 new, 200 replaced. The short slug stays. `names` with `namesRevision` states the whole name set, as `PUT /git/<id>/names` does. |
+| `DELETE /githost/api/repository-records/<id>` | `qits:system` | Deletes the row (204). The bare and the names stay. |
+| `PUT /githost/api/repository-records/<id>/short-slug` | `qits:admin`, `qits:system` | `{"shortSlug":"qrels"}`: 4 to 6 lowercase letters (400), unique on the platform (409). |
+
+Each row answers qits-projects' `RepositoryDto` (`id`, `name`, `backupUrl`, `mainBranch`,
+`archetype`, `component`, `projectId`, `lastBackup`, `cloneUrl`), then `projectSlug`, `shortSlug`,
+`archived`, `configWarning`, `names` and `namesRevision`. The clone URL is
+`<QITS_GITHOST_PUBLIC_URL>/git/<project slug>/<name>`.
+
+**The short slug** is what the release service names its requests and branches with
+(`qrels-rr-1`). `internal/shortslug` proposes one: the project's first letter, 2 to 4 letters of
+the component, the role's first letter. The component letters come from every name segment before
+the role. When the plain slug is taken, a modifier's or a language prefix's first letter replaces
+the third (or fourth) letter: `qits-githost-service` is `qgits`, `qits-githost-goservice` `qgigs`.
+`shortslug_test.go` holds the slug of every repository the wrapper declares.
 
 ## Who may do what
 
@@ -91,6 +122,7 @@ takes once.
 | `QITS_GITHOST_REPACK_DEBOUNCE` | How long a repository goes without a push before it is repacked. Default `1m`. |
 | `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
+| `QITS_GITHOST_PUBLIC_URL` | The clone URL's origin. Default `https://githost.qits.<QITS_DOMAIN>`; with neither, no clone URL. |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |
 | `QITS_GIT_AUTHOR_NAME`, `QITS_GIT_AUTHOR_EMAIL` | Who the REST primitives' commits and tags belong to. |

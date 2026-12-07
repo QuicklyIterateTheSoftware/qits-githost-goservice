@@ -8,10 +8,22 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
+
+// MaxNameLength bounds a name.
+const MaxNameLength = 255
+
+// Valid reports whether the index takes name: not blank, at most
+// MaxNameLength characters, no '/', no whitespace, no .git suffix.
+func Valid(name string) bool {
+	return strings.TrimSpace(name) != "" && len([]rune(name)) <= MaxNameLength && !strings.Contains(name, "/") &&
+		!strings.ContainsFunc(name, func(r rune) bool { return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || r == '\v' }) &&
+		!strings.HasSuffix(name, ".git")
+}
 
 // NoRevision is the revision of a repository nobody stated names for.
 const NoRevision = -1
@@ -51,7 +63,19 @@ func (x *Index) Apply(ctx context.Context, repoID, projectID, projectSlug string
 		return State{}, false, err
 	}
 	defer tx.Rollback(ctx)
-	q := store.New(tx)
+	state, applied, err := ApplyIn(ctx, store.New(tx), repoID, projectID, projectSlug, set, revision)
+	if err != nil {
+		return State{}, false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return State{}, false, err
+	}
+	return state, applied, nil
+}
+
+// ApplyIn is Apply on q, inside the caller's transaction, which it does not
+// commit.
+func ApplyIn(ctx context.Context, q *store.Queries, repoID, projectID, projectSlug string, set []string, revision int64) (State, bool, error) {
 	if err := q.EnsureNamesRevision(ctx, store.EnsureNamesRevisionParams{RepositoryID: repoID, ProjectID: projectID}); err != nil {
 		return State{}, false, err
 	}
@@ -64,7 +88,7 @@ func (x *Index) Apply(ctx context.Context, repoID, projectID, projectSlug string
 		if err != nil {
 			return State{}, false, err
 		}
-		return state, false, tx.Commit(ctx)
+		return state, false, nil
 	}
 	sorted := slices.Clone(set)
 	slices.Sort(sorted)
@@ -85,19 +109,22 @@ func (x *Index) Apply(ctx context.Context, repoID, projectID, projectSlug string
 	if err := q.SetNamesRevision(ctx, store.SetNamesRevisionParams{RepositoryID: repoID, ProjectID: projectID, Revision: revision}); err != nil {
 		return State{}, false, err
 	}
-	if err := q.ReleaseSlug(ctx, store.ReleaseSlugParams{Slug: projectSlug, ProjectID: projectID}); err != nil {
-		return State{}, false, err
-	}
-	if err := q.UpsertProject(ctx, store.UpsertProjectParams{ProjectID: projectID, Slug: projectSlug}); err != nil {
-		return State{}, false, err
-	}
-	if err := tx.Commit(ctx); err != nil {
+	if err := SetProjectSlug(ctx, q, projectID, projectSlug); err != nil {
 		return State{}, false, err
 	}
 	if sorted == nil {
 		sorted = []string{}
 	}
 	return State{ProjectID: &projectID, ProjectSlug: &projectSlug, Names: sorted, Revision: revision}, true, nil
+}
+
+// SetProjectSlug records projectID's slug; a slug another project holds
+// moves to this one.
+func SetProjectSlug(ctx context.Context, q *store.Queries, projectID, projectSlug string) error {
+	if err := q.ReleaseSlug(ctx, store.ReleaseSlugParams{Slug: projectSlug, ProjectID: projectID}); err != nil {
+		return err
+	}
+	return q.UpsertProject(ctx, store.UpsertProjectParams{ProjectID: projectID, Slug: projectSlug})
 }
 
 func read(ctx context.Context, q *store.Queries, projectID string, revision int64, repoID string) (State, error) {

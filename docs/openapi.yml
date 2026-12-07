@@ -306,6 +306,190 @@ components:
           type: string
         detail:
           type: string
+    RepositoryRow:
+      type: object
+      description: "A repository row: qits-projects' RepositoryDto, then what the githost\
+        \ adds (qits-3383)."
+      properties:
+        id:
+          type: string
+        name:
+          type:
+          - string
+          - "null"
+          description: The name the repository is shown by; null when it has none
+        backupUrl:
+          type:
+          - string
+          - "null"
+        mainBranch:
+          type:
+          - string
+          - "null"
+        archetype:
+          type:
+          - string
+          - "null"
+          enum:
+          - PROJECT
+          - SERVICE
+          - DAEMON
+          - LIBRARY
+          - FRONTEND
+          - APP
+          - CLI
+          - IMAGE
+          - SERVICE_TEMPLATE
+          - FORK
+          - AGENT_CONFIG
+          - null
+        component:
+          type:
+          - string
+          - "null"
+        projectId:
+          type: string
+        lastBackup:
+          oneOf:
+          - $ref: "#/components/schemas/RepositoryRowLastBackup"
+          - type: "null"
+        cloneUrl:
+          type:
+          - string
+          - "null"
+          description: "<git host>/git/<project slug>/<name>; null without a public origin,\
+            \ a project slug or a name"
+        projectSlug:
+          type:
+          - string
+          - "null"
+        shortSlug:
+          type:
+          - string
+          - "null"
+          pattern: "^[a-z]{4,6}$"
+          description: Unique on the platform; null until set
+        archived:
+          type: boolean
+        configWarning:
+          type:
+          - string
+          - "null"
+        names:
+          type: array
+          description: "Every name the repository answers to, sorted"
+          items:
+            type: string
+        namesRevision:
+          type: integer
+          format: int64
+          description: The name set's revision; -1 when nobody stated one
+    RepositoryRowLastBackup:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+          - SUCCEEDED
+          - AUTH_REQUIRED
+          - UNREACHABLE
+          - FAILED
+        at:
+          type:
+          - string
+          - "null"
+          format: date-time
+        detail:
+          type:
+          - string
+          - "null"
+          maxLength: 1000
+    RepositoryRowList:
+      type: object
+      properties:
+        repositories:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositoryRow"
+    RepositoryRowAnswer:
+      type: object
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+    RepositoryRowResolved:
+      type: object
+      properties:
+        repositoryId:
+          type: string
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+    RepositoryRowWrite:
+      type: object
+      description: "A whole row. Absent and null fields are written as null; the short\
+        \ slug is kept. names, with namesRevision, is the whole name set, applied\
+        \ only when namesRevision is newer than the one held; without names the names\
+        \ stay."
+      required:
+      - projectId
+      - projectSlug
+      properties:
+        projectId:
+          type: string
+          maxLength: 64
+        projectSlug:
+          type: string
+          maxLength: 255
+        name:
+          type:
+          - string
+          - "null"
+          description: "A valid name, and one of names when names is given"
+        mainBranch:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+        archetype:
+          type:
+          - string
+          - "null"
+        component:
+          type:
+          - string
+          - "null"
+          maxLength: 255
+        backupUrl:
+          type:
+          - string
+          - "null"
+          maxLength: 1000
+        archived:
+          type: boolean
+        configWarning:
+          type:
+          - string
+          - "null"
+          maxLength: 4000
+        lastBackup:
+          oneOf:
+          - $ref: "#/components/schemas/RepositoryRowLastBackup"
+          - type: "null"
+        names:
+          type: array
+          items:
+            type: string
+        namesRevision:
+          type: integer
+          format: int64
+          minimum: 0
+    ShortSlugRequest:
+      type: object
+      required:
+      - shortSlug
+      properties:
+        shortSlug:
+          type: string
+          pattern: "^[a-z]{4,6}$"
     RepositoriesResponse:
       type: object
       properties:
@@ -553,6 +737,78 @@ paths:
                 $ref: "#/components/schemas/LocListResponse"
       tags:
       - Loc List Resource
+  /githost/api/projects/{project}/repositories:
+    get:
+      summary: "A project's repository rows, by name"
+      operationId: listProjectRepositoryRecords
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowList"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/projects/{project}/repositories/{repoName}:
+    get:
+      summary: The repository row a project-scoped name addresses
+      description: "A .git suffix on the name is dropped. repositoryId is the storage\
+        \ id qits-projects' resolveRepositoryName answers."
+      operationId: resolveRepositoryRecordName
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      - name: repoName
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowResolved"
+        "404":
+          description: No such project, or no repository by that name
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+        - qits:agent
   /githost/api/repositories:
     get:
       summary: "Every repository, with its protection"
@@ -944,6 +1200,192 @@ paths:
               schema: {}
       tags:
       - Repository Browse Resource
+  /githost/api/repository-records:
+    get:
+      summary: "Every repository row, by project, then name"
+      operationId: listRepositoryRecords
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowList"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repository-records/{repoId}:
+    get:
+      summary: One repository row
+      operationId: getRepositoryRecord
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "404":
+          description: No such repository row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+    put:
+      summary: Write a whole repository row
+      description: "Creates the row or replaces it; the short slug stays. Publishes\
+        \ no event yet."
+      operationId: putRepositoryRecord
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepositoryRowWrite"
+        required: true
+      responses:
+        "201":
+          description: The row is new
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "400":
+          description: A malformed row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+    delete:
+      summary: Delete a repository row
+      description: "The bare and the name index stay; DELETE /git/{repoId} removes them."
+      operationId: deleteRepositoryRecord
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "204":
+          description: The row is gone
+        "404":
+          description: No such repository row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:system
+  /githost/api/repository-records/{repoId}/short-slug:
+    put:
+      summary: Set the repository's short slug
+      description: "4 to 6 lowercase letters, unique on the platform. Setting the slug\
+        \ the row holds changes nothing."
+      operationId: setRepositoryShortSlug
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ShortSlugRequest"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRowAnswer"
+        "400":
+          description: A malformed short slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository row
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: Another repository holds the short slug
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:system
 info:
   title: qits-githost API
   version: 2026.1026.181411
