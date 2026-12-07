@@ -14,6 +14,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
@@ -41,7 +42,9 @@ type Deps struct {
 	Names     *names.Index
 	Auth      *access.Authenticator
 	Announcer *events.Announcer
-	Log       *slog.Logger
+	// Follow copies qits-projects' repository rows; nil when it is off.
+	Follow *follow.Follower
+	Log    *slog.Logger
 }
 
 // Queries returns the sqlc queries on the database.

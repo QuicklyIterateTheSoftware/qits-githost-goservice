@@ -1,12 +1,15 @@
 package records_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/records"
+	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -225,5 +228,59 @@ func TestWhoMayDoWhat(t *testing.T) {
 		{"PUT", base + repoA + "/short-slug", k.desk, `{"shortSlug":"qcis"}`, http.StatusForbidden},
 	} {
 		k.call(t, c.method, c.path, c.bearer, c.body, c.want)
+	}
+}
+
+// noProjects is a qits-projects with no project; down makes it unreachable.
+type noProjects struct{ down bool }
+
+func (n *noProjects) Projects(context.Context) ([]follow.Project, error) {
+	if n.down {
+		return nil, errors.New("connection refused")
+	}
+	return nil, nil
+}
+
+func (n *noProjects) Repositories(context.Context, string) ([]follow.Entry, error) { return nil, nil }
+
+// The follow's state: off, then when its last reconcile went through and
+// what the last attempt's error was.
+func TestTheFollowsState(t *testing.T) {
+	k := start(t)
+	const path = "/githost/api/repository-follow"
+	k.call(t, "GET", path, "", "", http.StatusUnauthorized)
+	type state struct {
+		Enabled       bool
+		LastSuccessAt *string
+		LastAttemptAt *string
+		LastError     *string
+		Last          *follow.Counts
+	}
+	read := func(bearer string) state {
+		var v state
+		if err := json.Unmarshal([]byte(k.call(t, "GET", path, bearer, "", http.StatusOK)), &v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := read(k.agent); v.Enabled || v.LastSuccessAt != nil || v.LastAttemptAt != nil || v.LastError != nil || v.Last != nil {
+		t.Fatalf("off: %+v", v)
+	}
+	src := &noProjects{}
+	f := &follow.Follower{Source: src, Rows: &repositories.Rows{DB: k.env.Deps.DB}}
+	k.env.Deps.Follow = f
+	if _, err := f.Reconcile(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v := read(k.desk)
+	if !v.Enabled || v.LastSuccessAt == nil || v.LastAttemptAt == nil || v.LastError != nil || v.Last == nil {
+		t.Fatalf("after a reconcile: %+v", v)
+	}
+	src.down = true
+	if _, err := f.Reconcile(context.Background()); err == nil {
+		t.Fatal("no error")
+	}
+	if w := read(k.system); w.LastError == nil || *w.LastSuccessAt != *v.LastSuccessAt || w.Last == nil {
+		t.Fatalf("after a failure: %+v", w)
 	}
 }

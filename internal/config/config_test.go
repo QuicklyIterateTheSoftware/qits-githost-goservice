@@ -52,6 +52,7 @@ func clean(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
+		"QITS_GITHOST_FOLLOW_ENABLED", "QITS_GITHOST_FOLLOW_INTERVAL", "QITS_PROJECTS_URL",
 	} {
 		t.Setenv(name, "")
 	}
@@ -67,7 +68,8 @@ func TestLoadDefaults(t *testing.T) {
 	if c.Addr != ":8080" || c.DataDir != "/data" || c.Git != "git" || c.AuthorName != "qits" ||
 		c.AuthorEmail != "qits@local" || !c.ProtectDefaultBranch || c.MaxNegotiation != 64<<20 ||
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
-		c.ContentReaders != nil || c.PushToken != "" || c.PublicURL != "" {
+		c.ContentReaders != nil || c.PushToken != "" || c.PublicURL != "" ||
+		c.Follow.Enabled || c.Follow.Interval != time.Minute || c.Follow.ProjectsURL != "" {
 		t.Fatalf("%+v", c)
 	}
 	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
@@ -137,6 +139,26 @@ func TestSizesTakeASuffix(t *testing.T) {
 	}
 }
 
+// The follow is off by default; on, it needs qits-projects' origin: the
+// setting, else the projects host on the domain.
+func TestTheFollowSettings(t *testing.T) {
+	clean(t)
+	t.Setenv("QITS_GITHOST_FOLLOW_ENABLED", "true")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "QITS_PROJECTS_URL") {
+		t.Fatalf("on without an origin: %v", err)
+	}
+	t.Setenv("QITS_DOMAIN", "example.test")
+	t.Setenv("QITS_GITHOST_FOLLOW_INTERVAL", "5s")
+	c, err := Load()
+	if err != nil || !c.Follow.Enabled || c.Follow.Interval != 5*time.Second || c.Follow.ProjectsURL != "https://projects.qits.example.test" {
+		t.Fatalf("%+v %v", c.Follow, err)
+	}
+	t.Setenv("QITS_PROJECTS_URL", "http://projects:8080/")
+	if c, err = Load(); err != nil || c.Follow.ProjectsURL != "http://projects:8080" {
+		t.Fatalf("%+v %v", c.Follow, err)
+	}
+}
+
 // Every malformed setting refuses to start and names the variable.
 func TestLoadRefusesMalformedSettings(t *testing.T) {
 	for name, value := range map[string]string{
@@ -146,6 +168,8 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_GITHOST_REPACK_INTERVAL":                 "often",
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED":           "on-ish",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
+		"QITS_GITHOST_FOLLOW_ENABLED":                  "yes please",
+		"QITS_GITHOST_FOLLOW_INTERVAL":                 "0s",
 	} {
 		t.Run(name, func(t *testing.T) {
 			clean(t)

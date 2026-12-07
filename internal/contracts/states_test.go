@@ -230,6 +230,7 @@ func (s *states) handlers() map[string]func() params {
 			return params{"projectId": project, "projectSlug": "contract", "repoName": repoName,
 				"repositoryId": first, "secondRepositoryId": second}
 		},
+		"the repository follow is off": func() params { return params{} },
 		"a repository row exists": func() params {
 			project, id := uuid(), uuid()
 			s.row(id, project, true)

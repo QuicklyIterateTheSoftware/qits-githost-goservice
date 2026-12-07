@@ -1671,6 +1671,27 @@
       ]
     },
     {
+      "name": "the repository follow is off",
+      "slug": "the-repository-follow-is-off",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRepositoryFollow",
+          "method": "GET",
+          "path": "/githost/api/repository-follow",
+          "status": 200,
+          "file": "the-repository-follow-is-off/getRepositoryFollow.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "two repositories",
       "slug": "two-repositories",
       "params": {

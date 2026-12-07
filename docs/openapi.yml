@@ -404,6 +404,42 @@ components:
           - string
           - "null"
           maxLength: 1000
+    RepositoryFollow:
+      type: object
+      description: The follow of qits-projects' repository rows (qits-3384)
+      properties:
+        enabled:
+          type: boolean
+        lastSuccessAt:
+          type:
+          - string
+          - "null"
+          description: When the last reconcile went through; null before the first
+        lastAttemptAt:
+          type:
+          - string
+          - "null"
+        lastError:
+          type:
+          - string
+          - "null"
+          description: The last reconcile's error; null after a success
+        last:
+          type:
+          - object
+          - "null"
+          description: What the last successful reconcile did
+          properties:
+            created:
+              type: integer
+            changed:
+              type: integer
+            deleted:
+              type: integer
+            unchanged:
+              type: integer
+            shortSlugs:
+              type: integer
     RepositoryRowList:
       type: object
       properties:
@@ -1386,6 +1422,32 @@ paths:
       - SecurityScheme:
         - qits:admin
         - qits:system
+  /githost/api/repository-follow:
+    get:
+      summary: The state of the follow of qits-projects' repository rows
+      description: "Whether the follow runs, and when its last reconcile went through,\
+        \ with what it did. Temporary: it goes at the cutover (qits-3388)."
+      operationId: getRepositoryFollow
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryFollow"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Records Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
 info:
   title: qits-githost API
   version: 2026.1026.181411

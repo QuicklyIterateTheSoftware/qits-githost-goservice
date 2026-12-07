@@ -61,6 +61,21 @@ type Config struct {
 	// is not there yet (QITS_GITHOST_DB_RETRY_DEADLINE, the Java githost's
 	// qits.githost.db-retry-deadline; default 15s; "15S" and "PT15S" too).
 	DBRetryDeadline time.Duration
+	// Follow is the copy of qits-projects' repository rows (qits-3384).
+	Follow Follow
+}
+
+// Follow configures the follow of qits-projects' repository rows: until the
+// cutover (qits-3388) qits-projects writes them and this host copies them.
+type Follow struct {
+	// Enabled turns the follow on (QITS_GITHOST_FOLLOW_ENABLED, default false).
+	Enabled bool
+	// Interval is how often every row is compared (QITS_GITHOST_FOLLOW_INTERVAL,
+	// default 60s).
+	Interval time.Duration
+	// ProjectsURL is qits-projects' origin (QITS_PROJECTS_URL, default
+	// https://projects.qits.<QITS_DOMAIN>).
+	ProjectsURL string
 }
 
 // Bootstrap configures the /bootstrap-git ingress a cold boot uses before
@@ -122,6 +137,16 @@ func Load() (Config, error) {
 	if c.RepackInterval, err = duration("QITS_GITHOST_REPACK_INTERVAL", 6*time.Hour); err != nil {
 		return c, err
 	}
+	if c.Follow.Enabled, err = boolean("QITS_GITHOST_FOLLOW_ENABLED", false); err != nil {
+		return c, err
+	}
+	if c.Follow.Interval, err = duration("QITS_GITHOST_FOLLOW_INTERVAL", time.Minute); err != nil {
+		return c, err
+	}
+	c.Follow.ProjectsURL = origin(os.Getenv("QITS_PROJECTS_URL"), "projects", os.Getenv("QITS_DOMAIN"))
+	if c.Follow.Enabled && c.Follow.ProjectsURL == "" {
+		return c, fmt.Errorf("QITS_GITHOST_FOLLOW_ENABLED is true, but there is no QITS_PROJECTS_URL or QITS_DOMAIN to reach qits-projects")
+	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
 		return c, err
 	}
@@ -138,12 +163,16 @@ func Load() (Config, error) {
 
 // publicURL is the configured origin without a trailing slash, else the
 // githost's host on the domain, else "".
-func publicURL(configured, domain string) string {
+func publicURL(configured, domain string) string { return origin(configured, "githost", domain) }
+
+// origin is the configured origin without a trailing slash, else
+// https://<host>.qits.<domain>, else "".
+func origin(configured, host, domain string) string {
 	if v := strings.TrimRight(strings.TrimSpace(configured), "/"); v != "" {
 		return v
 	}
 	if d := strings.TrimSpace(domain); d != "" {
-		return "https://githost.qits." + d
+		return "https://" + host + ".qits." + d
 	}
 	return ""
 }

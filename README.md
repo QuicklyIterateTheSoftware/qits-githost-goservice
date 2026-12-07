@@ -22,6 +22,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/git/<id>/info/refs`, `…/git-upload-pack`, `…/git-receive-pack`, `…/blob/…`, `…/tree/…` | The same on the id-addressed storage scheme. |
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
+| `GET /githost/api/repository-follow` | The follow's state (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
 
@@ -33,7 +34,7 @@ Everything qits-projects keeps about a repository moves here (epic qits-3368). T
 (`repository`) holds the project, the name it is shown by, the main branch, the archetype, the
 component, the archived flag, the configuration warning, the backup state and the **short slug**.
 Its names are the name index's. Until the cutover qits-projects writes the rows and this host
-follows (qits-3384); no API here publishes an event yet.
+follows (qits-3384, below); no API here publishes an event yet.
 
 | API | Roles | What it does |
 |---|---|---|
@@ -49,6 +50,28 @@ Each row answers qits-projects' `RepositoryDto` (`id`, `name`, `backupUrl`, `mai
 `archetype`, `component`, `projectId`, `lastBackup`, `cloneUrl`), then `projectSlug`, `shortSlug`,
 `archived`, `configWarning`, `names` and `namesRevision`. The clone URL is
 `<QITS_GITHOST_PUBLIC_URL>/git/<project slug>/<name>`.
+
+**The follow** (qits-3384, temporary). Until the cutover (qits-3388) qits-projects writes the rows
+and this host copies them (`internal/follow`). It is off unless `QITS_GITHOST_FOLLOW_ENABLED=true`;
+the cutover turns it off first and removes the code next. One reconcile reads every project
+(`GET /projects/api/projects`) and each project's repositories (`GET
+/projects/api/projects/<id>/repositories`) with the service's `qits:system` bearer, writes each new
+or changed row through the row write code, and deletes the rows qits-projects no longer has. When
+qits-projects cannot be read in full, no row changes; when it lists no repository at all, it
+deletes none. A reconcile runs at start, every `QITS_GITHOST_FOLLOW_INTERVAL` (60s), at once on
+qits-projects' `RepositoryRenamed`, `ProjectCreated`, `ProjectChanged` and `ProjectDeleted` (durable
+listener `qits-githost-goservice.repository-follow`), and 1s and 5s after qits-projects creates a
+repository, states new names or deletes one on the storage scheme. qits-projects publishes no event
+for a create or a delete; those storage calls are what make them arrive within seconds. A Postgres
+advisory lock lets one reconcile run at a time across a start-first deploy's two processes.
+
+The follow never writes what this host owns: the archived flag and the configuration warning keep
+their values (qits-3386 sources `archived` from the repository's `.config/qits/repository.yml`),
+and a short slug once set stays. After each reconcile, each row without a short slug gets one from
+`shortslug.Assign`: per project by slug, the rows the wrapper declares first, then the others. The
+admin API keeps the last word. Each reconcile logs one line with its counts; `GET
+/githost/api/repository-follow` (the browse roles) and the gauge `qits.githost.follow.last_success`
+say when the last one went through.
 
 **The short slug** is what the release service names its requests and branches with
 (`qrels-rr-1`). `internal/shortslug` proposes one: the project's first letter, 2 to 4 letters of
@@ -123,6 +146,9 @@ takes once.
 | `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_GITHOST_PUBLIC_URL` | The clone URL's origin. Default `https://githost.qits.<QITS_DOMAIN>`; with neither, no clone URL. |
+| `QITS_GITHOST_FOLLOW_ENABLED` | The follow of qits-projects' repository rows. Default `false`. |
+| `QITS_GITHOST_FOLLOW_INTERVAL` | How often the follow compares every row. Default `60s`. |
+| `QITS_PROJECTS_URL` | qits-projects' origin, for the follow. Default `https://projects.qits.<QITS_DOMAIN>`. |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |
 | `QITS_GIT_AUTHOR_NAME`, `QITS_GIT_AUTHOR_EMAIL` | Who the REST primitives' commits and tags belong to. |
@@ -201,8 +227,9 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   published under `qits-githost-goservice` before that are not published any more.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
   `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
-- **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
-  publish of `eventstream`. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
+- **This service's own pacts.** The idp calls of `auth`, the publish and the follow's catch-up
+  reads of `eventstream`, and the follow's two reads of qits-projects (from its Go golden-masters
+  module). `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
 - **The entity docs.** `docs/database/githost.md` (the ER diagram) and `docs/entities.json` (the
   entity exposure map), written from `migrations/` and the sqlc models by qits-integrations-golib
