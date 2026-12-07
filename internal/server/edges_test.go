@@ -289,12 +289,21 @@ func TestTheBootstrapIngress(t *testing.T) {
 			t.Errorf("%s %s %q: %d, want %d", c.method, c.path, c.capability, got, c.want)
 		}
 	}
-	// The capability names a repository this host does not hold.
-	f.Deps.Config.Bootstrap.Repository = "00000000-0000-4000-8000-000000000009"
-	if got := request("GET", "/bootstrap-git/00000000-0000-4000-8000-000000000009/info/refs?service=git-upload-pack", capability); got != 404 {
-		t.Errorf("absent repository: %d", got)
+	// The capability names a repository this host does not hold. A service
+	// of its own, so no configuration changes under a running handler.
+	absent := start(t, func(c *config.Config) {
+		c.Bootstrap = config.Bootstrap{
+			Enabled: true, SecretHash: hex.EncodeToString(sum[:]), Repository: "00000000-0000-4000-8000-000000000009",
+			RefPattern: "refs/heads/external/*", ExpiresAt: time.Now().Add(time.Hour),
+		}
+	})
+	req, _ := http.NewRequest("GET", absent.URL+"/bootstrap-git/00000000-0000-4000-8000-000000000009/info/refs?service=git-upload-pack", nil)
+	req.Header.Set(server.BootstrapHeader, capability)
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 404 {
+		t.Errorf("absent repository: %v %v", res, err)
+	} else {
+		res.Body.Close()
 	}
-	f.Deps.Config.Bootstrap.Repository = repoID
 
 	// Push through the ingress: only the external branches.
 	url := f.URL + "/bootstrap-git/" + repoID
@@ -314,8 +323,18 @@ func TestTheBootstrapIngress(t *testing.T) {
 		t.Fatalf("events %+v", evs)
 	}
 	// Past its deadline the capability opens nothing.
-	f.Deps.Config.Bootstrap.ExpiresAt = time.Now().Add(-time.Minute)
-	if got := request("GET", refs, capability); got != 401 {
-		t.Errorf("expired: %d", got)
+	expired := start(t, func(c *config.Config) {
+		c.Bootstrap = config.Bootstrap{
+			Enabled: true, SecretHash: hex.EncodeToString(sum[:]), Repository: repoID,
+			RefPattern: "refs/heads/external/*", ExpiresAt: time.Now().Add(-time.Minute),
+		}
+	})
+	expired.provision(t)
+	req, _ = http.NewRequest("GET", expired.URL+refs, nil)
+	req.Header.Set(server.BootstrapHeader, capability)
+	if res, err := http.DefaultClient.Do(req); err != nil || res.StatusCode != 401 {
+		t.Errorf("expired: %v %v", res, err)
+	} else {
+		res.Body.Close()
 	}
 }
