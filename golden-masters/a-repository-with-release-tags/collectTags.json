@@ -1,0 +1,27 @@
+{
+  "dryRun": true,
+  "repositories": 1,
+  "examined": 7,
+  "deleted": [
+    {
+      "repository": "contract-service",
+      "tag": "2026.101.120000",
+      "host": true,
+      "twin": false
+    },
+    {
+      "repository": "contract-service",
+      "tag": "2026.102.120000",
+      "host": true,
+      "twin": false
+    }
+  ],
+  "kept": {
+    "newest": 5,
+    "pinnedVersion": 0,
+    "gitlink": 0,
+    "inFlight": 0,
+    "young": 0
+  },
+  "errors": []
+}

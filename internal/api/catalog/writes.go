@@ -123,7 +123,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	id := newID()
+	id := repositories.NewID()
 	repo, err := a.d.Repos.Create(ctx, id, mainBranch)
 	if err != nil {
 		a.d.Fail(w, "create a bare repository", err)
@@ -488,7 +488,7 @@ func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	if body.Branch == nil || !wrapper.BranchName(*body.Branch) {
+	if body.Branch == nil || !gitrepo.BranchName(*body.Branch) {
 		badRequest(w, "branch must be a branch name")
 		return
 	}

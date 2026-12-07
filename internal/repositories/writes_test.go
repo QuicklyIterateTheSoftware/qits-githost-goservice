@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -217,5 +218,13 @@ func TestEveryDatabaseFaultOfAWriteIsReported(t *testing.T) {
 		if steps == 0 {
 			t.Fatalf("%s took no steps", name)
 		}
+	}
+}
+
+// A row id is a version 7 UUID, and no two are alike.
+func TestNewID(t *testing.T) {
+	a, b := repositories.NewID(), repositories.NewID()
+	if len(a) != 36 || a[14] != '7' || !strings.ContainsAny(a[19:20], "89ab") || a == b {
+		t.Fatalf("%s %s", a, b)
 	}
 }

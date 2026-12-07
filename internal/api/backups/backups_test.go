@@ -1,0 +1,460 @@
+package backups_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+)
+
+func TestMain(m *testing.M) { testkit.Main(m) }
+
+const (
+	project = "0190a5b0-0000-7000-8000-0000000000aa"
+	slug    = "qits"
+	repoID  = "0190a5b0-0000-7000-8000-0000000000c1"
+	other   = "0190a5b0-0000-7000-8000-0000000000c2"
+	secret  = "s3cr3t-forge-token-api"
+	base    = "/githost/api/repositories/" + repoID
+)
+
+var errDown = errors.New("injected: the database is down")
+
+// breakable is the database with the statements whose sql contains broken
+// made to fail.
+type breakable struct {
+	app.DB
+	broken atomic.Value
+}
+
+func (b *breakable) fails(sql string) bool {
+	s, _ := b.broken.Load().(string)
+	return s != "" && strings.Contains(sql, s)
+}
+
+func (b *breakable) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if b.fails(sql) {
+		return pgconn.CommandTag{}, errDown
+	}
+	return b.DB.Exec(ctx, sql, args...)
+}
+
+func (b *breakable) Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if b.fails(sql) {
+		return nil, errDown
+	}
+	return b.DB.Query(ctx, sql, args...)
+}
+
+func (b *breakable) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
+	if b.fails(sql) {
+		return downRow{}
+	}
+	return b.DB.QueryRow(ctx, sql, args...)
+}
+
+type downRow struct{}
+
+func (downRow) Scan(...any) error { return errDown }
+
+type kit struct {
+	env   *testkit.Env
+	db    *breakable
+	forge *testkit.Forge
+	twin  string
+	main  string
+
+	admin, person, system, agent, desk, outsideDesk, deskAdmin string
+}
+
+func start(t *testing.T, follow bool) *kit {
+	t.Helper()
+	k := &kit{}
+	register := func(mux app.Mux, d *app.Deps) {
+		k.db = &breakable{DB: d.DB}
+		d.DB = k.db
+		d.Backups.Rows = &repositories.Rows{DB: k.db}
+		backups.Register(mux, d)
+	}
+	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}, Config: func(c *config.Config) {
+		c.Follow.Enabled = follow
+		c.Backup.Enabled = true
+	}})
+	mint := func(roles []string, claims map[string]any) string { return k.env.Idp.Mint(t, roles, claims) }
+	k.admin = mint([]string{"qits:admin"}, nil)
+	k.person = mint([]string{"qits:admin"}, map[string]any{"credential_type": "cli", "preferred_username": "ada"})
+	k.system = mint([]string{"qits:system"}, map[string]any{"preferred_username": "dev-qits-ci"})
+	k.agent = mint([]string{"qits:agent"}, nil)
+	k.deskAdmin = mint([]string{"qits:desk-admin"}, nil)
+	desk := func(p string) string {
+		return mint([]string{"qits:desk", "qits:agent"}, map[string]any{"context_kind": "desk-delivery", "project": p, "sub": "desk-" + p})
+	}
+	k.desk, k.outsideDesk = desk(project), desk("another")
+
+	k.forge = testkit.StartForge(t, "bot", secret)
+	k.twin = k.forge.Create(t, "org/qits-ci-service.git")
+	line := strings.Replace(k.forge.URL, "http://", "http://bot:"+secret+"@", 1) + "\n"
+	if err := os.WriteFile(k.env.Deps.Forge.Credentials, []byte(line), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	r, err := k.env.Deps.Repos.Create(ctx, repoID, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	k.main = testkit.Commit(t, r, "", testkit.Text(map[string]string{"README.md": "# ci\n"}), nil, "chore(platform): seed\n")
+	testkit.SetRef(t, r, "refs/heads/main", k.main)
+	rows := &repositories.Rows{DB: k.env.Deps.DB}
+	for id, twin := range map[string]*string{repoID: &k.twin, other: nil} {
+		in := repositories.Input{ProjectID: project, ProjectSlug: slug, Name: ptr("r-" + id[len(id)-2:]), MainBranch: ptr("main"),
+			Names: []string{"r-" + id[len(id)-2:]}, NamesRevision: 1, BackupURL: twin}
+		if _, err := rows.Upsert(ctx, id, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return k
+}
+
+func ptr(s string) *string { return &s }
+
+func (k *kit) call(t *testing.T, method, path, bearer, body string, want int) string {
+	t.Helper()
+	res, raw := k.env.Request(t, method, path, bearer, body)
+	if res.StatusCode != want {
+		t.Fatalf("%s %s: %d, want %d: %s", method, path, res.StatusCode, want, raw)
+	}
+	return raw
+}
+
+func (k *kit) refused(t *testing.T, method, path, bearer, body string, want int, code string) string {
+	t.Helper()
+	raw := k.call(t, method, path, bearer, body, want)
+	var e struct{ Error string }
+	_ = json.Unmarshal([]byte(raw), &e)
+	if e.Error != code {
+		t.Fatalf("%s %s: error %q, want %q: %s", method, path, e.Error, code, raw)
+	}
+	return raw
+}
+
+func (k *kit) twinMain(t *testing.T) string {
+	t.Helper()
+	sha, err := k.forge.Repo(t, "org/qits-ci-service.git").RefSHA(context.Background(), "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sha
+}
+
+func (k *kit) lastBackup(t *testing.T) *repositories.LastBackup {
+	t.Helper()
+	rep, err := (&repositories.Rows{DB: k.env.Deps.DB}).Get(context.Background(), repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rep.LastBackup
+}
+
+func TestBackupSyncQueuesABackup(t *testing.T) {
+	k := start(t, false)
+	raw := k.call(t, "POST", base+"/backup-sync", k.admin, "", http.StatusAccepted)
+	if raw != `{"repositoryId":"`+repoID+`","scheduled":true}`+"\n" {
+		t.Fatal(raw)
+	}
+	k.env.Deps.Backups.Wait()
+	if k.twinMain(t) != k.main || k.lastBackup(t).Outcome != forge.Succeeded {
+		t.Fatal("not backed up")
+	}
+	// A repository without a twin is accepted and does nothing.
+	k.call(t, "POST", "/githost/api/repositories/"+other+"/backup-sync", k.system, "", http.StatusAccepted)
+	k.refused(t, "POST", "/githost/api/repositories/0190a5b0-0000-7000-8000-00000000dead/backup-sync", k.admin, "", 404, "no-such-repository")
+	k.refused(t, "POST", "/githost/api/repositories/x..y/backup-sync", k.admin, "", 400, "bad-request")
+	for _, bearer := range []string{k.agent, k.deskAdmin, k.desk} {
+		k.call(t, "POST", base+"/backup-sync", bearer, "", http.StatusForbidden)
+	}
+	k.call(t, "POST", base+"/backup-sync", "", "", http.StatusUnauthorized)
+	k.db.broken.Store("from repository r")
+	k.call(t, "POST", base+"/backup-sync", k.admin, "", http.StatusInternalServerError)
+}
+
+func TestProjectBackupSyncQueuesEveryTwin(t *testing.T) {
+	k := start(t, false)
+	for _, p := range []string{project, slug} {
+		raw := k.call(t, "POST", "/githost/api/projects/"+p+"/repositories/backup-sync", k.admin, "", http.StatusAccepted)
+		if raw != `{"projectId":"`+project+`","scheduled":1}`+"\n" {
+			t.Fatal(raw)
+		}
+	}
+	k.env.Deps.Backups.Wait()
+	if k.twinMain(t) != k.main {
+		t.Fatal("not backed up")
+	}
+	k.refused(t, "POST", "/githost/api/projects/nope/repositories/backup-sync", k.admin, "", 404, "no-such-project")
+	k.call(t, "POST", "/githost/api/projects/"+project+"/repositories/backup-sync", k.agent, "", http.StatusForbidden)
+	k.db.broken.Store("backup_url is not null")
+	k.call(t, "POST", "/githost/api/projects/"+project+"/repositories/backup-sync", k.admin, "", http.StatusInternalServerError)
+	k.db.broken.Store("from project")
+	k.call(t, "POST", "/githost/api/projects/"+project+"/repositories/backup-sync", k.admin, "", http.StatusInternalServerError)
+}
+
+func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
+	k := start(t, false)
+	body := `{"reason":"the forge seeded a README"}`
+	var r backup.Reset
+	if err := json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.person, body, 200)), &r); err != nil ||
+		r.DecidedBy != "ada" || r.Kind != backup.FastForward || r.PushedSha != k.main || r.RepositoryID != repoID {
+		t.Fatalf("%+v %v", r, err)
+	}
+	_ = json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.desk, body, 200)), &r)
+	if r.DecidedBy != "desk-"+project {
+		t.Fatalf("the desk is recorded by its subject: %+v", r)
+	}
+	_ = json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.system, body, 200)), &r)
+	if r.DecidedBy != "dev-qits-ci" {
+		t.Fatalf("%+v", r)
+	}
+	// An admin's bearer that is no person's CLI token, another project's
+	// desk, and the roles qits-projects does not name, are refused.
+	k.refused(t, "POST", base+"/backup-reset", k.admin, body, 403, "forbidden")
+	if raw := k.refused(t, "POST", base+"/backup-reset", k.outsideDesk, body, 403, "forbidden"); !strings.Contains(raw, "project another") {
+		t.Fatal(raw)
+	}
+	k.refused(t, "POST", base+"/backup-reset", k.deskAdmin, body, 403, "forbidden")
+	k.call(t, "POST", base+"/backup-reset", k.agent, body, 403)
+	var list backups.Resets
+	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)), &list); err != nil || len(list.Resets) != 3 ||
+		list.Resets[0].DecidedBy != "dev-qits-ci" {
+		t.Fatalf("%+v %v", list, err)
+	}
+}
+
+func TestResetRefusals(t *testing.T) {
+	k := start(t, false)
+	k.refused(t, "POST", base+"/backup-reset", k.person, "", 400, "bad-request")
+	k.refused(t, "POST", base+"/backup-reset", k.person, "null", 400, "bad-request")
+	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":" "}`, 400, "bad-request")
+	k.refused(t, "POST", base+"/backup-reset", k.person, `[]`, 400, "bad-request")
+	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":`, 400, "bad-request")
+	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":"`+strings.Repeat("x", 70<<10)+`"}`, 400, "bad-request")
+	k.refused(t, "POST", "/githost/api/repositories/"+other+"/backup-reset", k.person, `{"reason":"r"}`, 409, "no-backup-twin")
+	k.refused(t, "POST", "/githost/api/repositories/0190a5b0-0000-7000-8000-00000000dead/backup-reset", k.person, `{"reason":"r"}`, 404, "no-such-repository")
+	// A twin ahead of ours holds work the platform does not have.
+	k.call(t, "POST", base+"/backup-sync", k.admin, "", 202)
+	k.env.Deps.Backups.Wait()
+	fr := k.forge.Repo(t, "org/qits-ci-service.git")
+	testkit.SetRef(t, fr, "refs/heads/main", testkit.Commit(t, fr, k.main, testkit.Text(map[string]string{"x": "x\n"}), nil, "x\n"))
+	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":"r"}`, 409, "twin-ahead")
+	k.forge.Close()
+	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":"r"}`, 502, "twin-unreadable")
+}
+
+func TestReadsAnswer(t *testing.T) {
+	k := start(t, false)
+	var st backup.Status
+	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/sync-status", k.agent, "", 200)), &st); err != nil ||
+		st.Branch != "main" || !st.RemoteReachable || st.RemoteExists {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if raw := k.call(t, "GET", base+"/backup-resets", k.deskAdmin, "", 200); raw != `{"resets":[]}`+"\n" {
+		t.Fatal(raw)
+	}
+	k.refused(t, "GET", "/githost/api/repositories/0190a5b0-0000-7000-8000-00000000dead/sync-status", k.agent, "", 404, "no-such-repository")
+	k.call(t, "GET", base+"/sync-status", k.env.Idp.Mint(t, []string{"qits:ci-run"}, nil), "", 403)
+	k.db.broken.Store("from repository_backup_reset")
+	k.call(t, "GET", base+"/backup-resets", k.agent, "", 500)
+}
+
+// While the follow runs qits-projects owns the repositories: every writing
+// API answers 409 and pushes nothing; the reads answer.
+func TestEveryWriteWaitsWhileTheFollowRuns(t *testing.T) {
+	k := start(t, true)
+	k.refused(t, "POST", base+"/backup-sync", k.admin, "", 409, "githost-follows")
+	k.refused(t, "POST", "/githost/api/projects/"+project+"/repositories/backup-sync", k.admin, "", 409, "githost-follows")
+	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":"r"}`, 409, "githost-follows")
+	if k.env.Deps.Backups.Schedule(repoID) || k.env.Deps.Backups.Sweep(context.Background()) != 0 {
+		t.Fatal("a backup ran while the follow runs")
+	}
+	k.env.Deps.Backups.Wait()
+	if k.twinMain(t) != "" || k.lastBackup(t) != nil {
+		t.Fatal("something was pushed")
+	}
+	k.call(t, "GET", base+"/sync-status", k.agent, "", 200)
+	k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)
+	if !strings.Contains(backups.FollowsDetail, "qits-projects") {
+		t.Fatal(backups.FollowsDetail)
+	}
+}
+
+// terminal is a websocket client of the sign-in terminal.
+type terminal struct {
+	ws  *websocket.Conn
+	out strings.Builder
+}
+
+func (k *kit) dial(t *testing.T, bearer string) (*terminal, *http.Response, error) {
+	t.Helper()
+	h := http.Header{}
+	if bearer != "" {
+		h.Set("Authorization", "Bearer "+bearer)
+	}
+	ws, res, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(k.env.URL, "http")+base+"/remote-login",
+		&websocket.DialOptions{HTTPHeader: h})
+	if err != nil {
+		return nil, res, err
+	}
+	return &terminal{ws: ws}, res, nil
+}
+
+// until reads frames until the output holds want; it reports the close
+// status once the server closed.
+func (c *terminal) until(t *testing.T, want string) websocket.StatusCode {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for !strings.Contains(c.out.String(), want) {
+		_, raw, err := c.ws.Read(ctx)
+		if err != nil {
+			if s := websocket.CloseStatus(err); s != -1 && strings.Contains(c.out.String(), want) {
+				return s
+			}
+			t.Fatalf("no %q in %q: %v", want, c.out.String(), err)
+		}
+		c.out.Write(raw)
+	}
+	return -1
+}
+
+func (c *terminal) send(t *testing.T, m map[string]any) {
+	t.Helper()
+	raw, _ := json.Marshal(m)
+	if err := c.ws.Write(context.Background(), websocket.MessageText, raw); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// closed reads to the server's close and returns its status.
+func (c *terminal) closed(t *testing.T) websocket.StatusCode {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	for {
+		_, raw, err := c.ws.Read(ctx)
+		if err != nil {
+			return websocket.CloseStatus(err)
+		}
+		c.out.Write(raw)
+	}
+}
+
+// The sign-in terminal over the websocket: git prompts, the person types,
+// main is pushed, the credential is stored, and the server closes with
+// the exit code.
+func TestRemoteLoginSignsIn(t *testing.T) {
+	k := start(t, false)
+	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := k.dial(t, k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(t, "Signing in to "+k.twin)
+	c.send(t, map[string]any{"type": "resize", "cols": 100, "rows": 30})
+	c.send(t, map[string]any{"type": "resize"})
+	c.ws.Write(context.Background(), websocket.MessageText, []byte("not json"))
+	c.send(t, map[string]any{"type": "ping"})
+	c.until(t, "Username for")
+	c.send(t, map[string]any{"type": "data", "data": "bot\r"})
+	c.until(t, "Password for")
+	c.send(t, map[string]any{"type": "data", "data": secret + "\r"})
+	if s := c.closed(t); s != websocket.StatusNormalClosure || !strings.Contains(c.out.String(), "[sign-in terminal exited (code 0)]") {
+		t.Fatalf("%v %q", s, c.out.String())
+	}
+	if strings.Contains(c.out.String(), secret) {
+		t.Fatal("the credential was echoed")
+	}
+	stored, _ := os.ReadFile(k.env.Deps.Forge.Credentials)
+	if !strings.Contains(string(stored), secret) || k.twinMain(t) != k.main {
+		t.Fatal("not signed in")
+	}
+}
+
+// Only a person or the system may open it; a refusal of the session is
+// said in the terminal; while the follow runs it is refused.
+func TestRemoteLoginRefusals(t *testing.T) {
+	k := start(t, false)
+	for _, bearer := range []string{k.admin, k.agent, k.desk, k.deskAdmin, k.env.Idp.Mint(t, []string{"qits:admin-agent"},
+		map[string]any{"credential_type": "cli", "context_kind": "agent-container"})} {
+		if _, res, err := k.dial(t, bearer); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+			t.Fatalf("admitted: %v", err)
+		}
+	}
+	if _, res, err := k.dial(t, ""); err == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %v", err)
+	}
+	// The system may; a repository without a twin is said in the terminal.
+	if _, err := k.env.Deps.DB.Exec(context.Background(), "update repository set backup_url = null where id = $1", repoID); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := k.dial(t, k.system)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := c.closed(t); s != websocket.StatusNormalClosure || !strings.Contains(c.out.String(), "no backup remote configured") {
+		t.Fatalf("%v %q", s, c.out.String())
+	}
+	k.db.broken.Store("from repository r")
+	if _, res, err := k.dial(t, k.system); err == nil || res.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("a fault: %v", err)
+	}
+	// A plain HTTP request is no websocket.
+	k.db.broken.Store("")
+	k.call(t, "GET", base+"/remote-login", k.system, "", http.StatusUpgradeRequired)
+	f := start(t, true)
+	if _, res, err := f.dial(t, f.person); err == nil || res.StatusCode != http.StatusConflict {
+		t.Fatalf("while the follow runs: %v", err)
+	}
+	if f.env.Deps.SignIn.Live(repoID) {
+		t.Fatal("a session started")
+	}
+}
+
+// A client that goes away only detaches: the next one gets the replay.
+func TestRemoteLoginReattaches(t *testing.T) {
+	k := start(t, false)
+	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := k.dial(t, k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(t, "Username for")
+	_ = c.ws.Close(websocket.StatusGoingAway, "")
+	again, _, err := k.dial(t, k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again.until(t, "Username for")
+	if !k.env.Deps.SignIn.Live(repoID) {
+		t.Fatal("the session ended with its first client")
+	}
+	_ = again.ws.CloseNow()
+}

@@ -31,12 +31,16 @@ import (
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 	"qits.wohlben.eu/qits-githost-goservice/migrations"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -279,6 +283,8 @@ func Start(t testing.TB, opts Options) *Env {
 		AuthorEmail:    "qits@local",
 		MaxNegotiation: 64 << 20,
 		PublicURL:      PublicURL,
+		// The service's defaults (config.Load).
+		TagGC: config.TagGC{KeepNewest: 5, MinAge: 24 * time.Hour},
 	}
 	if opts.Config != nil {
 		opts.Config(&cfg)
@@ -309,13 +315,27 @@ func Start(t testing.TB, opts Options) *Env {
 		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
 	bus := &Bus{Cause: func(ctx context.Context) string { return httpx.From(ctx).CausationID }}
+	// The forge is reached over plain http in the tests (StartForge).
+	fg := &forge.Git{Bin: cfg.Git, Credentials: cfg.CredentialsFile(), Protocols: "http"}
+	if err := fg.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	rows := &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}
+	backups := &backup.Service{Rows: rows, Repos: repos, Git: fg, Enabled: cfg.Backup.Enabled,
+		Paused: func() bool { return cfg.Follow.Enabled }, Debounce: cfg.Backup.Debounce, Log: log}
+	t.Cleanup(backups.Wait)
+	sessions := &signin.Sessions{Rows: rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
+	t.Cleanup(sessions.Close)
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
 		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
-		Announcer: &events.Announcer{Bus: bus, Log: log},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{backups}},
+		Forge:     fg,
+		Backups:   backups,
+		SignIn:    sessions,
 		Log:       log,
 	}
 	backend := &transport.Backend{

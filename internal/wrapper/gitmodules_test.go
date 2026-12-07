@@ -192,13 +192,6 @@ func TestPaths(t *testing.T) {
 			t.Errorf("safe path %q", p)
 		}
 	}
-	for b, want := range map[string]bool{"main": true, "feature/x": true, "": false, " ": false, "-x": false, "/x": false, "x/": false,
-		"x.": false, "a..b": false, "a//b": false, "a@{1}": false, "@": false, "a b": false, "a~1": false, "a:b": false,
-		".x": false, "a/.x": false, "x.lock": false, "a\x7f": false} {
-		if wrapper.BranchName(b) != want {
-			t.Errorf("branch %q", b)
-		}
-	}
 	if wrapper.Dir("components/a/b") != "components/a" || wrapper.Dir("b") != "" || wrapper.Base("components/a/b") != "b" ||
 		wrapper.Base("b") != "b" || wrapper.Join("", "b") != "b" || wrapper.Join("a", "b") != "a/b" ||
 		wrapper.ComponentDir("qits-ci") != "components/qits-ci" {

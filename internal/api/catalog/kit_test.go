@@ -94,16 +94,17 @@ type options struct {
 }
 
 func start(t *testing.T, o options) *kit {
-	if o.twins == nil {
-		o.twins = catalog.AdmitAll{}
-	}
 	k := &kit{}
 	register := func(mux app.Mux, d *app.Deps) {
 		k.db = &breakable{DB: d.DB}
 		d.DB = k.db
 		d.Names = &names.Index{DB: k.db}
 		records.Register(mux, d)
-		catalog.RegisterWith(o.twins)(mux, d)
+		if o.twins == nil {
+			catalog.Register(mux, d)
+		} else {
+			catalog.RegisterWith(o.twins)(mux, d)
+		}
 	}
 	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}, Config: func(c *config.Config) { c.Follow.Enabled = o.follow }})
 	mint := func(roles []string, claims map[string]any) string { return k.env.Idp.Mint(t, roles, claims) }

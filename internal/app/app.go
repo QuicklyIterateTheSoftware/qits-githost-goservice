@@ -12,11 +12,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
 
@@ -44,6 +47,12 @@ type Deps struct {
 	Announcer *events.Announcer
 	// Follow copies qits-projects' repository rows; nil when it is off.
 	Follow *follow.Follower
+	// Forge runs git against the outside forge with the stored credential.
+	Forge *forge.Git
+	// Backups push repositories to their backup twins.
+	Backups *backup.Service
+	// SignIn runs the remote sign-in terminals.
+	SignIn *signin.Sessions
 	Log    *slog.Logger
 }
 

@@ -281,6 +281,11 @@ func TestRunRefusesToStart(t *testing.T) {
 			os.WriteFile(filepath.Join(data, "state"), nil, 0o600)
 			return map[string]string{"QITS_GITHOST_DATA_DIR": data}
 		}, "not a directory"},
+		{"a credentials directory that is a file", func(t *testing.T) map[string]string {
+			data := t.TempDir()
+			os.WriteFile(filepath.Join(data, "credentials"), nil, 0o600)
+			return map[string]string{"QITS_GITHOST_DATA_DIR": data}
+		}, "not a directory"},
 		{"no git", func(t *testing.T) map[string]string {
 			return map[string]string{"QITS_GITHOST_GIT": filepath.Join(t.TempDir(), "none")}
 		}, "no such file"},

@@ -23,6 +23,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -320,6 +322,47 @@ func TestDirectIngressAdmitsEveryCaller(t *testing.T) {
 	// 421 is the TLS listener's only: on 8080 the edge proxies with any Host.
 	if r := send(t, "GET", plain+"/githost/q/health/ready", map[string]string{"Host": "registry.qits." + domain}); r.code != http.StatusOK {
 		t.Fatalf("foreign name on 8080: %d", r.code)
+	}
+}
+
+// The sign-in terminal (qits-3386) is a websocket: the upgrade must pass the
+// gate and CORS on both ports, for a person's qits CLI and for qits:system.
+// The row has no backup url, so the terminal sends why it cannot start and
+// closes; the upgrade itself is what this proves.
+func TestSignInTerminalPassesTheGate(t *testing.T) {
+	idp := deployer(t)
+	plain, secure := serveBoth(t)
+	system := idp.Mint(t, []string{auth.RoleSystem}, nil)
+	person := idp.Mint(t, []string{"qits:admin"}, map[string]any{"credential_type": "cli", "preferred_username": "ada"})
+	const id = "r-signin"
+	if r := send(t, "PUT", secure+"/githost/api/repository-records/"+id, map[string]string{"Authorization": "Bearer " + system,
+		"body": `{"projectId":"p-direct","projectSlug":"qits","name":"signin","mainBranch":"main"}`}); r.code != http.StatusCreated {
+		t.Fatalf("row: %d %s", r.code, r.body)
+	}
+	h1 := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	for _, base := range []string{plain, secure} {
+		url := "ws" + strings.TrimPrefix(base, "http") + "/githost/api/repositories/" + id + "/remote-login"
+		for name, bearer := range map[string]string{"person": person, "system": system} {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ws, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: h1,
+				HTTPHeader: http.Header{"Authorization": {"Bearer " + bearer}}})
+			if err != nil {
+				cancel()
+				t.Fatalf("%s %s: %v (%v)", base, name, err, res)
+			}
+			_, msg, err := ws.Read(ctx)
+			cancel()
+			if err != nil || len(msg) == 0 {
+				t.Fatalf("%s %s: no note before the close: %v", base, name, err)
+			}
+			ws.CloseNow()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		_, res, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: h1})
+		cancel()
+		if err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("%s anonymous: %v %v", base, err, res)
+		}
 	}
 }
 

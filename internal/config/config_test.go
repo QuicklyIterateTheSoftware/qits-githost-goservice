@@ -54,6 +54,9 @@ func clean(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_HTTPS_ADDR", "QITS_INGRESS_TLS_ENABLED",
 		"QITS_INGRESS_AUTH_ENABLED", "QITS_INGRESS_CORS_ENABLED", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
 		"QITS_GITHOST_FOLLOW_ENABLED", "QITS_GITHOST_FOLLOW_INTERVAL", "QITS_PROJECTS_URL",
+		"QITS_GITHOST_BACKUP_ENABLED", "QITS_GITHOST_BACKUP_INTERVAL", "QITS_GITHOST_BACKUP_DEBOUNCE",
+		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "QITS_GITHOST_GC_TAGS_MIN_AGE",
+		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
 	} {
 		t.Setenv(name, "")
 	}
@@ -165,6 +168,44 @@ func TestTheFollowSettings(t *testing.T) {
 	}
 }
 
+// Backups are on by default, hourly, after a 2s debounce, with a 30s
+// twin check; the credential store sits on the data volume.
+func TestTheBackupSettings(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil || c.Backup != (Backup{Enabled: true, Interval: time.Hour, Debounce: 2 * time.Second, TwinCheckTimeout: 30 * time.Second,
+		SignInLinger: time.Minute}) {
+		t.Fatalf("%+v %v", c.Backup, err)
+	}
+	if c.CredentialsFile() != "/data/credentials/git-credentials" {
+		t.Fatal(c.CredentialsFile())
+	}
+	t.Setenv("QITS_GITHOST_BACKUP_ENABLED", "false")
+	t.Setenv("QITS_GITHOST_BACKUP_INTERVAL", "PT30M")
+	t.Setenv("QITS_GITHOST_BACKUP_DEBOUNCE", "5s")
+	t.Setenv("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "10S")
+	t.Setenv("QITS_GITHOST_SIGNIN_LINGER", "2m")
+	c, err = Load()
+	if err != nil || c.Backup != (Backup{Interval: 30 * time.Minute, Debounce: 5 * time.Second, TwinCheckTimeout: 10 * time.Second,
+		SignInLinger: 2 * time.Minute}) {
+		t.Fatalf("%+v %v", c.Backup, err)
+	}
+}
+
+// The newest 5 release tags and any younger than a day are kept.
+func TestTheTagCollectionSettings(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil || c.TagGC != (TagGC{KeepNewest: 5, MinAge: 24 * time.Hour}) {
+		t.Fatalf("%+v %v", c.TagGC, err)
+	}
+	t.Setenv("QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "0")
+	t.Setenv("QITS_GITHOST_GC_TAGS_MIN_AGE", "PT48H")
+	if c, err = Load(); err != nil || c.TagGC != (TagGC{MinAge: 48 * time.Hour}) {
+		t.Fatalf("%+v %v", c.TagGC, err)
+	}
+}
+
 // Every malformed setting refuses to start and names the variable.
 func TestLoadRefusesMalformedSettings(t *testing.T) {
 	for name, value := range map[string]string{
@@ -179,6 +220,13 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
 		"QITS_GITHOST_FOLLOW_ENABLED":                  "yes please",
 		"QITS_GITHOST_FOLLOW_INTERVAL":                 "0s",
+		"QITS_GITHOST_BACKUP_ENABLED":                  "sometimes",
+		"QITS_GITHOST_BACKUP_INTERVAL":                 "hourly",
+		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST":             "-1",
+		"QITS_GITHOST_GC_TAGS_MIN_AGE":                 "a day",
+		"QITS_GITHOST_BACKUP_DEBOUNCE":                 "0s",
+		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT":       "-5s",
+		"QITS_GITHOST_SIGNIN_LINGER":                   "a while",
 	} {
 		t.Run(name, func(t *testing.T) {
 			clean(t)
