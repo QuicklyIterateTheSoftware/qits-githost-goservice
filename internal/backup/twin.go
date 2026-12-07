@@ -1,0 +1,334 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
+	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-githost-goservice/internal/store"
+)
+
+// Refusal is an answer a person gets instead of the result: an HTTP status,
+// the code the APIs put in `error`, and a sentence.
+type Refusal struct {
+	Status int
+	Code   string
+	Detail string
+}
+
+func (r *Refusal) Error() string { return r.Detail }
+
+func refuse(status int, code, detail string) error { return &Refusal{status, code, detail} }
+
+// The kinds of a backup reset (qits-projects' BackupResetKind).
+const (
+	FastForward    = "FAST_FORWARD"
+	UnrelatedReset = "UNRELATED_RESET"
+)
+
+// Reset is one reset of a backup twin (qits-projects'
+// RepositoryBackupResetDto).
+type Reset struct {
+	RepositoryID  string  `json:"repositoryId"`
+	Kind          string  `json:"kind"`
+	TwinShaBefore *string `json:"twinShaBefore"`
+	PushedSha     string  `json:"pushedSha"`
+	DecidedBy     string  `json:"decidedBy"`
+	DecidedAt     string  `json:"decidedAt"`
+	Reason        string  `json:"reason"`
+}
+
+// ResetTwin pushes this host's main onto the twin whose main the backup
+// cannot push to (qits-projects' RepositoryService.resetBackupTwin,
+// qits-1885), under the repository's backup lock. A twin with no main, at
+// ours or behind ours is fast-forwarded with the backup's own push
+// (FAST_FORWARD). A twin whose main shares no commit with ours has main
+// force-updated under a lease on the sha read, tags without force
+// (UNRELATED_RESET); only main is ever forced. A twin ahead of ours or
+// diverged from a common base is refused (409), and nothing is pushed. The
+// push is atomic. actor is who decided.
+func (s *Service) ResetTwin(ctx context.Context, id, reason, actor string) (Reset, error) {
+	var out Reset
+	var err error
+	s.Exclusively(id, func() { out, err = s.resetTwin(ctx, id, reason, actor) })
+	return out, err
+}
+
+func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Reset, error) {
+	t, err := s.target(ctx, id)
+	switch {
+	case t.row.ID == "" && errors.Is(err, errNothing):
+		return Reset{}, refuse(http.StatusNotFound, "no-such-repository", "")
+	case t.row.ID == "":
+		return Reset{}, err
+	case strings.TrimSpace(reason) == "":
+		return Reset{}, refuse(http.StatusBadRequest, "bad-request", "A reason is required: say why the twin's main may be replaced.")
+	case errors.Is(err, errNothing):
+		return Reset{}, refuse(http.StatusConflict, "no-backup-twin", "The repository has no backup twin; there is nothing to reset.")
+	case err != nil:
+		return Reset{}, refuse(http.StatusConflict, "no-backup-target", err.Error())
+	}
+	mainRef := "refs/heads/" + t.branch
+	ours, err := t.repo.RefSHA(ctx, mainRef)
+	if err != nil {
+		return Reset{}, err
+	}
+	if ours == "" {
+		return Reset{}, refuse(http.StatusConflict, "no-main", "The git host holds no "+t.branch+"; there is nothing to back up.")
+	}
+	refs, err := s.Git.LsRemote(ctx, t.repo.Dir, t.url, mainRef)
+	if err != nil {
+		return Reset{}, refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be read: "+forge.ShortDetail(err.Error()))
+	}
+	twin := refs[mainRef]
+	kind := FastForward
+	if twin != "" && twin != ours {
+		if kind, err = s.classify(ctx, t, ours, twin); err != nil {
+			return Reset{}, err
+		}
+	}
+	args := []string{"push", "--atomic"}
+	if kind == UnrelatedReset {
+		args = append(args, "--force-with-lease="+mainRef+":"+twin)
+	}
+	args = append(args, "--end-of-options", t.url, mainRef+":"+mainRef, "refs/tags/*:refs/tags/*")
+	if _, err := s.Git.Run(ctx, t.repo.Dir, args...); err != nil {
+		text := err.Error()
+		if strings.Contains(text, "stale info") || strings.Contains(text, "non-fast-forward") || strings.Contains(text, "fetch first") {
+			return Reset{}, refuse(http.StatusConflict, "twin-moved", "The twin moved since it was read at "+orNone(twin)+
+				"; nothing was pushed. Ask again to read it afresh.")
+		}
+		return Reset{}, refuse(http.StatusBadGateway, "push-failed", "The push to the twin failed: "+forge.ShortDetail(text))
+	}
+	s.record(ctx, id, forge.Succeeded, nil)
+	at := time.Now().UTC()
+	r := Reset{RepositoryID: id, Kind: kind, PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),
+		Reason: strings.TrimSpace(reason)}
+	p := store.InsertBackupResetParams{ID: repositories.NewID(), RepositoryID: id, Kind: kind, PushedSha: ours,
+		DecidedBy: actor, DecidedAt: pgtype.Timestamptz{Time: at, Valid: true}, Reason: r.Reason}
+	if twin != "" {
+		r.TwinShaBefore = &twin
+		p.TwinShaBefore = pgtype.Text{String: twin, Valid: true}
+	}
+	if err := store.New(s.Rows.DB).InsertBackupReset(ctx, p); err != nil {
+		// The twin has moved already: the reset stands, only its record is lost.
+		s.Log.Error("the backup reset could not be recorded", "repository", id, "error", err)
+	}
+	s.Log.Info("backup twin reset", "repository", id, "kind", kind, "by", actor, "from", orNone(twin), "to", ours, "reason", r.Reason)
+	return r, nil
+}
+
+func orNone(sha string) string {
+	if sha == "" {
+		return "(no main)"
+	}
+	return sha
+}
+
+// classify says where the twin's main stands against ours, both known and
+// different: the twin's commits are fetched into a scratch repository that
+// borrows this host's objects, so the bare itself gets nothing.
+func (s *Service) classify(ctx context.Context, t target, ours, twin string) (string, error) {
+	sc, err := s.scratch(ctx, t)
+	if err != nil {
+		return "", err
+	}
+	defer sc.discard()
+	if _, err := s.Git.Run(ctx, sc.dir, "fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options", t.url,
+		"+refs/heads/"+t.branch+":refs/qits-probe/twin"); err != nil {
+		return "", refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be fetched: "+forge.ShortDetail(err.Error()))
+	}
+	if code, _, err := sc.git(ctx, "merge-base", "--is-ancestor", twin, ours); err != nil {
+		return "", err
+	} else if code == 0 {
+		return FastForward, nil
+	}
+	if code, _, err := sc.git(ctx, "merge-base", "--is-ancestor", ours, twin); err != nil {
+		return "", err
+	} else if code == 0 {
+		return "", refuse(http.StatusConflict, "twin-ahead", "The twin is ahead: its "+t.branch+" at "+twin+" contains ours at "+ours+
+			". Nothing was pushed; the twin holds commits the platform does not have.")
+	}
+	code, base, err := sc.git(ctx, "merge-base", ours, twin)
+	switch {
+	case err != nil:
+		return "", err
+	case code == 0:
+		return "", refuse(http.StatusConflict, "twin-diverged", "The twin has diverged: its "+t.branch+" at "+twin+" and ours at "+ours+
+			" share "+strings.TrimSpace(base)+". Nothing was pushed; only unrelated history is reset.")
+	}
+	return UnrelatedReset, nil
+}
+
+// scratchRepo is an empty bare repository that reads the bare's objects
+// through alternates, for what a twin sends.
+type scratchRepo struct {
+	dir string
+	bin string
+}
+
+func (s *Service) scratch(ctx context.Context, t target) (*scratchRepo, error) {
+	dir, err := os.MkdirTemp("", "qits-backup-probe-")
+	if err != nil {
+		return nil, err
+	}
+	sc := &scratchRepo{dir: dir, bin: s.Git.Bin}
+	if code, out, err := sc.git(ctx, "init", "--bare", "--quiet", dir); err != nil || code != 0 {
+		sc.discard()
+		return nil, errors.Join(err, errors.New("git init: "+out))
+	}
+	objects, err := filepath.Abs(filepath.Join(t.repo.Dir, "objects"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(dir, "objects", "info", "alternates"), []byte(objects+"\n"), 0o600)
+	}
+	if err != nil {
+		sc.discard()
+		return nil, err
+	}
+	return sc, nil
+}
+
+func (sc *scratchRepo) discard() { _ = os.RemoveAll(sc.dir) }
+
+// git runs a local git verb in the scratch repository. It answers the exit
+// code; err is only a git that could not run, or an exit above 1.
+func (sc *scratchRepo) git(ctx context.Context, args ...string) (int, string, error) {
+	cmd := exec.CommandContext(ctx, sc.bin, args...)
+	cmd.Dir = sc.dir
+	cmd.Env = append(gitrepo.BaseEnv(), "GIT_DIR="+sc.dir)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, out.String(), nil
+	case errors.As(err, &exit) && exit.ExitCode() == 1:
+		return 1, out.String(), nil
+	case errors.As(err, &exit):
+		return exit.ExitCode(), out.String(), errors.New("git " + args[0] + " failed [" + strconv.Itoa(exit.ExitCode()) + "]: " + strings.TrimSpace(out.String()))
+	}
+	return -1, out.String(), err
+}
+
+// Resets are id's backup resets, newest first.
+func (s *Service) Resets(ctx context.Context, id string) ([]Reset, error) {
+	if _, err := s.Rows.Get(ctx, id); err != nil {
+		return nil, err
+	}
+	list, err := store.New(s.Rows.DB).ListBackupResets(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Reset, 0, len(list))
+	for _, r := range list {
+		x := Reset{RepositoryID: r.RepositoryID, Kind: r.Kind, PushedSha: r.PushedSha, DecidedBy: r.DecidedBy,
+			DecidedAt: events.JavaInstant(r.DecidedAt.Time), Reason: r.Reason}
+		if r.TwinShaBefore.Valid {
+			x.TwinShaBefore = &r.TwinShaBefore.String
+		}
+		out = append(out, x)
+	}
+	return out, nil
+}
+
+// Status is how main stands against the twin (qits-projects'
+// SyncStatusDto). Ahead and Behind are null when they could not be counted.
+type Status struct {
+	Branch          string `json:"branch"`
+	RemoteReachable bool   `json:"remoteReachable"`
+	RemoteExists    bool   `json:"remoteExists"`
+	Ahead           *int   `json:"ahead"`
+	Behind          *int   `json:"behind"`
+}
+
+// SyncStatus says how far this host's main is ahead of and behind the
+// twin's (qits-projects' RepositoryService.syncStatus). An unreachable twin
+// is remoteReachable false; no twin, or no main on either side, is
+// remoteExists false.
+func (s *Service) SyncStatus(ctx context.Context, id string) (Status, error) {
+	t, err := s.target(ctx, id)
+	switch {
+	case t.row.ID == "" && errors.Is(err, errNothing):
+		return Status{}, repositories.ErrNotFound
+	case t.row.ID == "":
+		return Status{}, err
+	}
+	st := Status{Branch: t.branch, RemoteReachable: true}
+	if t.repo == nil {
+		t.repo = s.Repos.Open(id)
+	}
+	if t.repo != nil && st.Branch == "" {
+		st.Branch, _ = mainBranch(ctx, t.repo, t.row)
+	}
+	if errors.Is(err, errNothing) || t.repo == nil || st.Branch == "" {
+		return st, nil
+	}
+	if err != nil {
+		st.RemoteReachable = false
+		return st, nil
+	}
+	mainRef := "refs/heads/" + t.branch
+	local, err := t.repo.RefSHA(ctx, mainRef)
+	if err != nil {
+		return Status{}, err
+	}
+	if local == "" {
+		return st, nil
+	}
+	refs, err := s.Git.LsRemote(ctx, t.repo.Dir, t.url, mainRef)
+	if err != nil {
+		st.RemoteReachable = false
+		return st, nil
+	}
+	remote := refs[mainRef]
+	if remote == "" {
+		return st, nil
+	}
+	st.RemoteExists = true
+	if remote == local {
+		zero := 0
+		st.Ahead, st.Behind = &zero, &zero
+		return st, nil
+	}
+	st.Ahead, st.Behind = s.count(ctx, t, remote, local)
+	return st, nil
+}
+
+// count is how many commits local has that remote has not, and the other
+// way round; nil when they could not be counted.
+func (s *Service) count(ctx context.Context, t target, remote, local string) (ahead, behind *int) {
+	sc, err := s.scratch(ctx, t)
+	if err != nil {
+		return nil, nil
+	}
+	defer sc.discard()
+	if _, err := s.Git.Run(ctx, sc.dir, "fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options", t.url,
+		"+refs/heads/"+t.branch+":refs/qits-probe/twin"); err != nil {
+		return nil, nil
+	}
+	code, out, err := sc.git(ctx, "rev-list", "--left-right", "--count", remote+"..."+local)
+	fields := strings.Fields(out)
+	if err != nil || code != 0 || len(fields) != 2 {
+		return nil, nil
+	}
+	b, err1 := strconv.Atoi(fields[0])
+	a, err2 := strconv.Atoi(fields[1])
+	if err1 != nil || err2 != nil {
+		return nil, nil
+	}
+	return &a, &b
+}

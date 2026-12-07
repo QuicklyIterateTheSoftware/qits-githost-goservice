@@ -20,8 +20,9 @@ var entityDocs = entitydocs.Options{
 		"repository_name": entitydocs.Projection("qits-projects:RepositoryName"),
 		"repository_names_revision": entitydocs.Technical("Revision and lock row ordering qits-projects' " +
 			"name-set writes so a stale or duplicated PUT changes nothing; sync bookkeeping, not product data"),
-		"repository_loc":        entitydocs.Domain("getLoc", "listLoc").Through(loc.Summary{}),
-		"repository_protection": entitydocs.Domain("listRepositories"),
+		"repository_loc":          entitydocs.Domain("getLoc", "listLoc").Through(loc.Summary{}),
+		"repository_protection":   entitydocs.Domain("listRepositories"),
+		"repository_backup_reset": entitydocs.Technical("Backup twin resets; the APIs that hand them out come with qits-3386's backup APIs"),
 		"repository": entitydocs.Domain("listRepositoryRecords", "getRepositoryRecord",
 			"listProjectRepositoryRecords", "resolveRepositoryRecordName").Through(repositories.Repository{}),
 	},

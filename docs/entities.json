@@ -63,6 +63,16 @@
       ]
     },
     {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryBackupReset",
+      "table": "repository_backup_reset",
+      "marking": "technical",
+      "reason": "Backup twin resets; the APIs that hand them out come with qits-3386's backup APIs",
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [],
+      "operations": []
+    },
+    {
       "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryLoc",
       "table": "repository_loc",
       "marking": "domain",
