@@ -526,6 +526,82 @@ components:
           type:
           - string
           - "null"
+    BackupScheduled:
+      type: object
+      description: "A backup of one repository was queued (qits-projects' BackupSyncRequest.Response)."
+      properties:
+        repositoryId:
+          type: string
+        scheduled:
+          type: boolean
+    ProjectBackupScheduled:
+      type: object
+      description: "Backups of a project's repositories were queued (qits-projects' BackupSyncProjectRequest.Response)."
+      properties:
+        projectId:
+          type: string
+        scheduled:
+          type: integer
+          description: How many repositories with a backup twin were queued
+    BackupResetRequest:
+      type: object
+      description: Why the backup twin's main may be replaced.
+      properties:
+        reason:
+          type: string
+    RepositoryBackupReset:
+      type: object
+      description: "One reset of a repository's backup twin (qits-projects' RepositoryBackupResetDto)."
+      properties:
+        repositoryId:
+          type: string
+        kind:
+          type: string
+          enum:
+          - FAST_FORWARD
+          - UNRELATED_RESET
+        twinShaBefore:
+          type:
+          - string
+          - "null"
+          description: "The twin's main before the reset; null when it had none"
+        pushedSha:
+          type: string
+        decidedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+        reason:
+          type: string
+    RepositoryBackupResets:
+      type: object
+      description: "A repository's backup twin resets, newest first."
+      properties:
+        resets:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositoryBackupReset"
+    SyncStatus:
+      type: object
+      description: "How the repository's main stands against its backup twin's (qits-projects' SyncStatusDto)."
+      properties:
+        branch:
+          type: string
+        remoteReachable:
+          type: boolean
+        remoteExists:
+          type: boolean
+        ahead:
+          type:
+          - integer
+          - "null"
+          description: "Commits main has that the twin's has not; null when they could not be counted"
+        behind:
+          type:
+          - integer
+          - "null"
+          description: "Commits the twin's main has that ours has not; null when they could not be counted"
     PrimitiveError:
       type: object
       properties:
@@ -2408,6 +2484,262 @@ paths:
               schema: {}
       tags:
       - Repository Browse Resource
+  /githost/api/repositories/{repoId}/backup-sync:
+    post:
+      summary: Back this repository up to its backup twin now
+      description: "Queues the backup a push triggers, debounced per repository: main\
+        \ and every tag to the row's backup url. The outcome lands on the repository's\
+        \ lastBackup. A repository without a twin is accepted and does nothing."
+      operationId: backupSyncRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupScheduled"
+        "400":
+          description: A malformed repository id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and makes the backups."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Backup Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+  /githost/api/projects/{project}/repositories/backup-sync:
+    post:
+      summary: Back every repository of this project up to its backup twin now
+      description: "Queues a backup of each repository of the project that has a backup\
+        \ twin, debounced per repository. Each outcome lands on its repository's lastBackup."
+      operationId: backupSyncProjectRepositories
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      responses:
+        "202":
+          description: Queued; the body says how many
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectBackupScheduled"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and makes the backups."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Backup Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+  /githost/api/repositories/{repoId}/backup-reset:
+    post:
+      summary: Reset this repository's backup twin whose main the backup cannot push to
+      description: "Reads the twin's main and pushes ours onto it, atomically and under\
+        \ the repository's backup lock. A twin with no main, at ours or behind ours is\
+        \ fast-forwarded (FAST_FORWARD, no force). A twin whose main shares no commit\
+        \ with ours has its main force-updated under a lease on the sha read, tags without\
+        \ force (UNRELATED_RESET). A twin ahead of ours or diverged from a common base is\
+        \ refused and nothing is pushed. Only a person (a person's qits CLI token holding\
+        \ qits:admin or qits:admin-agent), the project's own delivery desk (recorded under\
+        \ its subject) or qits:system. Other bearers answer 403."
+      operationId: backupResetRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupResetRequest"
+        required: true
+      responses:
+        "200":
+          description: The twin's main is ours now
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryBackupReset"
+        "400":
+          description: "A missing or blank reason, or a malformed body (bad-request)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "403":
+          description: "Neither a verified person, this project's delivery desk nor qits:system (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows); no backup twin (no-backup-twin);\
+            \ a twin url this host does not push to (no-backup-target); no main on this host (no-main);\
+            \ the twin is ahead (twin-ahead) or diverged (twin-diverged), nothing pushed; or the twin\
+            \ moved between the read and the push (twin-moved)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "502":
+          description: "The twin could not be read (twin-unreadable) or the push failed (push-failed)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+      tags:
+      - Repository Backup Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+  /githost/api/repositories/{repoId}/backup-resets:
+    get:
+      summary: The resets of this repository's backup twin, newest first
+      description: "Every backup-reset that pushed: its kind, the twin's main before and\
+        \ after, who decided, when and why. A refused reset is not listed."
+      operationId: listRepositoryBackupResets
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: The resets
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryBackupResets"
+        "400":
+          description: A malformed repository id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Backup Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+        - qits:system
+  /githost/api/repositories/{repoId}/sync-status:
+    get:
+      summary: How the repository's main stands against its backup twin's
+      description: "remoteReachable is false when the twin could not be read; remoteExists\
+        \ is false without a twin or without main on either side; ahead and behind count\
+        \ commits."
+      operationId: getRepositorySyncStatus
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SyncStatus"
+        "400":
+          description: A malformed repository id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Backup Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+        - qits:system
   /githost/api/repository-records:
     get:
       summary: "Every repository row, by project, then name"

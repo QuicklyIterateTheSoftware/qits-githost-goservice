@@ -63,6 +63,25 @@ type Config struct {
 	DBRetryDeadline time.Duration
 	// Follow is the copy of qits-projects' repository rows (qits-3384).
 	Follow Follow
+	// Backup is the push of every repository to its backup twin (qits-3386).
+	Backup Backup
+}
+
+// Backup configures the backup of repositories to their twins on an
+// outside forge (qits-projects' qits.projects.backup.*).
+type Backup struct {
+	// Enabled turns the backups on: the pushes, the sweep and the twin
+	// check (QITS_GITHOST_BACKUP_ENABLED, default true).
+	Enabled bool
+	// Interval is how often every repository with a twin is backed up
+	// (QITS_GITHOST_BACKUP_INTERVAL, default 1h).
+	Interval time.Duration
+	// Debounce is how long a backup waits for the rest of a push
+	// (QITS_GITHOST_BACKUP_DEBOUNCE, default 2s).
+	Debounce time.Duration
+	// TwinCheckTimeout bounds the probe of a twin before its url is stored
+	// (QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT, default 30s).
+	TwinCheckTimeout time.Duration
 }
 
 // Follow configures the follow of qits-projects' repository rows: until the
@@ -90,6 +109,12 @@ type Bootstrap struct {
 
 // ReposDir is where the bare repositories live: <DataDir>/repositories.
 func (c Config) ReposDir() string { return filepath.Join(c.DataDir, "repositories") }
+
+// CredentialsFile is git's credential store for the outside forge, which
+// the remote sign-in fills: <DataDir>/credentials/git-credentials.
+func (c Config) CredentialsFile() string {
+	return filepath.Join(c.DataDir, "credentials", "git-credentials")
+}
 
 // StateDir is the scratch for hooks and pushes: <DataDir>/state.
 func (c Config) StateDir() string { return filepath.Join(c.DataDir, "state") }
@@ -146,6 +171,18 @@ func Load() (Config, error) {
 	c.Follow.ProjectsURL = origin(os.Getenv("QITS_PROJECTS_URL"), "projects", os.Getenv("QITS_DOMAIN"))
 	if c.Follow.Enabled && c.Follow.ProjectsURL == "" {
 		return c, fmt.Errorf("QITS_GITHOST_FOLLOW_ENABLED is true, but there is no QITS_PROJECTS_URL or QITS_DOMAIN to reach qits-projects")
+	}
+	if c.Backup.Enabled, err = boolean("QITS_GITHOST_BACKUP_ENABLED", true); err != nil {
+		return c, err
+	}
+	if c.Backup.Interval, err = duration("QITS_GITHOST_BACKUP_INTERVAL", time.Hour); err != nil {
+		return c, err
+	}
+	if c.Backup.Debounce, err = duration("QITS_GITHOST_BACKUP_DEBOUNCE", 2*time.Second); err != nil {
+		return c, err
+	}
+	if c.Backup.TwinCheckTimeout, err = duration("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", 30*time.Second); err != nil {
+		return c, err
 	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
 		return c, err

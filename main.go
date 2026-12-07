@@ -24,9 +24,11 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
 	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
@@ -152,14 +154,29 @@ func run(ctx context.Context, listening func(net.Addr)) error {
 	}
 	go repacker.Run(ctx)
 
+	// The backups to the twins on the outside forge (qits-3386), idle
+	// while the follow runs: qits-projects backs up until the cutover.
+	fg := &forge.Git{Bin: cfg.Git, Credentials: cfg.CredentialsFile()}
+	if err := fg.Prepare(); err != nil {
+		return err
+	}
+	backups := &backup.Service{
+		Rows: &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}, Repos: repos, Git: fg,
+		Enabled: cfg.Backup.Enabled, Paused: func() bool { return cfg.Follow.Enabled },
+		Debounce: cfg.Backup.Debounce, Log: log,
+	}
+	go backups.Run(ctx, cfg.Backup.Interval)
+
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
 		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
-		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker}},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker, backups}},
 		Follow:    follower,
+		Forge:     fg,
+		Backups:   backups,
 		Log:       log,
 	}
 	if follower != nil {

@@ -3,6 +3,7 @@ package contracts
 import (
 	"testing"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-integrations-golib/entitydocs"
@@ -22,7 +23,7 @@ var entityDocs = entitydocs.Options{
 			"name-set writes so a stale or duplicated PUT changes nothing; sync bookkeeping, not product data"),
 		"repository_loc":          entitydocs.Domain("getLoc", "listLoc").Through(loc.Summary{}),
 		"repository_protection":   entitydocs.Domain("listRepositories"),
-		"repository_backup_reset": entitydocs.Technical("Backup twin resets; the APIs that hand them out come with qits-3386's backup APIs"),
+		"repository_backup_reset": entitydocs.Domain("listRepositoryBackupResets", "backupResetRepository").Through(backup.Reset{}),
 		"repository": entitydocs.Domain("listRepositoryRecords", "getRepositoryRecord",
 			"listProjectRepositoryRecords", "resolveRepositoryRecordName").Through(repositories.Repository{}),
 	},

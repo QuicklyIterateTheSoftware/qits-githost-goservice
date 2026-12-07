@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
-	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
 // Git runs git verbs against a forge.
@@ -96,7 +95,8 @@ func (g *Git) Prepare() error {
 // Check refuses a url git must not be handed: it must be a plain url on an
 // allowed protocol with a host, and no user, password, query or fragment.
 func (g *Git) Check(raw string) error {
-	if !wrapper.SafeURL(raw) || strings.TrimSpace(raw) != raw {
+	if raw == "" || strings.TrimSpace(raw) != raw || strings.HasPrefix(raw, "-") ||
+		strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return ErrTarget
 	}
 	u, err := url.Parse(raw)

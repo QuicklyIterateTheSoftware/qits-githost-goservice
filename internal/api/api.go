@@ -3,6 +3,7 @@
 package api
 
 import (
+	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/browse"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/records"
@@ -16,4 +17,5 @@ var Routes = []server.Routes{
 	refs.Register,
 	records.Register,
 	catalog.Register,
+	backups.Register,
 }

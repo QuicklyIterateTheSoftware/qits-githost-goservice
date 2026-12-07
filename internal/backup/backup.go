@@ -32,7 +32,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
-	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
 // Service backs repositories up to their twins.
@@ -249,7 +248,7 @@ func mainBranch(ctx context.Context, repo *gitrepo.Repo, row repositories.Reposi
 		}
 		branch = b
 	}
-	if !wrapper.BranchName(branch) {
+	if !gitrepo.BranchName(branch) {
 		return "", fmt.Errorf("the main branch %q is not a branch name git takes", branch)
 	}
 	return branch, nil
