@@ -602,6 +602,35 @@ components:
           - integer
           - "null"
           description: "Commits the twin's main has that ours has not; null when they could not be counted"
+    RepositoryArchive:
+      type: object
+      description: "What an archive or unarchive did (qits-projects' RepositoryArchiveDto)."
+      properties:
+        outcome:
+          type: string
+          enum:
+          - requested
+          - unchanged
+        archived:
+          type: boolean
+        branch:
+          type:
+          - string
+          - "null"
+        commit:
+          type:
+          - string
+          - "null"
+        releaseRequestId:
+          type:
+          - string
+          - "null"
+        qualifiedId:
+          type:
+          - string
+          - "null"
+        detail:
+          type: string
     PrimitiveError:
       type: object
       properties:
@@ -2796,6 +2825,180 @@ paths:
       - SecurityScheme:
         - qits:admin
         - qits:admin-agent
+        - qits:system
+  /githost/api/repositories/{repoId}/archive:
+    post:
+      summary: Archive a repository through its release request
+      description: "Asks for repository.archived: true in the repository's .config/qits/repository.yml; an absent file is created. Never a push to main: reads .config/qits/repository.yml at\
+        \ main; when it already says what was asked the answer is 200 with outcome unchanged\
+        \ and nothing is opened. Otherwise the file is edited as text, comments and every\
+        \ other key kept, and refused with 422 (ARCHIVE_EDIT_REFUSED, nothing written) when\
+        \ the result would change anything but repository.archived or the file cannot be\
+        \ edited safely. The branch archive/<name> is created at main or fast-forwarded to it\
+        \ (a branch that diverged from main is a 409), the edit committed onto it as\
+        \ chore(platform): archive <name>, and the branch asked onto the repository's release\
+        \ request: 202 with outcome requested. The delivery desk acts in its own project only."
+      operationId: archiveRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          description: The edit is committed on the branch and the branch is on a release request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryArchive"
+        "200":
+          description: "main already says repository.archived: true; nothing was opened"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryArchive"
+        "400":
+          description: A malformed repository id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "403":
+          description: The delivery desk naming another project's repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows); the repository has no name (no-name)\
+            \ or a main branch git does not take (bad-main-branch); the branch diverged from main (branch-diverged)\
+            \ or moved during the write (branch-moved)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: The file cannot be edited safely; nothing was written (ARCHIVE_EDIT_REFUSED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "502":
+          description: "The git host has no main (no-main), or the release request could not be asked for (release-request-failed)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "503":
+          description: "This host cannot ask for release requests yet (release-requests-unavailable); nothing was written"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+      tags:
+      - Repository Archive Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
+        - qits:system
+  /githost/api/repositories/{repoId}/unarchive:
+    post:
+      summary: Unarchive a repository through its release request
+      description: "Asks for repository.archived to be removed from the repository's .config/qits/repository.yml; a file that is absent or does not say archived: true is already unarchived. Never a push to main: reads .config/qits/repository.yml at\
+        \ main; when it already says what was asked the answer is 200 with outcome unchanged\
+        \ and nothing is opened. Otherwise the file is edited as text, comments and every\
+        \ other key kept, and refused with 422 (ARCHIVE_EDIT_REFUSED, nothing written) when\
+        \ the result would change anything but repository.archived or the file cannot be\
+        \ edited safely. The branch unarchive/<name> is created at main or fast-forwarded to it\
+        \ (a branch that diverged from main is a 409), the edit committed onto it as\
+        \ chore(platform): unarchive <name>, and the branch asked onto the repository's release\
+        \ request: 202 with outcome requested. The delivery desk acts in its own project only."
+      operationId: unarchiveRepository
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "202":
+          description: The edit is committed on the branch and the branch is on a release request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryArchive"
+        "200":
+          description: "main does not say repository.archived: true; nothing was opened"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryArchive"
+        "400":
+          description: A malformed repository id
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "403":
+          description: The delivery desk naming another project's repository
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on (githost-follows); the repository has no name (no-name)\
+            \ or a main branch git does not take (bad-main-branch); the branch diverged from main (branch-diverged)\
+            \ or moved during the write (branch-moved)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: The file cannot be edited safely; nothing was written (ARCHIVE_EDIT_REFUSED)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "502":
+          description: "The git host has no main (no-main), or the release request could not be asked for (release-request-failed)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "503":
+          description: "This host cannot ask for release requests yet (release-requests-unavailable); nothing was written"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+      tags:
+      - Repository Archive Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
         - qits:system
   /githost/api/repository-records:
     get:
