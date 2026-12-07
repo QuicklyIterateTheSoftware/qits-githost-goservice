@@ -30,7 +30,34 @@ var (
 	MachineRole = "qits:system"
 	// AgentRole may also read a branch.
 	AgentRole = "qits:agent"
+	// AdminRole, AdminAgentRole, DeskAdminRole and DeskRole are the people's
+	// and the agents' roles qits-projects' repository writes name.
+	AdminRole      = "qits:admin"
+	AdminAgentRole = "qits:admin-agent"
+	DeskAdminRole  = "qits:desk-admin"
+	// DeskRole is a project's delivery desk, bound to its token's project
+	// claim (IsDesk, CoversProject).
+	DeskRole = "qits:desk"
 )
+
+// ProjectClaim is the claim naming the project a token may act in; "*"
+// covers every project.
+const ProjectClaim = "project"
+
+// IsDesk reports a delivery desk: qits:desk without a wider role
+// (qits-projects' AgentAccess.isDesk). A desk acts in its own project only.
+func (i *Identity) IsDesk() bool {
+	return i.HasRole(DeskRole) && !i.HasAny([]string{AdminRole, AdminAgentRole, MachineRole})
+}
+
+// CoversProject reports whether the token's project claim covers project.
+func (i *Identity) CoversProject(project string) bool {
+	if i == nil || project == "" {
+		return false
+	}
+	claim, _ := i.Payload[ProjectClaim].(string)
+	return claim == "*" || claim == project
+}
 
 // ClientRolePrefix is the prefix of an idp client's self-role.
 const ClientRolePrefix = "clients/"

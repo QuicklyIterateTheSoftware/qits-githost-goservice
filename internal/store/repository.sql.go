@@ -74,6 +74,30 @@ func (q *Queries) GetRepository(ctx context.Context, id string) (GetRepositoryRo
 	return i, err
 }
 
+const heldShortSlugs = `-- name: HeldShortSlugs :many
+select short_slug::text from repository where short_slug is not null order by short_slug
+`
+
+func (q *Queries) HeldShortSlugs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.Query(ctx, heldShortSlugs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var short_slug string
+		if err := rows.Scan(&short_slug); err != nil {
+			return nil, err
+		}
+		items = append(items, short_slug)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectRepositories = `-- name: ListProjectRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
        r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
@@ -204,6 +228,18 @@ func (q *Queries) ListRepositories(ctx context.Context) ([]ListRepositoriesRow, 
 	return items, nil
 }
 
+const lockProjectRepositories = `-- name: LockProjectRepositories :exec
+select pg_advisory_xact_lock(hashtext('qits-githost.repositories'), hashtext($1::text))
+`
+
+// Holds the writes to a project's repositories (create, adopt, rename) one
+// at a time until the transaction ends, so a name is checked and taken in
+// one step.
+func (q *Queries) LockProjectRepositories(ctx context.Context, projectID string) error {
+	_, err := q.db.Exec(ctx, lockProjectRepositories, projectID)
+	return err
+}
+
 const namesOfRepositories = `-- name: NamesOfRepositories :many
 select repository_id, name from repository_name
 where repository_id = any($1::text[])
@@ -255,6 +291,71 @@ func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (string, err
 	var project_id string
 	err := row.Scan(&project_id)
 	return project_id, err
+}
+
+const setRepositoryCatalog = `-- name: SetRepositoryCatalog :execrows
+update repository set component = $2, archetype = $3, archived = $4, backup_url = $5, config_warning = $6,
+    updated_at = now()
+where id = $1
+`
+
+type SetRepositoryCatalogParams struct {
+	ID            string
+	Component     pgtype.Text
+	Archetype     pgtype.Text
+	Archived      bool
+	BackupUrl     pgtype.Text
+	ConfigWarning pgtype.Text
+}
+
+// What a reconcile of the wrapper's catalog writes on a row.
+func (q *Queries) SetRepositoryCatalog(ctx context.Context, arg SetRepositoryCatalogParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRepositoryCatalog,
+		arg.ID,
+		arg.Component,
+		arg.Archetype,
+		arg.Archived,
+		arg.BackupUrl,
+		arg.ConfigWarning,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRepositoryMainBranch = `-- name: SetRepositoryMainBranch :execrows
+update repository set main_branch = $2, updated_at = now() where id = $1
+`
+
+type SetRepositoryMainBranchParams struct {
+	ID         string
+	MainBranch pgtype.Text
+}
+
+func (q *Queries) SetRepositoryMainBranch(ctx context.Context, arg SetRepositoryMainBranchParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRepositoryMainBranch, arg.ID, arg.MainBranch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setRepositoryName = `-- name: SetRepositoryName :execrows
+update repository set name = $2, updated_at = now() where id = $1
+`
+
+type SetRepositoryNameParams struct {
+	ID   string
+	Name pgtype.Text
+}
+
+func (q *Queries) SetRepositoryName(ctx context.Context, arg SetRepositoryNameParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRepositoryName, arg.ID, arg.Name)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setShortSlug = `-- name: SetShortSlug :execrows

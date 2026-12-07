@@ -68,3 +68,24 @@ select id from repository where short_slug = $1;
 
 -- name: SetShortSlug :execrows
 update repository set short_slug = $2, updated_at = now() where id = $1;
+
+-- name: LockProjectRepositories :exec
+-- Holds the writes to a project's repositories (create, adopt, rename) one
+-- at a time until the transaction ends, so a name is checked and taken in
+-- one step.
+select pg_advisory_xact_lock(hashtext('qits-githost.repositories'), hashtext(sqlc.arg(project_id)::text));
+
+-- name: SetRepositoryName :execrows
+update repository set name = $2, updated_at = now() where id = $1;
+
+-- name: SetRepositoryMainBranch :execrows
+update repository set main_branch = $2, updated_at = now() where id = $1;
+
+-- name: SetRepositoryCatalog :execrows
+-- What a reconcile of the wrapper's catalog writes on a row.
+update repository set component = $2, archetype = $3, archived = $4, backup_url = $5, config_warning = $6,
+    updated_at = now()
+where id = $1;
+
+-- name: HeldShortSlugs :many
+select short_slug::text from repository where short_slug is not null order by short_slug;

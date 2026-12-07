@@ -131,3 +131,35 @@ func TestRequireAnswersByRole(t *testing.T) {
 		t.Fatalf("idp down: %d", w.Code)
 	}
 }
+
+// A desk is qits:desk without a wider role, and its project claim covers its
+// own project, or every project with "*".
+func TestDeskIsBoundToItsProject(t *testing.T) {
+	a, idp := authenticator(t)
+	identify := func(roles []string, claims map[string]any) *access.Identity {
+		id, err := a.Identify(request("Bearer " + idp.Mint(t, roles, claims)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	desk := identify([]string{"qits:desk", "qits:desk-admin"}, map[string]any{"project": "p1"})
+	if !desk.IsDesk() || !desk.CoversProject("p1") || desk.CoversProject("p2") || desk.CoversProject("") {
+		t.Fatal("a desk of p1")
+	}
+	if !identify([]string{"qits:desk"}, map[string]any{"project": "*"}).CoversProject("p2") {
+		t.Fatal("a desk of every project")
+	}
+	if identify([]string{"qits:desk"}, nil).CoversProject("p1") {
+		t.Fatal("a desk with no project claim covers none")
+	}
+	for _, wider := range []string{"qits:admin", "qits:admin-agent", "qits:system"} {
+		if identify([]string{"qits:desk", wider}, nil).IsDesk() {
+			t.Fatalf("%s is no desk", wider)
+		}
+	}
+	var none *access.Identity
+	if none.IsDesk() || none.CoversProject("p1") {
+		t.Fatal("no identity")
+	}
+}
