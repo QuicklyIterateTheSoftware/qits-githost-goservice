@@ -335,12 +335,20 @@ func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o := &odb{repo: repo}
-	id, found := resolve(ctx, o, req.SHA)
+	id, found, err := resolve(ctx, o, req.SHA)
+	if err != nil {
+		h.d.Fail(w, "tag", err)
+		return
+	}
 	if !found {
 		notFound(w, "no-such-object", req.SHA)
 		return
 	}
-	commit, kind := commitOf(ctx, o, id)
+	commit, kind, err := commitOf(ctx, o, id)
+	if err != nil {
+		h.d.Fail(w, "tag", err)
+		return
+	}
 	if kind != isCommit {
 		badRequest(w, "sha does not name a commit: "+req.SHA)
 		return
@@ -508,7 +516,11 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	if req.Parent != nil {
 		parentID = *req.Parent
 	}
-	parent, kind := commitOf(ctx, o, parentID)
+	parent, kind, err := commitOf(ctx, o, parentID)
+	if err != nil {
+		h.d.Fail(w, "commit", err)
+		return
+	}
 	switch kind {
 	case isMissing:
 		notFound(w, "no-such-commit", parentID)
@@ -597,7 +609,11 @@ func (h *handler) branch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o := &odb{repo: repo}
-	tip, kind := commitOf(ctx, o, sha)
+	tip, kind, err := commitOf(ctx, o, sha)
+	if err != nil {
+		h.d.Fail(w, "branch read", err)
+		return
+	}
 	if kind != isCommit {
 		h.d.Fail(w, "branch read", errors.New(ref+" names no commit"))
 		return
@@ -636,7 +652,14 @@ func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
 		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
-	if head, err := repo.HeadRef(ctx); err == nil && head == ref {
+	// symbolic-ref exits 1 for a detached HEAD, which names no branch;
+	// anything else is a fault, never a reason to delete.
+	head, err := repo.HeadRef(ctx)
+	if err != nil && gitrepo.ExitCode(err) != 1 {
+		h.d.Fail(w, "branch delete", err)
+		return
+	}
+	if err == nil && head == ref {
 		conflictBody(w, "protected-branch", ref+" is this repository's default branch")
 		return
 	}
@@ -700,17 +723,29 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o := &odb{repo: repo}
-	contained, ok := resolve(ctx, o, commit)
+	contained, ok, err := resolve(ctx, o, commit)
+	if err != nil {
+		h.d.Fail(w, "contains", err)
+		return
+	}
 	if !ok {
 		notFound(w, "no-such-commit", commit)
 		return
 	}
-	container, ok := resolve(ctx, o, in)
+	container, ok, err := resolve(ctx, o, in)
+	if err != nil {
+		h.d.Fail(w, "contains", err)
+		return
+	}
 	if !ok {
 		notFound(w, "no-such-commit", in)
 		return
 	}
-	a, kind := commitOf(ctx, o, contained)
+	a, kind, err := commitOf(ctx, o, contained)
+	if err != nil {
+		h.d.Fail(w, "contains", err)
+		return
+	}
 	switch kind {
 	case isMissing:
 		notFound(w, "no-such-commit", commit)
@@ -719,7 +754,11 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "commit does not name a commit: "+commit)
 		return
 	}
-	b, kind := commitOf(ctx, o, container)
+	b, kind, err := commitOf(ctx, o, container)
+	if err != nil {
+		h.d.Fail(w, "contains", err)
+		return
+	}
 	switch kind {
 	case isMissing:
 		notFound(w, "no-such-commit", in)

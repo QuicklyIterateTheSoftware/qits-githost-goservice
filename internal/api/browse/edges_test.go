@@ -66,7 +66,8 @@ func TestMissingObjectsAreA500(t *testing.T) {
 }
 
 // A packed-refs file git cannot parse makes every ref read fail: the reads
-// that need a ref answer 500, and a detached HEAD has no default branch.
+// that need a ref answer 500, a detached HEAD included (qits-3358: it was a
+// 404, as if HEAD named nothing).
 func TestUnreadableRefsAreA500(t *testing.T) {
 	f := start(t, nil)
 	symbolic := "00000000-0000-4000-8000-0000000000b2"
@@ -93,7 +94,9 @@ func TestUnreadableRefsAreA500(t *testing.T) {
 			}
 		}
 	}
-	f.wantError(t, api+detached+"/tree", 404, "no-such-rev")
+	if res, body := f.get(t, api+detached+"/tree"); res.StatusCode != 500 {
+		t.Errorf("detached tree: %d %s, want 500", res.StatusCode, body)
+	}
 }
 
 // A git that cannot run at all is a 500 everywhere, the list included.
@@ -261,5 +264,41 @@ func TestTheLocListReadsStrictly(t *testing.T) {
 	f.Deps.DB = failingNewest{f.Deps.DB}
 	if res, body := f.get(t, "/githost/api/loc?repositoryId="+c); res.StatusCode != 500 {
 		t.Fatalf("newest: %d %s", res.StatusCode, body)
+	}
+}
+
+// A rev that is not there is a 404; a commit that no longer inflates or a
+// ref directory the service cannot read is a 500 (qits-3358: both were a
+// 404, as if the rev were not there).
+func TestAFaultBehindARevIsA500(t *testing.T) {
+	f := start(t, nil)
+	corrupt := "00000000-0000-4000-8000-0000000000c1"
+	refs := "00000000-0000-4000-8000-0000000000c2"
+	for _, id := range []string{corrupt, refs} {
+		f.create(t, id)
+	}
+	tip := f.pushToDisk(t, f.worktree(t), corrupt, map[string]string{"a.txt": "a\n"})
+	f.pushToDisk(t, f.worktree(t), refs, map[string]string{"a.txt": "a\n"})
+	f.wantError(t, api+corrupt+"/tree?rev=nothing", 404, "no-such-rev")
+
+	object := filepath.Join(f.Deps.Repos.Path(corrupt), "objects", tip[:2], tip[2:])
+	_ = os.Chmod(object, 0o644)
+	if err := os.WriteFile(object, []byte("not zlib"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	heads := filepath.Join(f.Deps.Repos.Path(refs), "refs", "heads")
+	if err := os.Chmod(heads, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(heads, 0o755) })
+	for _, path := range []string{
+		corrupt + "/tree?rev=main",
+		corrupt + "/file?rev=" + tip + "&path=a.txt",
+		refs + "/tree?rev=main",
+		refs + "/raw?rev=main&path=a.txt",
+	} {
+		if res, body := f.get(t, api+path); res.StatusCode != 500 {
+			t.Errorf("%s: %d %s, want 500", path, res.StatusCode, body)
+		}
 	}
 }
