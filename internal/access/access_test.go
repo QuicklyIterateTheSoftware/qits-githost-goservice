@@ -11,6 +11,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
 )
 
 func authenticator(t *testing.T) (*access.Authenticator, *testkit.Idp) {
@@ -161,5 +162,51 @@ func TestDeskIsBoundToItsProject(t *testing.T) {
 	var none *access.Identity
 	if none.IsDesk() || none.CoversProject("p1") {
 		t.Fatal("no identity")
+	}
+}
+
+// Behind httpx.Middleware, Require settles the call chain the middleware left
+// anonymous (qits-3430): a plain service client keeps the origin and the
+// on-behalf-of it stated, a person or an agent starts its own chain at the
+// request's trace id on behalf of its own sub (qits-3442).
+func TestRequireSettlesTheChain(t *testing.T) {
+	a, idp := authenticator(t)
+	const (
+		traceID = "4bf92f3577b34da6a3ce929d0e0e4736"
+		stated  = "0af7651916cd43dd8448eb211c80319c"
+	)
+	var seen httpx.Incoming
+	h := httpx.Middleware(a.Require(access.GitRoles...)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = httpx.From(r.Context())
+		w.WriteHeader(http.StatusNoContent)
+	})))
+	cases := []struct {
+		name           string
+		roles          []string
+		claims         map[string]any
+		origin, behalf string
+	}{
+		{"plain service client", []string{auth.RoleSystem, "clients/prod-qits-ci"}, nil, stated, "alice"},
+		{"person", []string{"qits:admin"}, map[string]any{"credential_type": "cli"}, traceID, "test-subject"},
+		{"person with qits:system", []string{auth.RoleSystem}, map[string]any{"credential_type": "cli"}, traceID, "test-subject"},
+		{"agent", []string{"qits:agent"}, map[string]any{"context_kind": "project-agent"}, traceID, "test-subject"},
+		{"dyn- client", []string{auth.RoleSystem}, map[string]any{"sub": "dyn-0190d6b2"}, traceID, "dyn-0190d6b2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			seen = httpx.Incoming{}
+			r := request("Bearer " + idp.Mint(t, tc.roles, tc.claims))
+			r.Header.Set("traceparent", "00-"+traceID+"-00f067aa0ba902b7-01")
+			r.Header.Set(httpx.HeaderOrigin, stated)
+			r.Header.Set(httpx.HeaderOnBehalfOf, "alice")
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != http.StatusNoContent {
+				t.Fatalf("status %d", w.Code)
+			}
+			if seen.OriginTraceID != tc.origin || seen.OnBehalfOf != tc.behalf {
+				t.Fatalf("chain (%q, %q), want (%q, %q)", seen.OriginTraceID, seen.OnBehalfOf, tc.origin, tc.behalf)
+			}
+		})
 	}
 }

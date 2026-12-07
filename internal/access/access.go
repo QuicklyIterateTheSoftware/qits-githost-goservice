@@ -195,7 +195,8 @@ func Challenge(w http.ResponseWriter, msg string) {
 }
 
 // Require admits a caller holding one of roles (qits:system always,
-// owner ruling qits-3092) and puts the identity on the request context. It
+// owner ruling qits-3092), settles the request's call chain for it
+// (auth.SettleChain) and puts the identity on the request context. It
 // answers 401 without a valid credential, 403 with the wrong roles and 503
 // when the credential cannot be checked.
 func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler {
@@ -217,7 +218,12 @@ func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler
 				http.Error(w, "the token's roles do not allow this", http.StatusForbidden)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(With(r.Context(), id)))
+			// The bearer is checked here, never in auth.Validator.Middleware,
+			// so the chain httpx.Middleware left anonymous is settled here:
+			// a plain service client keeps the chain it stated, anyone else
+			// starts its own on behalf of its sub (qits-3430, qits-3442).
+			ctx := auth.SettleChain(r.Context(), id.Claims)
+			next.ServeHTTP(w, r.WithContext(With(ctx, id)))
 		})
 	}
 }
