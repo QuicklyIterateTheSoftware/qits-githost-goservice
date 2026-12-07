@@ -91,11 +91,9 @@ type Service struct {
 // Otherwise the branch archive/<name> (or unarchive/<name>) is created at
 // main, or fast-forwarded to it, the edit committed onto it as
 // "chore(platform): <verb> <name>", and the branch asked onto the
-// repository's release request (Requested). A refused edit writes nothing.
+// repository's release request (Requested). A refused edit writes nothing,
+// and neither does an edit whose release request cannot be asked for.
 func (s *Service) Apply(ctx context.Context, row repositories.Repository, archive bool, requester string) (Answer, error) {
-	if err := s.Requests.Available(ctx); err != nil {
-		return Answer{}, failure(http.StatusServiceUnavailable, "release-requests-unavailable", err.Error())
-	}
 	verb := "unarchive"
 	if archive {
 		verb = "archive"
@@ -129,6 +127,11 @@ func (s *Service) Apply(ctx context.Context, row repositories.Repository, archiv
 			says = "says repository.archived: true"
 		}
 		return Answer{Outcome: Unchanged, Archived: archive, Detail: "main already " + says + "; nothing was opened."}, nil
+	}
+	// Before anything is written: the branch is of no use without its
+	// release request.
+	if err := s.Requests.Available(ctx); err != nil {
+		return Answer{}, failure(http.StatusServiceUnavailable, "release-requests-unavailable", err.Error())
 	}
 	if row.Name == nil || !wrapper.Segment(*row.Name) {
 		return Answer{}, failure(http.StatusConflict, "no-name", "Repository "+row.ID+" has no registered name, so there is no "+verb+

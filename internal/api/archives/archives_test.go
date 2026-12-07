@@ -172,12 +172,17 @@ func TestArchiveFaultsAndRefusals(t *testing.T) {
 	k.call(t, base+"/archive", admin, http.StatusNotFound, "no-such-repository")
 }
 
-// Until this host can ask for release requests every archive answers 503
-// and writes nothing; while the follow runs, 409.
+// Until this host can ask for release requests an archive that would write
+// answers 503 and writes nothing, and one main already says answers 200;
+// while the follow runs, 409.
 func TestTheStandInAndTheFollow(t *testing.T) {
 	k := start(t, false, true)
 	admin := k.mint(t, []string{"qits:admin"}, nil)
 	k.call(t, base+"/archive", admin, http.StatusServiceUnavailable, "release-requests-unavailable")
+	// What needs no release request still answers: main already says it.
+	if u := k.call(t, base+"/unarchive", admin, http.StatusOK, ""); u.Outcome != archive.Unchanged {
+		t.Fatalf("%+v", u)
+	}
 	if sha, _ := k.env.Deps.Repos.Open(repoID).RefSHA(context.Background(), "refs/heads/archive/qits-ci-service"); sha != "" {
 		t.Fatal("wrote a branch")
 	}

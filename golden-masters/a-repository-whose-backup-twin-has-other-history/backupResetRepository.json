@@ -1,0 +1,9 @@
+{
+  "repositoryId": "00000000-0000-4000-8000-000000000002",
+  "kind": "UNRELATED_RESET",
+  "twinShaBefore": "0000000000000000000000000000000000000001",
+  "pushedSha": "0000000000000000000000000000000000000002",
+  "decidedBy": "test-subject",
+  "decidedAt": "2026-01-01T00:00:00Z",
+  "reason": "the twin was created by hand with its own history"
+}

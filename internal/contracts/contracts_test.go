@@ -16,6 +16,7 @@ import (
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
+	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -81,10 +82,14 @@ func TestGoldenMasters(t *testing.T) {
 	})
 }
 
-// TestOpenAPI keeps docs/openapi.yml in step with the routes.
+// TestOpenAPI keeps docs/openapi.yml in step with the routes. A route
+// qits-projects leaves out of its own document (the sign-in websocket) is
+// left out here too, as qits-workspaces-goservice does (app.Documented).
 func TestOpenAPI(t *testing.T) {
 	env, _, _ := start(t)
-	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{Register: func(m contracts.Mux) { env.Register(app.Mux(m)) }})
+	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{Register: func(m contracts.Mux) {
+		env.Register(app.Documented(app.Mux(m), backups.RemoteLoginRoute))
+	}})
 }
 
 // ownPacts are this service's calls to other services, built from the

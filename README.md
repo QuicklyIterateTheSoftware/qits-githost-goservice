@@ -152,7 +152,7 @@ the tag collection. `qits:system` may call each of them.
 | `GET /githost/api/repositories/<id>/backup-resets` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | The resets, newest first. |
 | `GET /githost/api/repositories/<id>/sync-status` | the same | Main against the twin's main: `{branch, remoteReachable, remoteExists, ahead, behind}`. |
 | `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | A websocket terminal running an interactive push to the twin, so a person types the forge's login once; git's `store` helper keeps it. Frames `{"type":"data","data"}` and `{"type":"resize","cols","rows"}`. The terminal lives on `QITS_GITHOST_SIGNIN_LINGER` with no client and replays its output on reattach. |
-| `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Edits `repository.archived` in `.config/qits/repository.yml` as text (refused with 422 `ARCHIVE_EDIT_REFUSED` when anything else would change), commits it on `archive/<name>` or `unarchive/<name>` and asks for that branch's release: 202 `requested`, or 200 `unchanged` when main already says so. **Until qits-3388 this host cannot ask for release requests: both answer 503 `release-requests-unavailable` and write nothing.** |
+| `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Edits `repository.archived` in `.config/qits/repository.yml` as text (refused with 422 `ARCHIVE_EDIT_REFUSED` when anything else would change), commits it on `archive/<name>` or `unarchive/<name>` and asks for that branch's release: 202 `requested`, or 200 `unchanged` when main already says so. **Until qits-3388 this host cannot ask for release requests: an edit answers 503 `release-requests-unavailable` and writes nothing** (`unchanged` still answers). |
 | `POST /githost/api/gc/tags` | `qits:admin`, `qits:admin-agent` | `{"dryRun"?, "pins"}`: judges every repository's release tags and deletes the ones nothing keeps (below). `dryRun` is true unless the body says false. |
 
 **Backups** (`internal/backup`) push main and every tag to the row's stored backup url, a debounce
@@ -391,7 +391,11 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   builds its pacts from it. The packages published under `qits-githost-goservice` before that are
   not published any more.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
-  `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
+  `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes. The
+  sign-in websocket (`remote-login`) is left out, as qits-projects leaves it out of its own
+  document (`app.Documented`, the way qits-workspaces-goservice hides its streams). Every other
+  operation has a golden master: the release's QA runs `qits contracts coverage` and refuses an
+  operation no call in `golden-masters/index.json` records.
 - **This service's own pacts.** The idp calls of `auth`, the publish and the follow's catch-up
   reads of `eventstream`, and the follow's two reads of qits-projects (from its Go golden-masters
   module). `TestOwnPacts` writes `pacts/` from the libraries' kits, and
