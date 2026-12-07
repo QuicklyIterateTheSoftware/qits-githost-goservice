@@ -2,6 +2,7 @@ package refrules
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"strconv"
 	"strings"
@@ -310,5 +311,22 @@ func TestPermitsServiceClientsAndRefusesProblems(t *testing.T) {
 	}
 	if (Scope{Rule: RuleGitRefs, Refs: []string{"refs/heads/*"}, Problem: InvalidPatternRefusal}).Permits("refs/heads/a") {
 		t.Fatal("a scope with a problem permitted a ref")
+	}
+}
+
+// Over the cap the explanation says why nothing was checked and lists no commit.
+func TestExplanationOfAPushOverTheCap(t *testing.T) {
+	lines := strings.Join(Explanation([]Offender{{SHA: sha1, Subject: "bad"}}, true), "\n")
+	if !strings.Contains(lines, fmt.Sprintf("more than %d commits", WalkCap)) || strings.Contains(lines, "bad") {
+		t.Fatal(lines)
+	}
+}
+
+func TestComplies(t *testing.T) {
+	if !Complies("feat(qits-1): a", 1) {
+		t.Error("a conventional subject does not comply")
+	}
+	if Complies("did stuff", 1) {
+		t.Error("a free subject complies")
 	}
 }

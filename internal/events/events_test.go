@@ -3,6 +3,8 @@ package events
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -53,5 +55,16 @@ func TestADeletedTagIsSCMDeleteTag(t *testing.T) {
 	want := `{"repoId":"r","projectId":"p","repoName":"n","tagName":"v1","sha":"abc","receivedAt":"2026-12-04T12:00:00Z"}`
 	if ev.Name != DeleteTag || string(raw) != want {
 		t.Fatalf("%s %s", ev.Name, raw)
+	}
+}
+
+// The announcer logs to its own logger when it has one, else to the default.
+func TestAnnouncerLogger(t *testing.T) {
+	own := slog.New(slog.NewTextHandler(io.Discard, nil))
+	if (&Announcer{Log: own}).log() != own {
+		t.Error("its own logger is not used")
+	}
+	if (&Announcer{}).log() != slog.Default() {
+		t.Error("no logger is not the default")
 	}
 }

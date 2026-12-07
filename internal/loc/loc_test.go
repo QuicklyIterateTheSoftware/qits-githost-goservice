@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
 func TestLanguageOf(t *testing.T) {
@@ -233,4 +234,39 @@ func scan(t *testing.T, files map[string]string, extra ...func(dir string)) []La
 		t.Fatal(err)
 	}
 	return got
+}
+
+// Scan counts files only, never a gitlink, and orders the languages by their
+// lines, most first.
+func TestScanSkipsGitlinksAndOrdersByLines(t *testing.T) {
+	ctx := context.Background()
+	repos, err := gitrepo.NewStore(t.TempDir(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := repos.Create(ctx, "scan", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := testkit.Commit(t, repo, "", testkit.Text(map[string]string{
+		"a.go":   "1\n",
+		"b.sql":  "1\n2\n3\n",
+		"c.md":   "1\n2\n3\n4\n5\n",
+		"d.java": "1\n2\n3\n4\n",
+		"e.ts":   "1\n2\n",
+	}), map[string]string{"sub.go": strings.Repeat("ab", 20)}, "feat(qits-1): x")
+	got, err := Scan(ctx, repo, commit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	var total int64
+	for _, l := range got {
+		order = append(order, l.Language)
+		total += l.MainLines + l.TestLines
+	}
+	want := []string{"Markdown", "Java", "SQL", "TypeScript", "Go"}
+	if !reflect.DeepEqual(order, want) || total != 15 {
+		t.Fatalf("got %v (%d lines), want %v", order, total, want)
+	}
 }
