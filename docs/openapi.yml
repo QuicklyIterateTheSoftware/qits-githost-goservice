@@ -1348,7 +1348,8 @@ paths:
   /githost/api/projects/{project}/repositories/reconcile:
     post:
       summary: Bring the project's repository rows in line with its wrapper
-      description: "Rows are adopted for declared repositories that have a bare; each\
+      description: "Rows are adopted for declared repositories whose bare this project's\
+        \ names index names; each\
         \ declared row takes its component, its backup url and the archetype and archived\
         \ flag of its .config/qits/repository.yml; rows no entry declares are reported\
         \ UNDECLARED. Project configuration is not touched."

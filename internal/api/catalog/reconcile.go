@@ -154,11 +154,15 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 		x.matched[id] = true
 		return x.adjust(ctx, row, p, target, targetWarning)
 	}
+	// Only a bare this project's names index points at is adopted. A bare is
+	// never claimed because its storage id equals the declared name: storage
+	// ids are row ids (UUIDs), and a bare found by name alone may belong to
+	// another project.
 	switch {
-	case found && x.a.d.Repos.Exists(id):
-	case !found && x.a.d.Repos.Exists(p.Name):
-		id = p.Name // a host seeded before the rows, where the storage id is the name
-	default:
+	case !found:
+		return skipped(e, &p.Component, "No repository of this project answers to '"+p.Name+"' on this host, so there is no repository to register."+
+			" The wrapper declares it, but it is missing here.")
+	case !x.a.d.Repos.Exists(id):
 		return skipped(e, &p.Component, "Nothing is served as '"+p.Name+"' on this host, so there is no repository to register.")
 	}
 	return x.adopt(ctx, e, id, p, target, targetWarning)
