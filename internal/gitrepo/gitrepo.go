@@ -345,6 +345,21 @@ func canOpen(path string) error {
 	return f.Close()
 }
 
+// ForEachRef runs for-each-ref with args and returns its output. git lists a
+// ref it cannot open as no ref and still exits 0, so an unreadable refs
+// directory would read as an empty list: the output only counts when the
+// repository is Readable, whatever it lists.
+func (r *Repo) ForEachRef(ctx context.Context, args ...string) ([]byte, error) {
+	out, err := r.Run(ctx, nil, append([]string{"for-each-ref"}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	if err := r.Readable(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // RefSHA is the object a full ref points at, or "" when there is no such ref.
 // for-each-ref matches by prefix (refs/heads/a also lists refs/heads/a/b), so
 // only the exact name counts. It lists an unreadable ref as no ref, so a
