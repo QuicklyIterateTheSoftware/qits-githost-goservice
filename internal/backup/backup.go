@@ -224,7 +224,7 @@ func (s *Service) target(ctx context.Context, id string) (target, error) {
 	}
 	t := target{row: row, url: *row.BackupURL}
 	if s.Git.Check(t.url) != nil {
-		return t, fmt.Errorf("the backup url %s is not one this host pushes to", t.url)
+		return t, errors.New("the stored backup url is not one this host pushes to")
 	}
 	if t.repo = s.Repos.Open(id); t.repo == nil {
 		return t, fmt.Errorf("the git host holds no repository %s", id)

@@ -144,7 +144,7 @@ func (r *Sessions) spawn(ctx context.Context, id string) (*session, error) {
 	}
 	url := *row.BackupURL
 	if r.Git.Check(url) != nil {
-		return nil, fmt.Errorf("The backup remote %s is not one this host pushes to.", url)
+		return nil, errors.New("The stored backup remote is not one this host pushes to.")
 	}
 	repo := r.Repos.Open(id)
 	if repo == nil {

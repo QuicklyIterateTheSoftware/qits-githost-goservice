@@ -65,6 +65,19 @@ type Config struct {
 	Follow Follow
 	// Backup is the push of every repository to its backup twin (qits-3386).
 	Backup Backup
+	// TagGC is the collection of release tags nothing keeps (qits-3386).
+	TagGC TagGC
+}
+
+// TagGC configures the collection of release tags (qits-projects'
+// qits.projects.gc.tags.*).
+type TagGC struct {
+	// KeepNewest release tags of each repository always stay
+	// (QITS_GITHOST_GC_TAGS_KEEP_NEWEST, default 5).
+	KeepNewest int
+	// MinAge is the youngest a release tag may be to go
+	// (QITS_GITHOST_GC_TAGS_MIN_AGE, default 24h).
+	MinAge time.Duration
 }
 
 // Backup configures the backup of repositories to their twins on an
@@ -191,6 +204,12 @@ func Load() (Config, error) {
 	if c.Backup.SignInLinger, err = duration("QITS_GITHOST_SIGNIN_LINGER", time.Minute); err != nil {
 		return c, err
 	}
+	if c.TagGC.KeepNewest, err = count("QITS_GITHOST_GC_TAGS_KEEP_NEWEST", 5); err != nil {
+		return c, err
+	}
+	if c.TagGC.MinAge, err = duration("QITS_GITHOST_GC_TAGS_MIN_AGE", 24*time.Hour); err != nil {
+		return c, err
+	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
 		return c, err
 	}
@@ -239,6 +258,19 @@ func duration(name string, def time.Duration) (time.Duration, error) {
 		return def, fmt.Errorf("%s: %q is not a positive duration such as 90s or 6h", name, v)
 	}
 	return d, nil
+}
+
+// count is a whole number of at least 0.
+func count(name string, def int) (int, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return def, fmt.Errorf("%s: %q is not a whole number of at least 0", name, v)
+	}
+	return n, nil
 }
 
 func boolean(name string, def bool) (bool, error) {

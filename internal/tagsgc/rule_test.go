@@ -1,0 +1,152 @@
+package tagsgc
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+var now = time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+
+func old(name, commit string) HostTag {
+	return HostTag{Name: name, Object: "o-" + name, Commit: commit, Created: now.Add(-48 * time.Hour)}
+}
+
+func facts() Facts {
+	return Facts{Pinned: map[string]bool{}, InFlight: map[string]bool{}, Gitlinks: map[string]bool{}, Now: now, MinAge: 24 * time.Hour, KeepNewest: 2}
+}
+
+func TestIsCalVerAndOrder(t *testing.T) {
+	for name, want := range map[string]bool{"2026.1201.120000": true, "2026.919.40352": true, "2026.1201.1": true,
+		"v1.2.3": false, "2026.12.1": false, "2026.12011.1": false, "2026.1201.1234567": false, "2026.1201.1\n": false, "": false} {
+		if IsCalVer(name) != want {
+			t.Errorf("%q", name)
+		}
+	}
+	// Numeric, not textual: 919 is before 1201.
+	if !less("2026.919.40352", "2026.1201.1") || less("2026.1201.1", "2026.919.40352") || less("a", "a") {
+		t.Fatal("order")
+	}
+	if segment("2026", 2) != -1 || segment("x.y.z", 0) != -1 {
+		t.Fatal("segment")
+	}
+}
+
+// Each class of tag that is kept, and that only the rest go, oldest first.
+func TestJudgeHostKeepsEachProtectedClass(t *testing.T) {
+	f := facts()
+	f.Pinned["2026.101.1"] = true
+	f.Gitlinks["c-gitlink"] = true
+	f.InFlight["2026.103.1"] = true
+	tags := []HostTag{
+		old("2026.101.1", "c1"),        // pinned
+		old("2026.102.1", "c-gitlink"), // a kept tree pins its commit
+		old("2026.103.1", "c3"),        // in flight
+		{Name: "2026.104.1", Commit: "c4", Created: now.Add(-time.Hour)}, // young
+		{Name: "2026.104.2", Commit: "c5"},                               // unknown age: young
+		old("2026.100.2", "c6"),                                          // goes
+		old("2026.100.1", "c7"),                                          // goes
+		old("2026.200.1", "c8"),                                          // newest
+		old("2026.199.1", "c9"),                                          // second newest
+		old("v1.0.0", "c10"),                                             // not a release tag: never judged
+		{Name: "2026.105.1"},                                             // no commit, unknown age
+	}
+	v := JudgeHost(tags, f)
+	want := map[string]string{"2026.200.1": Newest, "2026.199.1": Newest, "2026.101.1": PinnedVersion, "2026.102.1": Gitlink,
+		"2026.103.1": InFlight, "2026.104.1": Young, "2026.104.2": Young, "2026.105.1": Young}
+	if !reflect.DeepEqual(v.Kept, want) || !reflect.DeepEqual(v.Deleted, []string{"2026.100.1", "2026.100.2"}) {
+		t.Fatalf("%v %v", v.Kept, v.Deleted)
+	}
+	// The newest outrank every other reason.
+	f.Pinned["2026.200.1"] = true
+	if JudgeHost(tags, f).Kept["2026.200.1"] != Newest {
+		t.Fatal("rank")
+	}
+}
+
+func TestJudgeTwin(t *testing.T) {
+	f := facts()
+	f.Pinned["2026.101.1"] = true
+	f.Gitlinks["peeled"] = true
+	f.Gitlinks["object"] = true
+	f.InFlight["2026.104.1"] = true
+	twin := []TwinTag{
+		{Name: "2026.101.1", Object: "a", Commit: "a"},
+		{Name: "2026.102.1", Object: "b", Commit: "peeled"},
+		{Name: "2026.103.1", Object: "object", Commit: "x"},
+		{Name: "2026.104.1", Object: "d", Commit: "d"},
+		{Name: "2026.105.1", Object: "e", Commit: "e"}, // twin only, nothing keeps it: goes, whatever its age
+		{Name: "2026.106.1", Object: "f", Commit: "f"}, // on the host, kept there: stays
+		{Name: "2026.107.1", Object: "g", Commit: "g"}, // on the host, gone from it: goes
+		{Name: "release-1", Object: "h", Commit: "h"},  // not a release tag
+	}
+	v := JudgeTwin(twin, map[string]bool{"2026.106.1": true, "2026.107.1": true}, map[string]bool{"2026.107.1": true}, f)
+	if !reflect.DeepEqual(v.Kept, map[string]string{"2026.101.1": PinnedVersion, "2026.102.1": Gitlink, "2026.103.1": Gitlink, "2026.104.1": InFlight}) ||
+		!reflect.DeepEqual(v.Deleted, map[string]string{"2026.105.1": "e", "2026.107.1": "g"}) {
+		t.Fatalf("%v %v", v.Kept, v.Deleted)
+	}
+}
+
+// A kept tag's tree keeps what it pins, transitively, across repositories;
+// a gitlink that cannot be read sweeps nothing.
+func TestMakePlanFollowsGitlinksAcrossRepositories(t *testing.T) {
+	f := facts()
+	f.KeepNewest = 1
+	// The wrapper's main pins lib's L2; lib's tag at L2 pins core's C1.
+	reads := []Read{
+		{ID: "w", Name: "wrapper", MainGitlinks: map[string]bool{"L2": true}},
+		{ID: "lib", Name: "lib", Tags: []HostTag{old("2026.101.2", "L2"), old("2026.101.3", "L3"), old("2026.101.1", "L1")}},
+		{ID: "core", Name: "core", Tags: []HostTag{old("2026.109.9", "C9"), old("2026.102.1", "C1"), old("2026.102.0", "C0")}},
+	}
+	trees := map[string]map[string]bool{"lib L2": {"C1": true}}
+	asked := 0
+	p := MakePlan(reads, f, func(id, commit string) (map[string]bool, error) {
+		asked++
+		return trees[id+" "+commit], nil
+	})
+	if !p.Sweep || p.Verdicts["lib"].Kept["2026.101.2"] != Gitlink || p.Verdicts["core"].Kept["2026.102.1"] != Gitlink ||
+		!reflect.DeepEqual(p.Verdicts["core"].Deleted, []string{"2026.102.0"}) || !reflect.DeepEqual(p.Verdicts["lib"].Deleted, []string{"2026.101.1"}) {
+		t.Fatalf("%+v", p.Verdicts)
+	}
+	if asked == 0 {
+		t.Fatal("no tree read")
+	}
+	p = MakePlan(reads, f, func(string, string) (map[string]bool, error) { return nil, errors.New("bad\nobject") })
+	if p.Sweep || !strings.Contains(p.Error, "nothing was swept anywhere") || !strings.Contains(p.Error, "bad / object") {
+		t.Fatalf("%+v", p)
+	}
+	base := f
+	base.Gitlinks = map[string]bool{"C0": true}
+	if p := MakePlan(reads, base, func(string, string) (map[string]bool, error) { return nil, nil }); p.Verdicts["core"].Kept["2026.102.0"] != Gitlink {
+		t.Fatal("base gitlinks")
+	}
+}
+
+func TestPinnedVersions(t *testing.T) {
+	pins := map[string]any{
+		"deployments":       []any{map[string]any{"app": "qits-ci", "version": " 2026.1201.1 "}},
+		"ciDaemon":          map[string]any{"image": "qits/ci:2026.1201.2", "version": "2026.1201.3"},
+		"dependencies":      []any{"2026.1201.4", 7.0, true, nil},
+		"workspaceLaunches": []any{},
+		"projectLaunches":   map[string]any{"nested": []any{[]any{"2026.1201.5"}}},
+	}
+	want := map[string]bool{"2026.1201.1": true, "2026.1201.3": true, "2026.1201.4": true, "2026.1201.5": true}
+	if got := PinnedVersions(pins); !reflect.DeepEqual(got, want) {
+		t.Fatal(got)
+	}
+}
+
+func TestOneLine(t *testing.T) {
+	if oneLine(" ") != "no detail" || oneLine("a\n  b ") != "a / b" || len([]rune(oneLine(strings.Repeat("é", 600)))) != 501 {
+		t.Fatal("oneLine")
+	}
+}
+
+func TestConfirmedDeletions(t *testing.T) {
+	out := "To https://forge/x.git\n-\t:refs/tags/2026.1.1\t[deleted]\n!\t:refs/tags/2026.1.2\t[rejected] (stale info)\n-\t:refs/heads/x\t[deleted]\nDone\n"
+	if got := confirmedDeletions(out); !reflect.DeepEqual(got, map[string]bool{"2026.1.1": true}) {
+		t.Fatal(got)
+	}
+}

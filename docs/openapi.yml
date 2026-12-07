@@ -631,6 +631,87 @@ components:
           - "null"
         detail:
           type: string
+    CollectTagsRequest:
+      type: object
+      required:
+      - pins
+      properties:
+        dryRun:
+          type: boolean
+          default: true
+          description: "false deletes; anything else only judges"
+        pins:
+          $ref: "#/components/schemas/TagCollectionPinSources"
+    TagCollectionPinSources:
+      type: object
+      description: "Each the whole answer of its source, an object or an array; every release version anywhere in it is pinned."
+      required:
+      - deployments
+      - ciDaemon
+      - dependencies
+      - workspaceLaunches
+      - projectLaunches
+      properties:
+        deployments:
+          description: GET /deployments/api/pins
+        ciDaemon:
+          description: GET /ci/api/daemon
+        dependencies:
+          description: GET /maintenance/api/pins
+        workspaceLaunches:
+          description: GET /workspaces/api/pins
+        projectLaunches:
+          description: GET /projects/api/pins
+    TagCollectionReport:
+      type: object
+      properties:
+        dryRun:
+          type: boolean
+        repositories:
+          type: integer
+          format: int32
+        examined:
+          type: integer
+          format: int32
+        deleted:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeletedTag"
+        kept:
+          $ref: "#/components/schemas/KeptTags"
+        errors:
+          type: array
+          items:
+            type: string
+    DeletedTag:
+      type: object
+      properties:
+        repository:
+          type: string
+        tag:
+          type: string
+        host:
+          type: boolean
+        twin:
+          type: boolean
+    KeptTags:
+      type: object
+      properties:
+        newest:
+          type: integer
+          format: int32
+        pinnedVersion:
+          type: integer
+          format: int32
+        gitlink:
+          type: integer
+          format: int32
+        inFlight:
+          type: integer
+          format: int32
+        young:
+          type: integer
+          format: int32
     PrimitiveError:
       type: object
       properties:
@@ -2999,6 +3080,69 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:desk
+        - qits:system
+  /githost/api/gc/tags:
+    post:
+      summary: Decommission release tags no pin, gitlink or release in flight keeps
+      description: "Judges every repository's release tags (YYYY.MMDD.HHMMSS; every other\
+        \ tag is kept) and, unless a dry run, deletes the ones nothing keeps: on this host\
+        \ and on the repository's backup twin. Kept: the newest of each repository (5 by\
+        \ default), any version the five pin sources name, any tag whose commit a kept tree\
+        \ pins as a gitlink (followed across repositories until nothing new turns up), any\
+        \ release not merged into its repository's main yet, and any younger than a day\
+        \ (an unknown age is young). A tag only the twin holds is kept only when pinned,\
+        \ pinned as a gitlink or in flight. A repository or gitlink that cannot be read\
+        \ sweeps nothing anywhere. Only tag refs are deleted, never objects. dryRun is true\
+        \ unless the body says false. While the follow of qits-projects runs, only a dry run\
+        \ answers."
+      operationId: collectTags
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CollectTagsRequest"
+        required: true
+      responses:
+        "200":
+          description: "What was judged, deleted, kept and failed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TagCollectionReport"
+        "400":
+          description: "The body is not JSON (bad-request), or a pin source is missing or not an object or array (bad-pins); nothing was judged"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow of qits-projects is on and the body asks for deletes (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "413":
+          description: The body is larger than 4 MiB (too-large)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "500":
+          description: The repositories could not be listed (database)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Gc Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
         - qits:system
   /githost/api/repository-records:
     get:
