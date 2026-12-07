@@ -244,8 +244,10 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   every recorded interaction against this service. The release publishes it, when it changed, as
   application `qits-githost` (`eu.wohlben.qits:qits-githost-golden-masters`,
   `@qits/githost-golden-masters`), the Java githost's names: this service serves the `githost`
-  host, and qits-ci accepts `qits-<host>` as the contracts application (qits-3299). The packages
-  published under `qits-githost-goservice` before that are not published any more.
+  host, and qits-ci accepts `qits-<host>` as the contracts application (qits-3299). It is also
+  the Go module `qits.<QITS_DOMAIN>/qits-githost-golden-masters` (qits-3387), so a Go consumer
+  builds its pacts from it. The packages published under `qits-githost-goservice` before that are
+  not published any more.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
   `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
 - **This service's own pacts.** The idp calls of `auth`, the publish and the follow's catch-up
