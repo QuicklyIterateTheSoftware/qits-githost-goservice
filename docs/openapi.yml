@@ -299,6 +299,233 @@ components:
           type: boolean
         gitlinkPins:
           type: boolean
+    Branch:
+      type: object
+      properties:
+        name:
+          type: string
+        parent:
+          type:
+          - string
+          - "null"
+        ahead:
+          type:
+          - integer
+          - "null"
+          format: int32
+        behind:
+          type:
+          - integer
+          - "null"
+          format: int32
+    BranchList:
+      type: object
+      properties:
+        branches:
+          type: array
+          items:
+            $ref: "#/components/schemas/Branch"
+    Commit:
+      type: object
+      description: "qits-projects' CommitDto. date is the committer date (git %cI); message the first line; files empty for a merge; fold always false here."
+      properties:
+        hash:
+          type: string
+        shortHash:
+          type: string
+        author:
+          type: string
+        email:
+          type: string
+        date:
+          type: string
+        message:
+          type: string
+        files:
+          type: array
+          items:
+            type: string
+        parents:
+          type: array
+          items:
+            type: string
+        fold:
+          type: boolean
+    CommitLog:
+      type: object
+      properties:
+        branch:
+          type: string
+        parent:
+          type:
+          - string
+          - "null"
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/Commit"
+        truncated:
+          type: boolean
+    CommitFileChange:
+      type: object
+      description: "qits-projects' CommitFileChangeDto without submodule. A side that does not exist has null mode and sha."
+      properties:
+        path:
+          type: string
+        oldPath:
+          type:
+          - string
+          - "null"
+        changeType:
+          type: string
+          enum:
+          - ADDED
+          - MODIFIED
+          - DELETED
+          - RENAMED
+          - COPIED
+          - TYPE_CHANGED
+        oldMode:
+          type:
+          - string
+          - "null"
+        newMode:
+          type:
+          - string
+          - "null"
+        oldSha:
+          type:
+          - string
+          - "null"
+        newSha:
+          type:
+          - string
+          - "null"
+    CommitChanges:
+      type: object
+      properties:
+        commit:
+          type: string
+        parent:
+          type:
+          - string
+          - "null"
+          description: "The base as given, else the first parent's sha; null for a root commit"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommitFileChange"
+        truncated:
+          type: boolean
+        total:
+          type: integer
+          format: int32
+    CommitFileDiff:
+      type: object
+      properties:
+        path:
+          type: string
+        changeType:
+          type: string
+        diff:
+          type: string
+        truncated:
+          type: boolean
+    CommitSubjectCounts:
+      type: object
+      properties:
+        total:
+          type: integer
+          format: int32
+        merge:
+          type: integer
+          format: int32
+        bump:
+          type: integer
+          format: int32
+        release:
+          type: integer
+          format: int32
+        platform:
+          type: integer
+          format: int32
+        subject:
+          type: integer
+          format: int32
+        nonComplying:
+          type: integer
+          format: int32
+    NonComplyingCommit:
+      type: object
+      properties:
+        hash:
+          type: string
+        shortHash:
+          type: string
+        subject:
+          type: string
+        authorName:
+          type: string
+        authorEmail:
+          type: string
+        date:
+          type: string
+    CommitSubjects:
+      type: object
+      properties:
+        repositoryId:
+          type: string
+        branch:
+          type: string
+        limit:
+          type: integer
+          format: int32
+        counts:
+          $ref: "#/components/schemas/CommitSubjectCounts"
+        nonComplying:
+          type: array
+          items:
+            $ref: "#/components/schemas/NonComplyingCommit"
+        qualifiedIds:
+          type: array
+          items:
+            type: string
+    SubmoduleChanges:
+      type: object
+      description: "qits-projects' SubmoduleChangesDto. repositoryId, name and the shas are null where the chain stopped before them; detail is null only for a full, plain answer."
+      properties:
+        path:
+          type: string
+        repositoryId:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        oldSha:
+          type:
+          - string
+          - "null"
+        newSha:
+          type:
+          - string
+          - "null"
+        commits:
+          type: array
+          items:
+            $ref: "#/components/schemas/Commit"
+        files:
+          type: array
+          items:
+            $ref: "#/components/schemas/CommitFileChange"
+        truncated:
+          type: boolean
+        detail:
+          type:
+          - string
+          - "null"
     PrimitiveError:
       type: object
       properties:
@@ -876,6 +1103,49 @@ paths:
               schema: {}
       tags:
       - Repository Browse Resource
+  /githost/api/repositories/{repoId}/branches:
+    get:
+      summary: "The branches, each with how far it is ahead of and behind the main branch"
+      description: "Sorted by name. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. qits-projects' canCleanup is left out: it needs release and workspace state this host does not have."
+      operationId: listRepositoryBranches
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BranchList"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
   /githost/api/repositories/{repoId}/branches/{name}:
     delete:
       summary: Delete a branch
@@ -950,7 +1220,120 @@ paths:
       - SecurityScheme:
         - qits:system
         - qits:agent
+  /githost/api/repositories/{repoId}/commit-subjects:
+    get:
+      summary: "How a branch's newest commits fit the commit-message forms"
+      description: "Each commit counts under the first form it fits: MERGE (two or more parents), BUMP, RELEASE, PLATFORM, SUBJECT. Only the message's first line counts. Lists every commit that fits none, and the distinct qualified ids the SUBJECT commits name, newest first."
+      operationId: measureCommitSubjects
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: branch
+        in: query
+        description: "The branch; the main branch when absent"
+        schema:
+          type: string
+      - name: limit
+        in: query
+        description: "How many of the newest commits; default 100, 1 to 1000"
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitSubjects"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
   /githost/api/repositories/{repoId}/commits:
+    get:
+      summary: "The commits on a branch that are not on its parent, newest first"
+      description: "parent..branch. At most limit commits; truncated says more were there."
+      operationId: listBranchCommits
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: branch
+        in: query
+        required: true
+        description: "A branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base of the range; the main branch when absent. Without a base that resolves, or when branch is the main branch, the whole history."
+        schema:
+          type: string
+      - name: limit
+        in: query
+        description: "The most commits; default and at most 1000"
+        schema:
+          type: integer
+          format: int32
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitLog"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
     post:
       summary: Commit file changes onto a branch
       operationId: commitFiles
@@ -989,6 +1372,246 @@ paths:
       security:
       - SecurityScheme:
         - qits:system
+  /githost/api/repositories/{repoId}/commits/{commitHash}/changes:
+    get:
+      summary: "The files a commit changed against its base"
+      description: "Renames are found (-M). At most 2000 files; truncated says more were there and total counts them all."
+      operationId: listCommitChanges
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitChanges"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/commits/{commitHash}/diff:
+    get:
+      summary: "The patch of one file in a commit, against its base"
+      description: "diff is empty for a binary file, a path the commit did not change, and a patch over 1 MiB, which also sets truncated."
+      operationId: getCommitFileDiff
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "A repository-relative file path"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitFileDiff"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/commits/{commitHash}/submodule:
+    get:
+      summary: "One submodule a commit moves, expanded into the submodule's own history"
+      description: "The commit must move the gitlink at path from one commit to another against its base. Its .gitmodules names the submodule (the url's last segment, else the path's), and this repository's project resolves the name. The answer is the submodule's commits between the two pins and the files they change (at most 2000, truncated). Every step that stops is a sentence in detail on a 200, never an error."
+      operationId: getSubmoduleChanges
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "The submodule's path in this repository"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmoduleChanges"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/commits/{commitHash}/submodule/diff:
+    get:
+      summary: "The patch of one file inside a submodule a commit moves"
+      description: "Taken in the submodule between the two pins, as getSubmoduleChanges resolves them. A chain that stops answers an empty patch; a patch over 1 MiB answers no text and truncated."
+      operationId: getSubmoduleFileDiff
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: commitHash
+        in: path
+        required: true
+        description: "The commit: a branch, a tag or a sha"
+        schema:
+          type: string
+      - name: parent
+        in: query
+        description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "The submodule's path in this repository"
+        schema:
+          type: string
+      - name: file
+        in: query
+        required: true
+        description: "A file path inside the submodule"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitFileDiff"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
   /githost/api/repositories/{repoId}/contains:
     get:
       summary: Whether one commit is an ancestor of another

@@ -21,6 +21,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `PUT`, `GET /git/<id>/names` | qits-projects states a repository's whole name set, ordered by `revision`. |
 | `/git/<id>/info/refs`, `…/git-upload-pack`, `…/git-receive-pack`, `…/blob/…`, `…/tree/…` | The same on the id-addressed storage scheme. |
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
+| `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
 | `GET /githost/api/repository-follow` | The follow's state (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
@@ -79,6 +80,26 @@ the component, the role's first letter. The component letters come from every na
 the role. When the plain slug is taken, a modifier's or a language prefix's first letter replaces
 the third (or fourth) letter: `qits-githost-service` is `qgits`, `qits-githost-goservice` `qgigs`.
 `shortslug_test.go` holds the slug of every repository the wrapper declares.
+
+## History reads
+
+qits-projects' repository reads of branches and commits, and its release request's change reads,
+move here (qits-3387). They answer what qits-projects answers, plus a `truncated` flag where a
+cap cuts. Roles: `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` and
+`qits:system`. A range is a commit and a base: `parent` names the base on every read, so
+`parent=A` on commit `B` reads `A..B`; the base may be the empty tree
+`4b825dc642cb6eb9a060e54bf8d69288fbee4904`. Every revision is resolved to a sha before git sees
+it; an unknown one is a 404 `no-such-rev`.
+
+| API | What it answers | Cap |
+|---|---|---|
+| `GET …/<id>/branches` | Every branch by name, with `parent` (the main branch: the row's, else HEAD's; null for the main branch) and `ahead`/`behind` against it. No `canCleanup`: it needs release and workspace state this host does not have. | |
+| `GET …/<id>/commits?branch=[&parent=][&limit=]` | `parent..branch`, newest first; without `parent`, against the main branch (the whole history for the main branch itself). | 1000 commits |
+| `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. | 2000 files |
+| `GET …/<id>/commits/<commit>/diff?path=[&parent=]` | One file's patch against the same base. Over the cap: no text. | 1 MiB |
+| `GET …/<id>/commits/<commit>/submodule?path=[&parent=]` | The gitlink at `path`, expanded: the submodule repository (`.gitmodules` url → name → this project's repository), the two pins, its commits between them and the files they change. A chain that stops is a sentence in `detail` on a 200. | 1000 commits, 2000 files |
+| `GET …/<id>/commits/<commit>/submodule/diff?path=&file=[&parent=]` | One file's patch inside that submodule, between the pins; empty when the chain stops. | 1 MiB |
+| `GET …/<id>/commit-subjects[?branch=][&limit=]` | How the newest commits fit the commit-message forms (`internal/refrules`), the ones that fit none, and the qualified ids named. | limit 100, at most 1000 |
 
 ## Who may do what
 

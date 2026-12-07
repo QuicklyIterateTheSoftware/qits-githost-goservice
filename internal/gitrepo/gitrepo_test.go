@@ -32,3 +32,30 @@ func TestRefSHAIsExact(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestRunCappedStopsPastTheCap(t *testing.T) {
+	ctx := context.Background()
+	s, err := NewStore(t.TempDir(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := s.Create(ctx, "r1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, over, err := repo.RunCapped(ctx, 100, "symbolic-ref", "HEAD")
+	if err != nil || over || strings.TrimSpace(string(out)) != "refs/heads/main" {
+		t.Fatalf("under the cap: %q %v %v", out, over, err)
+	}
+	out, over, err = repo.RunCapped(ctx, 4, "symbolic-ref", "HEAD")
+	if err != nil || !over || out != nil {
+		t.Fatalf("past the cap: %q %v %v", out, over, err)
+	}
+	if _, _, err = repo.RunCapped(ctx, 100, "rev-parse", "--verify", "absent"); ExitCode(err) != 128 {
+		t.Fatalf("a failing git: %v", err)
+	}
+	bad := &Repo{ID: "x", Dir: t.TempDir(), git: "/nonexistent/git"}
+	if _, _, err = bad.RunCapped(ctx, 100, "version"); err == nil {
+		t.Fatal("a git that does not start")
+	}
+}
