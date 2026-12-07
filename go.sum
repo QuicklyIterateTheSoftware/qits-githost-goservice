@@ -2,6 +2,8 @@ github.com/cenkalti/backoff/v5 v5.0.3 h1:ZN+IMa753KfX5hd8vVaMixjnqRZ3y8CuJKRKj1x
 github.com/cenkalti/backoff/v5 v5.0.3/go.mod h1:rkhZdG3JZukswDf7f0cwqPNk4K0sa+F97BxZthm/crw=
 github.com/cespare/xxhash/v2 v2.3.0 h1:UL815xU9SqsFlibzuggzjXhog7bL6oX9BbNZnL2UFvs=
 github.com/cespare/xxhash/v2 v2.3.0/go.mod h1:VGX0DQ3Q6kWi7AoAeZDth3/j3BFtOZR5XLFGgcrjCOs=
+github.com/coder/websocket v1.8.16 h1:3u7G2/C4IF5ncN2CgWFzJDxi6r2YcAkrH4iuhW9Ufwo=
+github.com/coder/websocket v1.8.16/go.mod h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=
 github.com/cpuguy83/go-md2man/v2 v2.0.6/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/fergusstrange/embedded-postgres v1.34.0 h1:c6RKhPKFsLVU+Tdxsx8q0UxCHsvZZ/iShAnljRBXs6s=
@@ -131,7 +133,7 @@ qits.wohlben.eu/qits-eventstream-golib v0.20261207.155929 h1:c9o6mDcE8VwcYOS2rXM
 qits.wohlben.eu/qits-eventstream-golib v0.20261207.155929/go.mod h1:DYBnTHrDXa2VN7tRlmqGYL+RU06dQHd6BKApxw5jdOo=
 qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906 h1:Wy2fjrcVPH4sHClQ7ryr4RO+IoL3hyOtxbHGkf9xtXc=
 qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906/go.mod h1:qcA0QBc/06Jogi7nphbvbiFzSCgJVPaRVzpjBmrzKB8=
-qits.wohlben.eu/qits-integrations-golib v0.20261207.195516 h1:AFSnradAFEA3swEgcoYs2os8fOKXM/1mvvfMtqqJilE=
-qits.wohlben.eu/qits-integrations-golib v0.20261207.195516/go.mod h1:CiStfu4z1L5qd0bX8GjnmAMLw02/eXVjGk9Mw6HN9X4=
+qits.wohlben.eu/qits-integrations-golib v0.20261207.214426 h1:gmVuJDq9f7HYHAEUgwD12yoqClJ65rIl1vIhgqVvg2I=
+qits.wohlben.eu/qits-integrations-golib v0.20261207.214426/go.mod h1:CiStfu4z1L5qd0bX8GjnmAMLw02/eXVjGk9Mw6HN9X4=
 qits.wohlben.eu/qits-projects-golden-masters v0.20261207.154400 h1:Fk+PZ8I+JdTP7kj7Z5kd3J12TBFKVuqS52X1vD074mk=
 qits.wohlben.eu/qits-projects-golden-masters v0.20261207.154400/go.mod h1:wbhHFdes76TFuKxYzjtoPmbOX09x0Y/72qvCK1s8SLs=

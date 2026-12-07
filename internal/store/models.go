@@ -31,6 +31,17 @@ type Repository struct {
 	UpdatedAt         pgtype.Timestamptz
 }
 
+type RepositoryBackupReset struct {
+	ID            string
+	RepositoryID  string
+	Kind          string
+	TwinShaBefore pgtype.Text
+	PushedSha     string
+	DecidedBy     string
+	DecidedAt     pgtype.Timestamptz
+	Reason        string
+}
+
 type RepositoryLoc struct {
 	RepositoryID string
 	CommitSha    string

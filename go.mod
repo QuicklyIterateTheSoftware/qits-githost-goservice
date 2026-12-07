@@ -3,17 +3,19 @@ module qits.wohlben.eu/qits-githost-goservice
 go 1.27.0
 
 require (
+	github.com/coder/websocket v1.8.16
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/pact-foundation/pact-go/v2 v2.9.1
 	go.opentelemetry.io/otel v1.46.0
 	go.opentelemetry.io/otel/metric v1.46.0
 	go.opentelemetry.io/otel/sdk/metric v1.46.0
+	golang.org/x/sys v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
 	qits.wohlben.eu/qits-events-golden-masters v0.20261205.183202
 	qits.wohlben.eu/qits-eventstream-golib v0.20261207.155929
 	qits.wohlben.eu/qits-idp-golden-masters v0.20261205.183906
-	qits.wohlben.eu/qits-integrations-golib v0.20261207.195516
+	qits.wohlben.eu/qits-integrations-golib v0.20261207.214426
 	qits.wohlben.eu/qits-projects-golden-masters v0.20261207.154400
 )
 
@@ -51,7 +53,6 @@ require (
 	go.opentelemetry.io/proto/otlp v1.11.0 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sync v0.23.0 // indirect
-	golang.org/x/sys v0.48.0 // indirect
 	golang.org/x/text v0.42.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260819154853-08b0e4226688 // indirect
 	google.golang.org/genproto/googleapis/rpc v0.0.0-20260819154853-08b0e4226688 // indirect

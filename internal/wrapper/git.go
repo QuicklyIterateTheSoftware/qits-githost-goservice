@@ -206,6 +206,75 @@ func (w *Writer) Commit(ctx context.Context, repo *gitrepo.Repo, addr events.Add
 	return "", false, fmt.Errorf("%w: %s, %d attempts", ErrMoved, branch, attempts)
 }
 
+// CommitFile writes content as the regular file path in a commit on top of
+// tip and moves ref from tip to it, a compare-and-swap: ErrMoved when ref
+// is no longer at tip. A file that already holds content makes no commit:
+// changed is false and sha is tip. The move is announced as a push to addr
+// would be.
+func (w *Writer) CommitFile(ctx context.Context, repo *gitrepo.Repo, addr events.Address, ref, tip, path string, content []byte, message string) (sha string, changed bool, err error) {
+	if !refrules.Complies(message, 1) {
+		return "", false, fmt.Errorf("wrapper: %q matches no accepted commit message form", message)
+	}
+	if !SafePath(path) {
+		return "", false, fmt.Errorf("%w: %q", ErrPath, path)
+	}
+	dir, err := os.MkdirTemp("", "qits-file-")
+	if err != nil {
+		return "", false, err
+	}
+	defer os.RemoveAll(dir)
+	env := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
+	if _, err := repo.RunEnv(ctx, env, nil, "read-tree", tip); err != nil {
+		return "", false, err
+	}
+	blob, err := hashObject(ctx, repo, "blob", content)
+	if err != nil {
+		return "", false, err
+	}
+	info := strings.NewReader("100644 " + blob + "\t" + path + "\x00")
+	if _, err := repo.RunEnv(ctx, env, info, "update-index", "-z", "--add", "--replace", "--index-info"); err != nil {
+		return "", false, err
+	}
+	out, err := repo.RunEnv(ctx, env, nil, "write-tree")
+	if err != nil {
+		return "", false, err
+	}
+	tree := strings.TrimSpace(string(out))
+	before, err := repo.Run(ctx, nil, "rev-parse", "--verify", tip+"^{tree}")
+	if err != nil {
+		return "", false, err
+	}
+	if strings.TrimSpace(string(before)) == tree {
+		return tip, false, nil
+	}
+	commit, err := writeCommit(ctx, repo, tree, []string{tip}, w.Ident, message)
+	if err != nil {
+		return "", false, err
+	}
+	if err := w.MoveRef(ctx, repo, addr, ref, tip, commit, message); err != nil {
+		return "", false, err
+	}
+	return commit, true, nil
+}
+
+// MoveRef moves ref from old ("" to create it) to new, a compare-and-swap:
+// ErrMoved when ref is not at old. The move is announced as a push to addr
+// would be.
+func (w *Writer) MoveRef(ctx context.Context, repo *gitrepo.Repo, addr events.Address, ref, old, new, reason string) error {
+	expect := old
+	if expect == "" {
+		expect = gitrepo.ZeroSHA
+	}
+	if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: "+refrules.FirstLine(reason), ref, new, expect); err != nil {
+		if now, rerr := repo.RefSHA(ctx, ref); rerr == nil && now != old {
+			return fmt.Errorf("%w: %s", ErrMoved, ref)
+		}
+		return err
+	}
+	w.announce(ctx, repo, addr, ref, expect, new)
+	return nil
+}
+
 // build writes the tree tip's tree becomes and a commit of it; it answers ""
 // when the tree does not change.
 func (w *Writer) build(ctx context.Context, repo *gitrepo.Repo, tip string, gitmodules []byte, ch Change) (string, error) {

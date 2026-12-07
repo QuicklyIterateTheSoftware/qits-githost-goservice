@@ -15,6 +15,12 @@ import (
 type Config struct {
 	// Addr is where the HTTP server listens (QITS_HTTP_ADDR, default :8080).
 	Addr string
+	// TLSAddr is where the HTTPS server listens when the deployer hands over
+	// a certificate (QITS_HTTPS_ADDR, default :443).
+	TLSAddr string
+	// Ingress says which parts of direct ingress (qits-3260) are on when the
+	// deployer hands over a certificate.
+	Ingress Ingress
 	// DataDir holds the bare repositories under repositories/ and the
 	// per-push scratch under state/ (QITS_GITHOST_DATA_DIR, default /data).
 	DataDir string
@@ -63,6 +69,42 @@ type Config struct {
 	DBRetryDeadline time.Duration
 	// Follow is the copy of qits-projects' repository rows (qits-3384).
 	Follow Follow
+	// Backup is the push of every repository to its backup twin (qits-3386).
+	Backup Backup
+	// TagGC is the collection of release tags nothing keeps (qits-3386).
+	TagGC TagGC
+}
+
+// TagGC configures the collection of release tags (qits-projects'
+// qits.projects.gc.tags.*).
+type TagGC struct {
+	// KeepNewest release tags of each repository always stay
+	// (QITS_GITHOST_GC_TAGS_KEEP_NEWEST, default 5).
+	KeepNewest int
+	// MinAge is the youngest a release tag may be to go
+	// (QITS_GITHOST_GC_TAGS_MIN_AGE, default 24h).
+	MinAge time.Duration
+}
+
+// Backup configures the backup of repositories to their twins on an
+// outside forge (qits-projects' qits.projects.backup.*).
+type Backup struct {
+	// Enabled turns the backups on: the pushes, the sweep and the twin
+	// check (QITS_GITHOST_BACKUP_ENABLED, default true).
+	Enabled bool
+	// Interval is how often every repository with a twin is backed up
+	// (QITS_GITHOST_BACKUP_INTERVAL, default 1h).
+	Interval time.Duration
+	// Debounce is how long a backup waits for the rest of a push
+	// (QITS_GITHOST_BACKUP_DEBOUNCE, default 2s).
+	Debounce time.Duration
+	// TwinCheckTimeout bounds the probe of a twin before its url is stored
+	// (QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT, default 30s).
+	TwinCheckTimeout time.Duration
+	// SignInLinger is how long a sign-in terminal with no client lives on
+	// (QITS_GITHOST_SIGNIN_LINGER, default 60s; qits-projects'
+	// qits.repositories.remote-login-linger-ms).
+	SignInLinger time.Duration
 }
 
 // Follow configures the follow of qits-projects' repository rows: until the
@@ -78,6 +120,22 @@ type Follow struct {
 	ProjectsURL string
 }
 
+// Ingress are the switches of direct ingress (qits-3260). They act only
+// when the deployer sets QITS_TLS_CERT_FILE and QITS_TLS_KEY_FILE
+// (`tls: wildcard`): without the certificate nothing of direct ingress is on,
+// whatever they say. Each is a setting, so it can be turned off without a
+// release (`qits deployments settings set`).
+type Ingress struct {
+	// TLS: false keeps all of direct ingress off, the certificate
+	// notwithstanding (QITS_INGRESS_TLS_ENABLED, default true).
+	TLS bool
+	// Gate: the credential check in front of the service, on both ports
+	// (QITS_INGRESS_AUTH_ENABLED, default true).
+	Gate bool
+	// CORS: the edge's CORS rules (QITS_INGRESS_CORS_ENABLED, default true).
+	CORS bool
+}
+
 // Bootstrap configures the /bootstrap-git ingress a cold boot uses before
 // the idp exists.
 type Bootstrap struct {
@@ -91,6 +149,12 @@ type Bootstrap struct {
 // ReposDir is where the bare repositories live: <DataDir>/repositories.
 func (c Config) ReposDir() string { return filepath.Join(c.DataDir, "repositories") }
 
+// CredentialsFile is git's credential store for the outside forge, which
+// the remote sign-in fills: <DataDir>/credentials/git-credentials.
+func (c Config) CredentialsFile() string {
+	return filepath.Join(c.DataDir, "credentials", "git-credentials")
+}
+
 // StateDir is the scratch for hooks and pushes: <DataDir>/state.
 func (c Config) StateDir() string { return filepath.Join(c.DataDir, "state") }
 
@@ -102,6 +166,7 @@ func Load() (Config, error) {
 	}
 	c := Config{
 		Addr:                 get("QITS_HTTP_ADDR", ":8080"),
+		TLSAddr:              get("QITS_HTTPS_ADDR", ":443"),
 		DataDir:              get("QITS_GITHOST_DATA_DIR", "/data"),
 		Git:                  get("QITS_GITHOST_GIT", "git"),
 		StorageClient:        env + "-qits-projects",
@@ -137,6 +202,15 @@ func Load() (Config, error) {
 	if c.RepackInterval, err = duration("QITS_GITHOST_REPACK_INTERVAL", 6*time.Hour); err != nil {
 		return c, err
 	}
+	if c.Ingress.TLS, err = boolean("QITS_INGRESS_TLS_ENABLED", true); err != nil {
+		return c, err
+	}
+	if c.Ingress.Gate, err = boolean("QITS_INGRESS_AUTH_ENABLED", true); err != nil {
+		return c, err
+	}
+	if c.Ingress.CORS, err = boolean("QITS_INGRESS_CORS_ENABLED", true); err != nil {
+		return c, err
+	}
 	if c.Follow.Enabled, err = boolean("QITS_GITHOST_FOLLOW_ENABLED", false); err != nil {
 		return c, err
 	}
@@ -146,6 +220,27 @@ func Load() (Config, error) {
 	c.Follow.ProjectsURL = origin(os.Getenv("QITS_PROJECTS_URL"), "projects", os.Getenv("QITS_DOMAIN"))
 	if c.Follow.Enabled && c.Follow.ProjectsURL == "" {
 		return c, fmt.Errorf("QITS_GITHOST_FOLLOW_ENABLED is true, but there is no QITS_PROJECTS_URL or QITS_DOMAIN to reach qits-projects")
+	}
+	if c.Backup.Enabled, err = boolean("QITS_GITHOST_BACKUP_ENABLED", true); err != nil {
+		return c, err
+	}
+	if c.Backup.Interval, err = duration("QITS_GITHOST_BACKUP_INTERVAL", time.Hour); err != nil {
+		return c, err
+	}
+	if c.Backup.Debounce, err = duration("QITS_GITHOST_BACKUP_DEBOUNCE", 2*time.Second); err != nil {
+		return c, err
+	}
+	if c.Backup.TwinCheckTimeout, err = duration("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", 30*time.Second); err != nil {
+		return c, err
+	}
+	if c.Backup.SignInLinger, err = duration("QITS_GITHOST_SIGNIN_LINGER", time.Minute); err != nil {
+		return c, err
+	}
+	if c.TagGC.KeepNewest, err = count("QITS_GITHOST_GC_TAGS_KEEP_NEWEST", 5); err != nil {
+		return c, err
+	}
+	if c.TagGC.MinAge, err = duration("QITS_GITHOST_GC_TAGS_MIN_AGE", 24*time.Hour); err != nil {
+		return c, err
 	}
 	if c.Bootstrap.Enabled, err = boolean("QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", false); err != nil {
 		return c, err
@@ -195,6 +290,19 @@ func duration(name string, def time.Duration) (time.Duration, error) {
 		return def, fmt.Errorf("%s: %q is not a positive duration such as 90s or 6h", name, v)
 	}
 	return d, nil
+}
+
+// count is a whole number of at least 0.
+func count(name string, def int) (int, error) {
+	v := strings.TrimSpace(os.Getenv(name))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return def, fmt.Errorf("%s: %q is not a whole number of at least 0", name, v)
+	}
+	return n, nil
 }
 
 func boolean(name string, def bool) (bool, error) {

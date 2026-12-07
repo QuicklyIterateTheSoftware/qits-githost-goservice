@@ -835,6 +835,33 @@
       ]
     },
     {
+      "name": "a repository whose backup twin has other history",
+      "slug": "a-repository-whose-backup-twin-has-other-history",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "backupResetRepository",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/backup-reset",
+          "body": {
+            "reason": "the twin was created by hand with its own history"
+          },
+          "status": 200,
+          "file": "a-repository-whose-backup-twin-has-other-history/backupResetRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository whose main contains a commit",
       "slug": "a-repository-whose-main-contains-a-commit",
       "params": {
@@ -866,6 +893,69 @@
               "$.commit",
               "$.in"
             ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with a backup twin",
+      "slug": "a-repository-with-a-backup-twin",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "backupSyncProjectRepositories",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/repositories/backup-sync",
+          "status": 202,
+          "file": "a-repository-with-a-backup-twin/backupSyncProjectRepositories.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "backupSyncRepository",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/backup-sync",
+          "status": 202,
+          "file": "a-repository-with-a-backup-twin/backupSyncRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositorySyncStatus",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/sync-status",
+          "status": 200,
+          "file": "a-repository-with-a-backup-twin/getRepositorySyncStatus.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listRepositoryBackupResets",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/backup-resets",
+          "status": 200,
+          "file": "a-repository-with-a-backup-twin/listRepositoryBackupResets.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
             "listFilteredTo": null
           }
         }
@@ -1467,6 +1557,40 @@
       ]
     },
     {
+      "name": "a repository with release tags",
+      "slug": "a-repository-with-release-tags",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "collectTags",
+          "method": "POST",
+          "path": "/githost/api/gc/tags",
+          "body": {
+            "dryRun": true,
+            "pins": {
+              "deployments": [],
+              "ciDaemon": {},
+              "dependencies": [],
+              "workspaceLaunches": [],
+              "projectLaunches": []
+            }
+          },
+          "status": 200,
+          "file": "a-repository-with-release-tags/collectTags.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository with the release tag",
       "slug": "a-repository-with-the-release-tag",
       "params": {
@@ -1826,6 +1950,44 @@
             "responseHeaders": [
               "Git-Commit-Sha"
             ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "an archived repository and an active one",
+      "slug": "an-archived-repository-and-an-active-one",
+      "params": {
+        "activeRepositoryId": "00000000-0000-4000-8000-000000000002",
+        "archivedRepositoryId": "00000000-0000-4000-8000-000000000003",
+        "projectId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "archiveRepository",
+          "method": "POST",
+          "path": "/githost/api/repositories/{archivedRepositoryId}/archive",
+          "status": 200,
+          "file": "an-archived-repository-and-an-active-one/archiveRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "unarchiveRepository",
+          "method": "POST",
+          "path": "/githost/api/repositories/{activeRepositoryId}/unarchive",
+          "status": 200,
+          "file": "an-archived-repository-and-an-active-one/unarchiveRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
             "listFilteredTo": null
           }
         }

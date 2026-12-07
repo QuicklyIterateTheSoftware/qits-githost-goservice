@@ -108,7 +108,7 @@ func serve(t *testing.T) (string, func() error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	addr := make(chan net.Addr, 1)
 	done := make(chan error, 1)
-	go func() { done <- run(ctx, func(a net.Addr) { addr <- a }) }()
+	go func() { done <- run(ctx, func(a, _ net.Addr) { addr <- a }) }()
 	stop := func() error {
 		cancel()
 		select {
@@ -281,6 +281,11 @@ func TestRunRefusesToStart(t *testing.T) {
 			os.WriteFile(filepath.Join(data, "state"), nil, 0o600)
 			return map[string]string{"QITS_GITHOST_DATA_DIR": data}
 		}, "not a directory"},
+		{"a credentials directory that is a file", func(t *testing.T) map[string]string {
+			data := t.TempDir()
+			os.WriteFile(filepath.Join(data, "credentials"), nil, 0o600)
+			return map[string]string{"QITS_GITHOST_DATA_DIR": data}
+		}, "not a directory"},
 		{"no git", func(t *testing.T) map[string]string {
 			return map[string]string{"QITS_GITHOST_GIT": filepath.Join(t.TempDir(), "none")}
 		}, "no such file"},
@@ -309,7 +314,7 @@ func TestRunRefusesToStart(t *testing.T) {
 				}
 			}
 			var called atomic.Bool
-			err := run(context.Background(), func(net.Addr) { called.Store(true) })
+			err := run(context.Background(), func(_, _ net.Addr) { called.Store(true) })
 			if err == nil || !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("got %v, want %q", err, c.want)
 			}

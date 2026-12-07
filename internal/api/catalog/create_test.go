@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
@@ -147,8 +148,7 @@ func (r *refuser) Admit(_ context.Context, url, name string) error {
 	return errors.New("the backup twin " + url + " does not answer")
 }
 
-// The backup twin the wrapper implies must admit the create; the stand-in
-// admits everything.
+// The backup twin the wrapper implies must admit the create.
 func TestCreateAsksTheBackupTwin(t *testing.T) {
 	twins := &refuser{}
 	k := start(t, options{twins: twins})
@@ -156,9 +156,6 @@ func TestCreateAsksTheBackupTwin(t *testing.T) {
 	raw := k.refused(t, "POST", base, k.admin, `{"name":"y"}`, 400, "backup-twin-refused")
 	if len(twins.asked) != 1 || twins.asked[0] != "https://forge.test/org/y.git y" || !strings.Contains(raw, "does not answer") {
 		t.Fatalf("%v %s", twins.asked, raw)
-	}
-	if err := (catalog.AdmitAll{}).Admit(context.Background(), "u", "n"); err != nil {
-		t.Fatal(err)
 	}
 	// A wrapper with no forge has no twin to ask.
 	if _, err := k.env.Deps.DB.Exec(context.Background(), "update repository set backup_url = null where id = $1", wrapperID); err != nil {
@@ -247,12 +244,22 @@ func TestCreateDatabaseFaults(t *testing.T) {
 	}
 }
 
-// Register serves the APIs with the stand-in that admits every twin.
-func TestRegisterAdmitsEveryTwin(t *testing.T) {
+// Register asks the forge's twin check: with backups off it admits every
+// twin; on, it asks the forge, and a twin this host does not push to (the
+// tests reach forges over http only) is refused.
+func TestRegisterAsksTheForge(t *testing.T) {
 	env := testkit.Start(t, testkit.Options{Routes: []server.Routes{catalog.Register}})
 	k := &kit{env: env}
 	k.fixture(t)
 	k.call(t, "POST", base, env.Idp.Mint(t, []string{"qits:admin"}, nil), `{"name":"y"}`, http.StatusOK)
+
+	on := testkit.Start(t, testkit.Options{Routes: []server.Routes{catalog.Register}, Config: func(c *config.Config) { c.Backup.Enabled = true }})
+	k = &kit{env: on}
+	k.fixture(t)
+	raw := k.refused(t, "POST", base, on.Idp.Mint(t, []string{"qits:admin"}, nil), `{"name":"y"}`, 400, "backup-twin-refused")
+	if !strings.Contains(raw, "not one this host pushes to") {
+		t.Fatal(raw)
+	}
 }
 
 // Every path that stores a backup url asks the twin check first: a refusal

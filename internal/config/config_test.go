@@ -51,8 +51,12 @@ func clean(t *testing.T) {
 		"QITS_GITHOST_DB_RETRY_DEADLINE", "QITS_GITHOST_REPACK_INTERVAL",
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
-		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
+		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_HTTPS_ADDR", "QITS_INGRESS_TLS_ENABLED",
+		"QITS_INGRESS_AUTH_ENABLED", "QITS_INGRESS_CORS_ENABLED", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
 		"QITS_GITHOST_FOLLOW_ENABLED", "QITS_GITHOST_FOLLOW_INTERVAL", "QITS_PROJECTS_URL",
+		"QITS_GITHOST_BACKUP_ENABLED", "QITS_GITHOST_BACKUP_INTERVAL", "QITS_GITHOST_BACKUP_DEBOUNCE",
+		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "QITS_GITHOST_GC_TAGS_MIN_AGE",
+		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
 	} {
 		t.Setenv(name, "")
 	}
@@ -68,7 +72,8 @@ func TestLoadDefaults(t *testing.T) {
 	if c.Addr != ":8080" || c.DataDir != "/data" || c.Git != "git" || c.AuthorName != "qits" ||
 		c.AuthorEmail != "qits@local" || !c.ProtectDefaultBranch || c.MaxNegotiation != 64<<20 ||
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
-		c.ContentReaders != nil || c.PushToken != "" || c.PublicURL != "" ||
+		c.ContentReaders != nil || c.PushToken != "" || c.TLSAddr != ":443" ||
+		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) || c.PublicURL != "" ||
 		c.Follow.Enabled || c.Follow.Interval != time.Minute || c.Follow.ProjectsURL != "" {
 		t.Fatalf("%+v", c)
 	}
@@ -90,6 +95,9 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH": "hash", "QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY": "repo",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN": "refs/heads/*",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":  "2026-12-31T00:00:00Z",
+		"QITS_HTTPS_ADDR":                        ":9443",
+		"QITS_INGRESS_TLS_ENABLED":               "false", "QITS_INGRESS_AUTH_ENABLED": "false",
+		"QITS_INGRESS_CORS_ENABLED": "false",
 	} {
 		t.Setenv(k, v)
 	}
@@ -103,7 +111,8 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		c.RepackDebounce != 5*time.Second || c.RepackInterval != time.Hour ||
 		len(c.ContentReaders) != 2 || c.ContentReaders[0] != "qits:ci-run" || c.ContentReaders[1] != "qits:agent" ||
 		!b.Enabled || b.SecretHash != "hash" || b.Repository != "repo" || b.RefPattern != "refs/heads/*" ||
-		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) ||
+		c.TLSAddr != ":9443" || c.Ingress != (Ingress{}) {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -159,6 +168,44 @@ func TestTheFollowSettings(t *testing.T) {
 	}
 }
 
+// Backups are on by default, hourly, after a 2s debounce, with a 30s
+// twin check; the credential store sits on the data volume.
+func TestTheBackupSettings(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil || c.Backup != (Backup{Enabled: true, Interval: time.Hour, Debounce: 2 * time.Second, TwinCheckTimeout: 30 * time.Second,
+		SignInLinger: time.Minute}) {
+		t.Fatalf("%+v %v", c.Backup, err)
+	}
+	if c.CredentialsFile() != "/data/credentials/git-credentials" {
+		t.Fatal(c.CredentialsFile())
+	}
+	t.Setenv("QITS_GITHOST_BACKUP_ENABLED", "false")
+	t.Setenv("QITS_GITHOST_BACKUP_INTERVAL", "PT30M")
+	t.Setenv("QITS_GITHOST_BACKUP_DEBOUNCE", "5s")
+	t.Setenv("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "10S")
+	t.Setenv("QITS_GITHOST_SIGNIN_LINGER", "2m")
+	c, err = Load()
+	if err != nil || c.Backup != (Backup{Interval: 30 * time.Minute, Debounce: 5 * time.Second, TwinCheckTimeout: 10 * time.Second,
+		SignInLinger: 2 * time.Minute}) {
+		t.Fatalf("%+v %v", c.Backup, err)
+	}
+}
+
+// The newest 5 release tags and any younger than a day are kept.
+func TestTheTagCollectionSettings(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil || c.TagGC != (TagGC{KeepNewest: 5, MinAge: 24 * time.Hour}) {
+		t.Fatalf("%+v %v", c.TagGC, err)
+	}
+	t.Setenv("QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "0")
+	t.Setenv("QITS_GITHOST_GC_TAGS_MIN_AGE", "PT48H")
+	if c, err = Load(); err != nil || c.TagGC != (TagGC{MinAge: 48 * time.Hour}) {
+		t.Fatalf("%+v %v", c.TagGC, err)
+	}
+}
+
 // Every malformed setting refuses to start and names the variable.
 func TestLoadRefusesMalformedSettings(t *testing.T) {
 	for name, value := range map[string]string{
@@ -167,9 +214,19 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_GITHOST_REPACK_DEBOUNCE":                 "-1s",
 		"QITS_GITHOST_REPACK_INTERVAL":                 "often",
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED":           "on-ish",
+		"QITS_INGRESS_TLS_ENABLED":                     "yes please",
+		"QITS_INGRESS_AUTH_ENABLED":                    "off-ish",
+		"QITS_INGRESS_CORS_ENABLED":                    "nope",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
 		"QITS_GITHOST_FOLLOW_ENABLED":                  "yes please",
 		"QITS_GITHOST_FOLLOW_INTERVAL":                 "0s",
+		"QITS_GITHOST_BACKUP_ENABLED":                  "sometimes",
+		"QITS_GITHOST_BACKUP_INTERVAL":                 "hourly",
+		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST":             "-1",
+		"QITS_GITHOST_GC_TAGS_MIN_AGE":                 "a day",
+		"QITS_GITHOST_BACKUP_DEBOUNCE":                 "0s",
+		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT":       "-5s",
+		"QITS_GITHOST_SIGNIN_LINGER":                   "a while",
 	} {
 		t.Run(name, func(t *testing.T) {
 			clean(t)

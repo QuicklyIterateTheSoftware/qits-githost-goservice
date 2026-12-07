@@ -12,11 +12,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
 
@@ -44,6 +47,12 @@ type Deps struct {
 	Announcer *events.Announcer
 	// Follow copies qits-projects' repository rows; nil when it is off.
 	Follow *follow.Follower
+	// Forge runs git against the outside forge with the stored credential.
+	Forge *forge.Git
+	// Backups push repositories to their backup twins.
+	Backups *backup.Service
+	// SignIn runs the remote sign-in terminals.
+	SignIn *signin.Sessions
 	Log    *slog.Logger
 }
 
@@ -82,4 +91,32 @@ func Text(w http.ResponseWriter, status int, msg string) {
 func (d *Deps) Fail(w http.ResponseWriter, what string, err error) {
 	d.Log.Error(what+" failed", "error", err)
 	w.WriteHeader(http.StatusInternalServerError)
+}
+
+// Documented is mux without the hidden routes: what the OpenAPI document
+// holds. A route is hidden where the Java service leaves it out of its own
+// document (a websocket, for one), as qits-workspaces-goservice does.
+func Documented(mux Mux, hidden ...string) Mux {
+	set := map[string]bool{}
+	for _, p := range hidden {
+		set[p] = true
+	}
+	return documented{mux, set}
+}
+
+type documented struct {
+	Mux
+	hidden map[string]bool
+}
+
+func (d documented) Handle(pattern string, h http.Handler) {
+	if !d.hidden[pattern] {
+		d.Mux.Handle(pattern, h)
+	}
+}
+
+func (d documented) HandleFunc(pattern string, h func(http.ResponseWriter, *http.Request)) {
+	if !d.hidden[pattern] {
+		d.Mux.HandleFunc(pattern, h)
+	}
 }

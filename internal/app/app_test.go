@@ -67,3 +67,21 @@ func TestResponses(t *testing.T) {
 		t.Fatalf("log %q", logs.String())
 	}
 }
+
+// Documented leaves the hidden routes out and registers the rest.
+func TestDocumented(t *testing.T) {
+	mux := http.NewServeMux()
+	d := app.Documented(mux, "GET /hidden")
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) }
+	d.HandleFunc("GET /hidden", ok)
+	d.Handle("GET /hidden", http.HandlerFunc(ok))
+	d.HandleFunc("GET /shown", ok)
+	d.Handle("GET /also", http.HandlerFunc(ok))
+	for path, want := range map[string]int{"/hidden": http.StatusNotFound, "/shown": http.StatusTeapot, "/also": http.StatusTeapot} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if rec.Code != want {
+			t.Errorf("%s: %d", path, rec.Code)
+		}
+	}
+}

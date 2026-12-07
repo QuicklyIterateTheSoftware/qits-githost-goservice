@@ -2,8 +2,11 @@ package repositories
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
+	"fmt"
 	"slices"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -236,4 +239,17 @@ func restate(ctx context.Context, q *store.Queries, id, projectID, projectSlug s
 	}
 	_, _, err = names.ApplyIn(ctx, q, id, projectID, projectSlug, set, revision)
 	return err
+}
+
+// NewID mints a row id: a version 7 UUID, as qits-projects mints.
+func NewID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[6:])
+	ms := uint64(time.Now().UnixMilli())
+	for i := 0; i < 6; i++ {
+		b[i] = byte(ms >> (40 - 8*i))
+	}
+	b[6] = b[6]&0x0f | 0x70
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
 }

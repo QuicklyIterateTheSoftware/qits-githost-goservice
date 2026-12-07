@@ -298,3 +298,49 @@ func TestSeedMakesTheFirstCommit(t *testing.T) {
 		t.Fatal("a path git refuses")
 	}
 }
+
+// CommitFile writes one file on top of a tip and moves the ref from that
+// tip, announced; an unchanged file makes no commit; a moved ref is
+// ErrMoved. MoveRef creates and moves refs the same way.
+func TestCommitFileAndMoveRef(t *testing.T) {
+	ctx := context.Background()
+	r := wrapperRepo(t)
+	tip, _ := Tip(ctx, r, "main")
+	b := &bus{}
+	w := &Writer{Ident: Ident{Name: "qits", Email: "qits@local"}, Announcer: &events.Announcer{Bus: b}}
+	addr := events.Address{RepoID: "w"}
+	const ref = "refs/heads/archive/w"
+	if err := w.MoveRef(ctx, r, addr, ref, "", tip, "chore(platform): start archive/w"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.MoveRef(ctx, r, addr, ref, "", tip, "chore(platform): start archive/w"); !errors.Is(err, ErrMoved) {
+		t.Fatalf("a second create: %v", err)
+	}
+	sha, changed, err := w.CommitFile(ctx, r, addr, ref, tip, ConfigPath, []byte("repository:\n  archived: true\n"), "chore(platform): archive w")
+	if err != nil || !changed {
+		t.Fatal(err)
+	}
+	if got, _, _ := ReadFile(ctx, r, sha, ConfigPath); string(got) != "repository:\n  archived: true\n" {
+		t.Fatalf("%q", got)
+	}
+	if again, changed, err := w.CommitFile(ctx, r, addr, ref, sha, ConfigPath, []byte("repository:\n  archived: true\n"), "chore(platform): archive w"); err != nil || changed || again != sha {
+		t.Fatalf("an unchanged file: %s %v %v", again, changed, err)
+	}
+	if _, _, err := w.CommitFile(ctx, r, addr, ref, tip, "README.md", []byte("y\n"), "chore(platform): archive w"); !errors.Is(err, ErrMoved) {
+		t.Fatalf("from a stale tip: %v", err)
+	}
+	if len(b.events) == 0 {
+		t.Fatal("nothing announced")
+	}
+	for _, c := range []struct{ path, msg string }{{"../x", "chore(platform): archive w"}, {"a", "not a form"}} {
+		if _, _, err := w.CommitFile(ctx, r, addr, ref, sha, c.path, []byte("x"), c.msg); err == nil {
+			t.Fatalf("%q %q written", c.path, c.msg)
+		}
+	}
+	if _, _, err := w.CommitFile(ctx, r, addr, ref, sub, "a", []byte("x"), "chore(platform): archive w"); err == nil {
+		t.Fatal("onto a missing commit")
+	}
+	if err := w.MoveRef(ctx, r, addr, "refs/heads/x", "", sub, "chore(platform): x"); err == nil || errors.Is(err, ErrMoved) {
+		t.Fatalf("to a missing commit: %v", err)
+	}
+}

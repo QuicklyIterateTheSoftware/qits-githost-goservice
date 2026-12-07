@@ -24,6 +24,9 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
 | `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `PATCH`, `DELETE /githost/api/repositories/<id>`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
+| `POST …/<id>/backup-sync`, `POST /githost/api/projects/<project>/repositories/backup-sync`, `POST …/<id>/backup-reset`, `GET …/<id>/backup-resets`, `GET …/<id>/sync-status`, `GET …/<id>/remote-login` | The backups to the twins on the outside forge (below). |
+| `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | Archive and unarchive through a release request (below). |
+| `POST /githost/api/gc/tags` | The collection of release tags nothing keeps (below). |
 | `GET /githost/api/repository-follow` | The follow's state (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
@@ -115,7 +118,7 @@ segments; no other host, port, scheme, local path or scp-style `host:path`. With
 url a relative entry gives none and an absolute one is refused. A refused entry is `SKIPPED` by the
 reconcile; adopt answers 400 `backup-url-refused`. Before any new backup url is stored (create,
 adopt, the reconcile) the backup twin check is asked; its refusal is the same SKIPPED line or 400
-(create: `backup-twin-refused`). Until qits-3386 the check admits every twin.
+(create: `backup-twin-refused`). The check is the backup feature's (below).
 
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.
@@ -130,8 +133,55 @@ commit is announced as a push is (`SCMPublishCommit`). A create whose wrapper co
 its bare and row again. Rows of one project are written one at a time (a Postgres advisory lock),
 so a name is checked and taken in one step.
 
-**The backup twin** must admit a create (`catalog.Twins`). Until the backup feature (qits-3386)
-brings the real check, `catalog.AdmitAll` admits every twin.
+**The backup twin** must admit a create (`catalog.Twins`, `forge.TwinCheck`): an `ls-remote` of
+the url with the stored credential must answer within `QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT`.
+With backups off every twin is admitted (qits-projects' `BackupTwinCheck`).
+
+## Backups, archive and tag collection
+
+qits-projects' backup, archive and tag-collection APIs, moved here (qits-3386). The same rule as
+the writes above: **while the follow runs every writing API answers 409 `githost-follows`** and
+changes nothing, and the scheduled backups stay idle. The reads answer, and so does a dry run of
+the tag collection. `qits:system` may call each of them.
+
+| API | Roles | What it does |
+|---|---|---|
+| `POST /githost/api/repositories/<id>/backup-sync` | `qits:admin`, `qits:admin-agent` | Queues a backup of the repository: 202 `{repositoryId, scheduled}`. |
+| `POST /githost/api/projects/<project>/repositories/backup-sync` | the same | Queues every repository of the project with a twin: 202 `{projectId, scheduled}` (a count). |
+| `POST /githost/api/repositories/<id>/backup-reset` | a verified person, the repository's own project's desk, `qits:system` | `{"reason"?}`: pushes our main over a twin the backup cannot push to. A twin behind, absent or equal is fast-forwarded; one with no common history is overwritten under a lease (`UNRELATED_RESET`); a twin ahead or diverged is 409 (`twin-ahead`, `twin-diverged`), never overwritten. Recorded in `repository_backup_reset`. |
+| `GET /githost/api/repositories/<id>/backup-resets` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | The resets, newest first. |
+| `GET /githost/api/repositories/<id>/sync-status` | the same | Main against the twin's main: `{branch, remoteReachable, remoteExists, ahead, behind}`. |
+| `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | A websocket terminal running an interactive push to the twin, so a person types the forge's login once; git's `store` helper keeps it. Frames `{"type":"data","data"}` and `{"type":"resize","cols","rows"}`. The terminal lives on `QITS_GITHOST_SIGNIN_LINGER` with no client and replays its output on reattach. |
+| `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Edits `repository.archived` in `.config/qits/repository.yml` as text (refused with 422 `ARCHIVE_EDIT_REFUSED` when anything else would change), commits it on `archive/<name>` or `unarchive/<name>` and asks for that branch's release: 202 `requested`, or 200 `unchanged` when main already says so. **Until qits-3388 this host cannot ask for release requests: an edit answers 503 `release-requests-unavailable` and writes nothing** (`unchanged` still answers). |
+| `POST /githost/api/gc/tags` | `qits:admin`, `qits:admin-agent` | `{"dryRun"?, "pins"}`: judges every repository's release tags and deletes the ones nothing keeps (below). `dryRun` is true unless the body says false. |
+
+**Backups** (`internal/backup`) push main and every tag to the row's stored backup url, a debounce
+(`QITS_GITHOST_BACKUP_DEBOUNCE`) after each push here and every `QITS_GITHOST_BACKUP_INTERVAL` for
+every repository with a twin, one push per repository at a time. The outcome (`SUCCEEDED`,
+`AUTH_REQUIRED`, `UNREACHABLE`, `FAILED`) goes to the row's `lastBackup`. A push only ever goes
+to a stored url; no API takes a url to push to.
+
+**The forge credential** is one git `store` file on the data volume,
+`<QITS_GITHOST_DATA_DIR>/credentials/git-credentials` (mode 0600, its directory 0700), written
+only by git itself during the sign-in terminal. Every git call to a forge (`internal/forge`) gets
+it as configuration in the environment (`GIT_CONFIG_COUNT`: no ambient credential helper, then
+`store --file=…`; no redirects; no askpass; no global config; https only). So the credential is
+never on a command line, in a url, in a repository's config, in a log, an event, an answer or an
+error. A url with a user or password in it is refused before git sees it, and errors never repeat
+a refused url.
+
+**Tag collection** (`internal/tagsgc`, qits-projects' `TagKeepRule`) judges release tags only
+(`YYYY.MMDD.HHMMSS`); every other tag stays. A release tag on this host stays when it is among
+the newest `QITS_GITHOST_GC_TAGS_KEEP_NEWEST` (5) of its repository (`NEWEST`), a pin source names
+its version (`PINNED_VERSION`; every release version anywhere in the five answers), a kept tree
+pins its commit as a gitlink (`GITLINK`; followed across repositories until nothing new turns
+up, starting from every main), it is not merged into its main yet (`IN_FLIGHT`), or it is
+younger than `QITS_GITHOST_GC_TAGS_MIN_AGE` (1 day; an unknown age is young, `YOUNG`). On a twin,
+a tag this host also holds goes only when it went here; one only the twin holds stays when
+pinned, pinned as a gitlink or in flight. A repository or gitlink that cannot be read sweeps
+nothing anywhere. Host deletes are `update-ref -d` at the judged object, announced as
+`SCMDeleteTag`; twin deletes are pushes leased to the judged object, 100 tags a push, under the
+repository's backup lock. Only tag refs go: **the object store is never collected.**
 
 ## History reads
 
@@ -188,6 +238,38 @@ exec this same binary as `qits-githost-goservice hook <name>`:
 
 The token never reaches git: the handler strips `Authorization` before it starts http-backend.
 
+## Direct ingress (qits-3260)
+
+With `tls: wildcard` in `.config/qits/deployments.yml` the deployer hands the service the platform
+certificate (`QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`) and its names (`QITS_SERVED_HOSTS`). With
+both files set, the service does what the edge did in front of it (qits-integrations-golib
+`tlsserve`, `auth.Normalizer`, `cors`; `internal/ingress`):
+
+- **TLS on 443**, HTTP/2 offered, the files read again when they change. A TLS request for a name
+  not in `QITS_SERVED_HOSTS` gets 421. Port 8080 stays, and serves everything: the edge still owns
+  the name and proxies there.
+- **The gate**, on 443 and on 8080. Every credential form arrives at the routes as
+  `Authorization: Bearer <JWT>`: Bearer JWT and Basic `oauth2:<JWT>` are checked offline; Bearer or
+  Basic `qits_tok_` is introspected at idp with the service's own client; a Basic client id and
+  secret (maven, npm, git, CI) is spent at idp as a `client_credentials` grant. Basic with a JWT
+  password and any other user name stays accepted, as before the gate. A refusal is 401 with a
+  Bearer and a Basic challenge; idp out of reach is 503 with `Retry-After`, never 401. `X-Qits-*`
+  headers pass only with a `qits:system` JWT. The rules under "Who may do what" still apply behind
+  the gate.
+- **Open without a credential**, as today: `/githost/q/health`, `/live`, `/ready`, `/started`,
+  `/githost/q/openapi` and the catalogue `GET /githost/api/repositories` (exact paths). A
+  credential that is presented is always checked. `/bootstrap-git/` is served past the gate: it
+  checks its own capability header, which the gate would strip.
+- **CORS** with the edge's rules: https pages under `QITS_DOMAIN` with credentials, loopback pages
+  without; a preflight is answered before the gate.
+- **Shutdown**: 5 s more serving with keep-alive off, then up to 30 s for running clones and pushes.
+
+Without the certificate nothing of this is on, and the service behaves as before. Settings turn
+parts off without a release: `QITS_INGRESS_TLS_ENABLED=false` (all of it), `QITS_INGRESS_AUTH_ENABLED=false`
+(the gate), `QITS_INGRESS_CORS_ENABLED=false`. `ingress_test.go` takes every caller's credential
+form through the gate on both ports, and resolves the configuration from the deployer's
+environment as the binary does.
+
 ## Events
 
 After a push, and after every ref move of a REST primitive, the service publishes `SCMPublishCommit`,
@@ -222,11 +304,19 @@ takes once.
 | `QITS_GITHOST_FOLLOW_ENABLED` | The follow of qits-projects' repository rows. Default `false`. |
 | `QITS_GITHOST_FOLLOW_INTERVAL` | How often the follow compares every row. Default `60s`. |
 | `QITS_PROJECTS_URL` | qits-projects' origin, for the follow. Default `https://projects.qits.<QITS_DOMAIN>`. |
+| `QITS_GITHOST_BACKUP_ENABLED` | The backups, the sweep and the twin check. Default `true`. |
+| `QITS_GITHOST_BACKUP_INTERVAL`, `QITS_GITHOST_BACKUP_DEBOUNCE` | How often every twin is backed up (default `1h`), and how long a backup waits after a push (default `2s`). |
+| `QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT` | How long the twin check waits for the forge. Default `30s`. |
+| `QITS_GITHOST_SIGNIN_LINGER` | How long a sign-in terminal lives with no client. Default `1m`. |
+| `QITS_GITHOST_GC_TAGS_KEEP_NEWEST`, `QITS_GITHOST_GC_TAGS_MIN_AGE` | The newest release tags always kept (default `5`), and the youngest a tag may be to go (default `24h`). |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |
 | `QITS_REPOSITORIES_GIT_MAX_NEGOTIATION_SIZE` | The largest fetch negotiation body, default `64M`. |
 | `QITS_GIT_AUTHOR_NAME`, `QITS_GIT_AUTHOR_EMAIL` | Who the REST primitives' commits and tags belong to. |
 | `QITS_RESOURCE_DB_*`, `QITS_RESOURCE_EVENTSTREAM_*`, `QITS_RESOURCE_IDP_*` | The two databases and the idp client (`.config/qits/deployments.yml`). |
 | `QITS_BOOTSTRAP_INGRESS_GIT_*` | The bootstrap ingress. |
+| `QITS_HTTP_ADDR`, `QITS_HTTPS_ADDR` | The plain and TLS listen addresses. Default `:8080` and `:443`. |
+| `QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`, `QITS_SERVED_HOSTS` | Set by the deployer for `tls: wildcard`: see "Direct ingress". |
+| `QITS_INGRESS_TLS_ENABLED`, `QITS_INGRESS_AUTH_ENABLED`, `QITS_INGRESS_CORS_ENABLED` | Turn parts of direct ingress off. Default `true`. |
 
 ## Memory
 
@@ -301,7 +391,11 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   builds its pacts from it. The packages published under `qits-githost-goservice` before that are
   not published any more.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
-  `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
+  `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes. The
+  sign-in websocket (`remote-login`) is left out, as qits-projects leaves it out of its own
+  document (`app.Documented`, the way qits-workspaces-goservice hides its streams). Every other
+  operation has a golden master: the release's QA runs `qits contracts coverage` and refuses an
+  operation no call in `golden-masters/index.json` records.
 - **This service's own pacts.** The idp calls of `auth`, the publish and the follow's catch-up
   reads of `eventstream`, and the follow's two reads of qits-projects (from its Go golden-masters
   module). `TestOwnPacts` writes `pacts/` from the libraries' kits, and

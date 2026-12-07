@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,12 +31,16 @@ import (
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 	"qits.wohlben.eu/qits-githost-goservice/migrations"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -54,11 +59,33 @@ func Main(m *testing.M) {
 	os.Exit(pgtest.Run(m))
 }
 
-// Idp is a fake qits-idp: discovery and JWKS, and Mint for bearers.
+// Idp is a fake qits-idp: discovery and JWKS, and Mint for bearers. For
+// the gate (qits-3260) it also has the client-credentials grant, which
+// accepts only GrantClient, and token introspection, which answers only the
+// service's own client (OwnClient) and knows only LiveToken. Every
+// credential is judged here: there is no bypass.
 type Idp struct {
 	URL string
 	key *rsa.PrivateKey
+	// Grants and Introspections count the calls to those two APIs.
+	Grants, Introspections atomic.Int32
+	srv                    *httptest.Server
 }
+
+// Close stops the fake idp before the test ends: idp out of reach.
+func (i *Idp) Close() { i.srv.Close() }
+
+// The credentials the fake idp knows for the gate.
+const (
+	// GrantClientID and GrantClientSecret are a CI client's pair (maven,
+	// npm, git): the grant answers a qits:system JWT for them.
+	GrantClientID, GrantClientSecret = "ci-client", "ci-secret"
+	// OwnClientID and OwnClientSecret are the service's own idp client, the
+	// only one allowed to introspect.
+	OwnClientID, OwnClientSecret = "dev-qits-githost", "secret"
+	// LiveToken is the one qits_tok_ value introspection knows.
+	LiveToken = "qits_tok_live"
+)
 
 // NewIdp starts a fake idp for the test.
 func NewIdp(t testing.TB) *Idp {
@@ -71,6 +98,7 @@ func NewIdp(t testing.TB) *Idp {
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
+	idp.srv = srv
 	idp.URL = srv.URL + "/idp"
 	mux.HandleFunc("GET /idp/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": idp.URL, "jwks_uri": idp.URL + "/jwks"})
@@ -83,7 +111,43 @@ func NewIdp(t testing.TB) *Idp {
 			"e": base64.RawURLEncoding.EncodeToString(e),
 		}}})
 	})
+	mux.HandleFunc("POST /idp/token", func(w http.ResponseWriter, r *http.Request) {
+		idp.Grants.Add(1)
+		id, secret, _ := r.BasicAuth()
+		if r.FormValue("grant_type") != "client_credentials" || id != GrantClientID || secret != GrantClientSecret {
+			http.Error(w, `{"error":"invalid_client"}`, http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": idp.mint([]string{auth.RoleSystem}), "token_type": "Bearer", "expires_in": 3600})
+	})
+	mux.HandleFunc("POST /idp/api/tokens/introspect", func(w http.ResponseWriter, r *http.Request) {
+		idp.Introspections.Add(1)
+		id, secret, _ := r.BasicAuth()
+		if id != OwnClientID || secret != OwnClientSecret {
+			http.Error(w, "not your API", http.StatusUnauthorized)
+			return
+		}
+		var in struct{ Token string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		if in.Token != LiveToken {
+			http.Error(w, "unknown token", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"accessToken": idp.mint([]string{auth.RoleSystem}), "expiresIn": 3600})
+	})
 	return idp
+}
+
+// mint signs a bearer with roles; the idp's own handlers use it.
+func (i *Idp) mint(roles []string) string {
+	c := jwt.MapClaims{
+		"iss": i.URL, "aud": auth.Audience, "sub": "test-subject",
+		"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "groups": roles,
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
+	tok.Header["kid"] = "k1"
+	s, _ := tok.SignedString(i.key)
+	return s
 }
 
 // Mint returns a bearer with roles and extra claims.
@@ -219,6 +283,8 @@ func Start(t testing.TB, opts Options) *Env {
 		AuthorEmail:    "qits@local",
 		MaxNegotiation: 64 << 20,
 		PublicURL:      PublicURL,
+		// The service's defaults (config.Load).
+		TagGC: config.TagGC{KeepNewest: 5, MinAge: 24 * time.Hour},
 	}
 	if opts.Config != nil {
 		opts.Config(&cfg)
@@ -249,13 +315,27 @@ func Start(t testing.TB, opts Options) *Env {
 		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
 	}
 	bus := &Bus{Cause: func(ctx context.Context) string { return httpx.From(ctx).CausationID }}
+	// The forge is reached over plain http in the tests (StartForge).
+	fg := &forge.Git{Bin: cfg.Git, Credentials: cfg.CredentialsFile(), Protocols: "http"}
+	if err := fg.Prepare(); err != nil {
+		t.Fatal(err)
+	}
+	rows := &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}
+	backups := &backup.Service{Rows: rows, Repos: repos, Git: fg, Enabled: cfg.Backup.Enabled,
+		Paused: func() bool { return cfg.Follow.Enabled }, Debounce: cfg.Backup.Debounce, Log: log}
+	t.Cleanup(backups.Wait)
+	sessions := &signin.Sessions{Rows: rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
+	t.Cleanup(sessions.Close)
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
 		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
-		Announcer: &events.Announcer{Bus: bus, Log: log},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{backups}},
+		Forge:     fg,
+		Backups:   backups,
+		SignIn:    sessions,
 		Log:       log,
 	}
 	backend := &transport.Backend{

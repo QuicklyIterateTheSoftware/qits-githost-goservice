@@ -63,6 +63,40 @@
       ]
     },
     {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryBackupReset",
+      "table": "repository_backup_reset",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [
+        {
+          "type": "qits.wohlben.eu/qits-githost-goservice/internal/backup.Reset",
+          "kind": "declared",
+          "via": null,
+          "site": null
+        }
+      ],
+      "operations": [
+        {
+          "operationId": "backupResetRepository",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repoId}/backup-reset",
+          "dto": "RepositoryBackupReset",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "listRepositoryBackupResets",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repoId}/backup-resets",
+          "dto": "RepositoryBackupResets",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
       "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryLoc",
       "table": "repository_loc",
       "marking": "domain",
