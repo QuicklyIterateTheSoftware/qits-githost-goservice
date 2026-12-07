@@ -6,6 +6,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -283,6 +285,54 @@ func (s *states) handlers() map[string]func() params {
 				s.t.Fatal(err)
 			}
 			return params{"projectId": project, "repositoryId": id}
+		},
+		// A twin on a stand-in forge whose main shares no history with
+		// ours: what a reset is for. The forge is a local git http-backend
+		// (testkit.StartForge) and the credential the one a sign-in stores.
+		"a repository whose backup twin has other history": func() params {
+			project, id := uuid(), uuid()
+			forge := testkit.StartForge(s.t, "bot", "contract-forge-secret")
+			twin := forge.Create(s.t, "contract/"+repoName+".git")
+			other := forge.Repo(s.t, "contract/"+repoName+".git")
+			testkit.SetRef(s.t, other, "refs/heads/main", testkit.Commit(s.t, other, "", testkit.Text(map[string]string{"README.md": "# Someone else\n"}),
+				nil, "feat(contract-1): another history\n"))
+			line := strings.Replace(forge.URL, "http://", "http://bot:contract-forge-secret@", 1) + "\n"
+			if err := os.WriteFile(s.env.Deps.Config.CredentialsFile(), []byte(line), 0o600); err != nil {
+				s.t.Fatal(err)
+			}
+			s.create(id)
+			r := s.env.Deps.Repos.Open(id)
+			testkit.SetRef(s.t, r, "refs/heads/main", testkit.Commit(s.t, r, "", testkit.Text(map[string]string{"README.md": "# Contract repository\n"}),
+				nil, "feat(contract-1): seed\n"))
+			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
+				Name: ptr(repoName), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{repoName}, NamesRevision: 1,
+				BackupURL: &twin}); err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"projectId": project, "repositoryId": id}
+		},
+		// One repository whose configuration says archived: true and one
+		// whose does not: asked for what it already is, each answers
+		// unchanged without a release request.
+		"an archived repository and an active one": func() params {
+			project := uuid()
+			ids := map[string]string{}
+			for _, r := range []struct{ key, name, config string }{
+				{"archivedRepositoryId", "contract-archived", "repository:\n  archived: true\n  archetype: SERVICE\n"},
+				{"activeRepositoryId", "contract-active", "repository:\n  archetype: SERVICE\n"},
+			} {
+				id := uuid()
+				s.create(id)
+				repo := s.env.Deps.Repos.Open(id)
+				testkit.SetRef(s.t, repo, "refs/heads/main", testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{".config/qits/repository.yml": r.config}),
+					nil, "feat(contract-1): seed\n"))
+				if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
+					Name: ptr(r.name), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{r.name}, NamesRevision: 1}); err != nil {
+					s.t.Fatal(err)
+				}
+				ids[r.key] = id
+			}
+			return params{"projectId": project, "archivedRepositoryId": ids["archivedRepositoryId"], "activeRepositoryId": ids["activeRepositoryId"]}
 		},
 		// Seven release tags on main and one other tag: the oldest two are
 		// the ones nothing keeps (the newest five stay).

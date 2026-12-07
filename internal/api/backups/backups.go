@@ -30,6 +30,11 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
 
+// RemoteLoginRoute is the sign-in terminal's websocket. qits-projects
+// serves it outside its OpenAPI document (a Quarkus @WebSocket), so this
+// one leaves it out too (app.Documented).
+const RemoteLoginRoute = "GET /githost/api/repositories/{repoId}/remote-login"
+
 // maxBody caps a request body.
 const maxBody = 64 << 10
 
@@ -50,7 +55,7 @@ func Register(mux app.Mux, d *app.Deps) {
 	mux.Handle("POST /githost/api/repositories/{repoId}/backup-reset", deciders(http.HandlerFunc(a.reset)))
 	mux.Handle("GET /githost/api/repositories/{repoId}/backup-resets", readers(http.HandlerFunc(a.resets)))
 	mux.Handle("GET /githost/api/repositories/{repoId}/sync-status", readers(http.HandlerFunc(a.status)))
-	mux.Handle("GET /githost/api/repositories/{repoId}/remote-login", admins(http.HandlerFunc(a.remoteLogin)))
+	mux.Handle(RemoteLoginRoute, admins(http.HandlerFunc(a.remoteLogin)))
 }
 
 type errorBody struct {
