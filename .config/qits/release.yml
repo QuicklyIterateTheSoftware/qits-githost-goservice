@@ -10,24 +10,22 @@ artifacts:
   # with the routes.
   - { type: docs, name: "@apidocs/qits-githost", path: docs/openapi.yml }
 
-# THE CONTRACTS, as the Java githost declares them, because this service takes its place. The
-# application stays this service's own: qits-ci's release check (CiReleaseConsistency) accepts only
-# the deployed application or the repository name, and this repository deploys as
-# qits-githost-goservice. Taking qits-githost for the golden masters waits for that check to allow
-# it; the apidocs name moved at the cutover (qits-3156).
+# THE CONTRACTS, as the Java githost declared them, because this service took its place.
+# - application: qits-githost, the application whose host this service serves (qits-3299; qits-ci's
+#   release check, CiReleaseConsistency, accepts qits-<host>). So the golden masters are
+#   eu.wohlben.qits:qits-githost-golden-masters and @qits/githost-golden-masters, the names the Java
+#   githost published, and the bundle is @contracts/qits-githost. The Java repository publishes none
+#   of them any more.
 # - provider: the consumers publish their pacts for qits-githost-service, so this service verifies
 #   those, as published (deployed and rollback versions): TestConsumerPacts.
-# - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters) and
-#   packaged for now as eu.wohlben.qits:qits-githost-goservice-golden-masters and
-#   @qits/githost-goservice-golden-masters, each published only when its content changed.
-#   A consumer moves onto them from the Java githost's last qits-githost-golden-masters when it
-#   adopts them; the cutover did not move any.
+# - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters), each
+#   package published only when its content changed.
 # - entities, database: the entity docs (qits-3182).
 # - pacts: this service's own calls, all made by the platform libraries, packed as
 #   eu.wohlben.qits:qits-githost-goservice-pacts-<provider>: TestOwnPacts and the call guard
-#   TestEveryCallHasAPact.
+#   TestEveryCallHasAPact. Pact packages are named by repository, so they keep this repository's name.
 contracts:
-  application: qits-githost-goservice
+  application: qits-githost
   provider: qits-githost-service
   golden-masters: { from: golden-masters/, packages: [maven, npm] }
   # The entity docs, as the Java githost publishes them: the entity exposure map and the ER

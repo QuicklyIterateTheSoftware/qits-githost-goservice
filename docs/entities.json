@@ -1,6 +1,6 @@
 {
   "formatVersion": 2,
-  "application": "qits-githost-goservice",
+  "application": "qits-githost",
   "entities": [
     {
       "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.Project",

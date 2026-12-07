@@ -162,11 +162,11 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   rollback version (`qits artifacts fetch deployed-pacts`, so a local run needs the signed-in
   `qits` CLI, or `QITS_DEPLOYED_PACTS_DIR`). No pact is pinned here.
 - **The golden masters.** `golden-masters/` is the Java githost's set. `TestGoldenMasters` replays
-  every recorded interaction against this service. While both githosts run, the release publishes
-  it under this service's own application, `qits-githost-goservice`
-  (`eu.wohlben.qits:qits-githost-goservice-golden-masters`, `@qits/githost-goservice-golden-masters`),
-  when it changed: the Java githost still owns `qits-githost`. At the cutover (qits-3154) this
-  service takes `qits-githost`, so the consumers keep getting them.
+  every recorded interaction against this service. The release publishes it, when it changed, as
+  application `qits-githost` (`eu.wohlben.qits:qits-githost-golden-masters`,
+  `@qits/githost-golden-masters`), the Java githost's names: this service serves the `githost`
+  host, and qits-ci accepts `qits-<host>` as the contracts application (qits-3299). The packages
+  published under `qits-githost-goservice` before that are not published any more.
 - **The OpenAPI document.** `docs/openapi.yml`, served at `/githost/q/openapi` and published as
   `@apidocs/qits-githost` since the cutover (qits-3156). `TestOpenAPI` holds it to the routes.
 - **This service's own pacts.** Every outbound call is a library's: the idp calls of `auth` and the
@@ -175,7 +175,7 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
 - **The entity docs.** `docs/database/githost.md` (the ER diagram) and `docs/entities.json` (the
   entity exposure map), written from `migrations/` and the sqlc models by qits-integrations-golib
   `entitydocs`. `TestEntityDiagram` and `TestEntityExposure` hold them current; the release bundles
-  them in `@contracts/qits-githost-goservice`, as the Java githost does. A new table needs a
+  them in `@contracts/qits-githost`, as the Java githost did. A new table needs a
   marking in `internal/contracts/entitydocs_test.go`.
 
 Rewrite golden masters, pacts and entity docs with
