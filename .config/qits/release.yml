@@ -16,8 +16,9 @@ artifacts:
 #   eu.wohlben.qits:qits-githost-golden-masters and @qits/githost-golden-masters, the names the Java
 #   githost published, and the bundle is @contracts/qits-githost. The Java repository publishes none
 #   of them any more.
-# - provider: the consumers publish their pacts for qits-githost-service, so this service verifies
-#   those, as published (deployed and rollback versions): TestConsumerPacts.
+# - provider: the consumers publish their pacts for this repository, qits-githost-goservice (pacts
+#   are named by repository), and this service verifies those, as published (deployed and rollback
+#   versions): TestConsumerPacts.
 # - golden-masters: the Java githost's set, replayed against this service (TestGoldenMasters), each
 #   package published only when its content changed.
 # - entities, database: the entity docs (qits-3182).
@@ -26,7 +27,7 @@ artifacts:
 #   TestEveryCallHasAPact. Pact packages are named by repository, so they keep this repository's name.
 contracts:
   application: qits-githost
-  provider: qits-githost-service
+  provider: qits-githost-goservice
   golden-masters: { from: golden-masters/, packages: [maven, npm] }
   # The entity docs, as the Java githost publishes them: the entity exposure map and the ER
   # diagram, written from the migrations and the sqlc models by TestEntityExposure and

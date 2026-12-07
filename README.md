@@ -157,8 +157,8 @@ The Java githost's contracts, kept by qits-integrations-golib's `contracts` pack
 only declares them (`.config/qits/release.yml`, `contracts:`) and calls the library
 (`internal/contracts`):
 
-- **The consumers' pacts.** `provider: qits-githost-service`: the consumers pact against the Java
-  githost's name. `TestConsumerPacts` verifies the pacts they published, for every deployed and
+- **The consumers' pacts.** `provider: qits-githost-goservice`: the consumers pact against this
+  repository's name (qits-3299). `TestConsumerPacts` verifies the pacts they published, for every deployed and
   rollback version (`qits artifacts fetch deployed-pacts`, so a local run needs the signed-in
   `qits` CLI, or `QITS_DEPLOYED_PACTS_DIR`). No pact is pinned here.
 - **The golden masters.** `golden-masters/` is the Java githost's set. `TestGoldenMasters` replays
