@@ -3,6 +3,127 @@
   "provider": "qits-githost",
   "states": [
     {
+      "name": "a project with a wrapper repository",
+      "slug": "a-project-with-a-wrapper-repository",
+      "params": {
+        "adoptRepositoryId": "00000000-0000-4000-8000-000000000001",
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "projectSlug": "contract",
+        "repositoryId": "00000000-0000-4000-8000-000000000003",
+        "undeclaredRepositoryId": "00000000-0000-4000-8000-000000000004",
+        "wrapperRepositoryId": "00000000-0000-4000-8000-000000000005"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "adoptProjectRepository",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/repositories/adopt",
+          "body": {
+            "repositoryId": "{adoptRepositoryId}",
+            "name": "contract-adopted"
+          },
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/adoptProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "createProjectRepository",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectSlug}/repositories",
+          "body": {
+            "name": "contract-api",
+            "component": "contract",
+            "archetype": "SERVICE"
+          },
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/createProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "deleteProjectRepository",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{undeclaredRepositoryId}",
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/deleteProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listProjectRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectId}/repositories",
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/listProjectRepositoryRecords.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "reconcileProjectRepositories",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/repositories/reconcile",
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/reconcileProjectRepositories.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "renameProjectRepository",
+          "method": "PATCH",
+          "path": "/githost/api/repositories/{repositoryId}",
+          "body": {
+            "name": "qits-ci-goservice"
+          },
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/renameProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "setProjectRepositoryMainBranch",
+          "method": "PUT",
+          "path": "/githost/api/repositories/{repositoryId}/main-branch",
+          "body": {
+            "branch": "main"
+          },
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/setProjectRepositoryMainBranch.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a project with repository rows",
       "slug": "a-project-with-repository-rows",
       "params": {

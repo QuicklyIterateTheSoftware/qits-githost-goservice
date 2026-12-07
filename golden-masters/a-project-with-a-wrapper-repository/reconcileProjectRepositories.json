@@ -1,0 +1,25 @@
+{
+  "projectId": "00000000-0000-4000-8000-000000000002",
+  "wrapperRepositoryId": "00000000-0000-4000-8000-000000000005",
+  "branch": "main",
+  "entries": [
+    {
+      "path": "components/qits-ci/qits-ci-service",
+      "name": "qits-ci-service",
+      "repositoryId": "00000000-0000-4000-8000-000000000003",
+      "archetype": "SERVICE",
+      "component": "qits-ci",
+      "outcome": "KEPT",
+      "warning": null
+    },
+    {
+      "path": null,
+      "name": "contract-old-service",
+      "repositoryId": "00000000-0000-4000-8000-000000000004",
+      "archetype": "SERVICE",
+      "component": "contract-old",
+      "outcome": "UNDECLARED",
+      "warning": "No wrapper entry names this repository, so it is not part of the project. Delete it from the project setup page, or add the entry back to the wrapper."
+    }
+  ]
+}

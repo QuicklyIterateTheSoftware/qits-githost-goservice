@@ -234,6 +234,40 @@ func (s *states) handlers() map[string]func() params {
 				"repositoryId": first, "secondRepositoryId": second}
 		},
 		"the repository follow is off": func() params { return params{} },
+		// The githost as the writer of repository rows (qits-3385): project
+		// contract's wrapper declares qits-ci-service; one row the wrapper
+		// does not declare, and one bare with no row yet.
+		"a project with a wrapper repository": func() params {
+			project, wrapperID, ciID, oldID, adoptID := uuid(), uuid(), uuid(), uuid(), uuid()
+			s.create(ciID)
+			ci := s.env.Deps.Repos.Open(ciID)
+			c := testkit.Commit(s.t, ci, "", testkit.Text(map[string]string{"README.md": "# CI\n",
+				".config/qits/repository.yml": "repository:\n  archetype: SERVICE\n"}), nil, "feat(contract-1): seed\n")
+			testkit.SetRef(s.t, ci, "refs/heads/main", c)
+			s.create(wrapperID)
+			w := s.env.Deps.Repos.Open(wrapperID)
+			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": gitmodules}), map[string]string{submodulePath: c},
+				"feat(contract-1): pin the submodule\n")
+			testkit.SetRef(s.t, w, "refs/heads/main", wc)
+			s.create(oldID)
+			s.create(adoptID)
+			for _, r := range []struct{ id, name, archetype, component string }{
+				{wrapperID, "contract-qits", "PROJECT", ""},
+				{ciID, submoduleName, "SERVICE", "qits-ci"},
+				{oldID, "contract-old-service", "SERVICE", "contract-old"},
+			} {
+				in := repositories.Input{ProjectID: project, ProjectSlug: "contract", Name: ptr(r.name), MainBranch: ptr("main"),
+					Archetype: ptr(r.archetype), Names: []string{r.name}, NamesRevision: 1}
+				if r.component != "" {
+					in.Component = ptr(r.component)
+				}
+				if _, err := s.rows().Upsert(context.Background(), r.id, in); err != nil {
+					s.t.Fatal(err)
+				}
+			}
+			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
+				"repositoryId": ciID, "undeclaredRepositoryId": oldID, "adoptRepositoryId": adoptID}
+		},
 		"a repository row exists": func() params {
 			project, id := uuid(), uuid()
 			s.row(id, project, true)

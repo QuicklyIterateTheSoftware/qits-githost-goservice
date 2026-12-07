@@ -40,7 +40,7 @@
           "operationId": "listProjectRepositoryRecords",
           "method": "GET",
           "path": "/githost/api/projects/{project}/repositories",
-          "dto": "RepositoryRowList",
+          "dto": "ProjectRepositoryList",
           "kind": "schema",
           "cardinality": "single"
         },

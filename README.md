@@ -23,6 +23,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
 | `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
+| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `PATCH`, `DELETE /githost/api/repositories/<id>`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
 | `GET /githost/api/repository-follow` | The follow's state (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
@@ -35,13 +36,14 @@ Everything qits-projects keeps about a repository moves here (epic qits-3368). T
 (`repository`) holds the project, the name it is shown by, the main branch, the archetype, the
 component, the archived flag, the configuration warning, the backup state and the **short slug**.
 Its names are the name index's. Until the cutover qits-projects writes the rows and this host
-follows (qits-3384, below); no API here publishes an event yet.
+follows (qits-3384, below). The githost's own writes (qits-3385, below) are built and tested,
+and answer 409 while the follow runs.
 
 | API | Roles | What it does |
 |---|---|---|
 | `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name. |
 | `GET /githost/api/repository-records/<id>` | the same | One row; 404 `no-such-repository`. |
-| `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. |
+| `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. Then, as qits-projects' list answers them, `entries` (each row with `declared`) and `wrapper` (the catalog, below; null without a wrapper). |
 | `GET /githost/api/projects/<project>/repositories/<name>` | `qits:system`, `qits:agent` | The row a name addresses, with `repositoryId`; a `.git` suffix is dropped. |
 | `PUT /githost/api/repository-records/<id>` | `qits:system` | Writes the whole row: 201 new, 200 replaced. The short slug stays. `names` with `namesRevision` states the whole name set, as `PUT /git/<id>/names` does. |
 | `DELETE /githost/api/repository-records/<id>` | `qits:system` | Deletes the row (204). The bare and the names stay. |
@@ -67,7 +69,7 @@ for a create or a delete; those storage calls are what make them arrive within s
 advisory lock lets one reconcile run at a time across a start-first deploy's two processes.
 
 The follow never writes what this host owns: the archived flag and the configuration warning keep
-their values (qits-3386 sources `archived` from the repository's `.config/qits/repository.yml`),
+their values (the reconcile below sources them from the repository's `.config/qits/repository.yml`),
 and a short slug once set stays. After each reconcile, each row without a short slug gets one from
 `shortslug.Assign`: per project by slug, the rows the wrapper declares first, then the others. The
 admin API keeps the last word. Each reconcile logs one line with its counts; `GET
@@ -80,6 +82,46 @@ the component, the role's first letter. The component letters come from every na
 the role. When the plain slug is taken, a modifier's or a language prefix's first letter replaces
 the third (or fourth) letter: `qits-githost-service` is `qgits`, `qits-githost-goservice` `qgigs`.
 `shortslug_test.go` holds the slug of every repository the wrapper declares.
+
+## The wrapper catalog and the githost's own writes
+
+A project's catalog is its wrapper repository (the row with archetype `PROJECT`): the
+`.gitmodules` at the wrapper's main branch, read from the bare (`internal/wrapper`). Each entry
+has a name, a path, a url and a branch; the component is `<component>` of
+`components/<component>/<name>`. A row is declared when an entry's name, or its path's last
+segment, is one of the row's names. Forks, service templates and agent configurations are never
+part of the catalog, and are always "declared".
+
+These APIs make the githost the writer of repositories (qits-3385). **While the follow runs
+(`QITS_GITHOST_FOLLOW_ENABLED=true`) each one answers 409 `githost-follows`**: qits-projects still
+owns repositories and the githost follows it. The cutover (qits-3388) turns the follow off, and
+these APIs take over. Each refusal names its code in `error` (`fail` in `internal/api/catalog`).
+Bodies are capped at 64 KiB.
+
+| API | Roles | What it does |
+|---|---|---|
+| `POST /githost/api/projects/<project>/repositories` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | `{"name", "component"?, "archetype"?}`: a blank repository. Makes the bare, seeds it with the repository template (`internal/wrapper/template`, qits-projects' own, subject `chore(platform): initialize the repository template skeleton`), writes the row with a proposed short slug, and mounts it in the wrapper: one commit on the wrapper's main adds the gitlink and the entry (`chore(platform): add components/<component>/<name> to the project`). Answers `{repository, projectId, wrapperPath}`. A `url` (attach an existing remote) is refused. |
+| `POST /githost/api/projects/<project>/repositories/adopt` | `qits:system` | `{"repositoryId", "name", "url"?, "archetype"?}`: a row for a bare this host holds; again, the row unchanged. |
+| `POST /githost/api/projects/<project>/repositories/reconcile` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Rows against the catalog: adopts a row for each declared repository with a bare (`ADOPTED`), gives each declared row its component, its backup url and the `archetype` and `archived` of its `.config/qits/repository.yml` (`KEPT`, `COMPONENT_UPDATED`, `SYNC_TARGET_UPDATED`, with a warning when they changed), reports rows no entry declares (`UNDECLARED`) and entries it cannot act on (`SKIPPED`, with why). qits-projects' answer without its configuration part. |
+| `PATCH /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | `{"name"}`: the repository answers to the new name alone; the entry and its gitlink move to the new path in one commit; publishes `RepositoryRenamed` with qits-projects' payload. |
+| `PUT /githost/api/repositories/<id>/main-branch` | the same | `{"branch"}`: the branch must exist (400 `unknown-branch`). |
+| `DELETE /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent` | Deletes the row, its names and its bare. One the wrapper still declares is refused (409 `still-declared`) unless `?removeFromWrapper=true`, which first takes its entry and gitlink out in one commit. |
+
+`qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
+project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.
+
+**The wrapper commit** is git plumbing on the bare, with no working tree: a private index from the
+tip's tree, the new `.gitmodules` blob and the gitlinks, `write-tree`, `commit-tree`, then
+`update-ref refs/heads/<main> <new> <old>`, which fails if main moved since it was read. Then the
+whole commit is built again on the new tip, up to three times (409 `wrapper-moved` after that). A
+`.gitmodules` that does not parse is 422 `malformed-gitmodules`; every name, component, path and
+url that reaches git is checked first (`wrapper.Segment`, `SafePath`, `SafeURL`, `BranchName`). The
+commit is announced as a push is (`SCMPublishCommit`). A create whose wrapper commit fails removes
+its bare and row again. Rows of one project are written one at a time (a Postgres advisory lock),
+so a name is checked and taken in one step.
+
+**The backup twin** must admit a create (`catalog.Twins`). Until the backup feature (qits-3386)
+brings the real check, `catalog.AdmitAll` admits every twin.
 
 ## History reads
 

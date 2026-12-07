@@ -1,0 +1,22 @@
+{
+  "repository": {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "name": "contract-adopted",
+    "backupUrl": null,
+    "mainBranch": "main",
+    "archetype": null,
+    "component": null,
+    "projectId": "00000000-0000-4000-8000-000000000002",
+    "lastBackup": null,
+    "cloneUrl": "https://githost.example.test/git/contract/contract-adopted",
+    "projectSlug": "contract",
+    "shortSlug": "cadoa",
+    "archived": false,
+    "configWarning": null,
+    "names": [
+      "contract-adopted"
+    ],
+    "namesRevision": 0
+  },
+  "projectId": "00000000-0000-4000-8000-000000000002"
+}
