@@ -872,6 +872,69 @@
       ]
     },
     {
+      "name": "a repository with a backup twin",
+      "slug": "a-repository-with-a-backup-twin",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "backupSyncProjectRepositories",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/repositories/backup-sync",
+          "status": 202,
+          "file": "a-repository-with-a-backup-twin/backupSyncProjectRepositories.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "backupSyncRepository",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/backup-sync",
+          "status": 202,
+          "file": "a-repository-with-a-backup-twin/backupSyncRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositorySyncStatus",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/sync-status",
+          "status": 200,
+          "file": "a-repository-with-a-backup-twin/getRepositorySyncStatus.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listRepositoryBackupResets",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/backup-resets",
+          "status": 200,
+          "file": "a-repository-with-a-backup-twin/listRepositoryBackupResets.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository with a branch off main",
       "slug": "a-repository-with-a-branch-off-main",
       "params": {
@@ -1462,6 +1525,40 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with release tags",
+      "slug": "a-repository-with-release-tags",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "collectTags",
+          "method": "POST",
+          "path": "/githost/api/gc/tags",
+          "body": {
+            "dryRun": true,
+            "pins": {
+              "deployments": [],
+              "ciDaemon": {},
+              "dependencies": [],
+              "workspaceLaunches": [],
+              "projectLaunches": []
+            }
+          },
+          "status": 200,
+          "file": "a-repository-with-release-tags/collectTags.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
           }
         }
       ]

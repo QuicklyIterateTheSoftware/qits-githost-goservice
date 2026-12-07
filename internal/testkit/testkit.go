@@ -223,6 +223,8 @@ func Start(t testing.TB, opts Options) *Env {
 		AuthorEmail:    "qits@local",
 		MaxNegotiation: 64 << 20,
 		PublicURL:      PublicURL,
+		// The service's defaults (config.Load).
+		TagGC: config.TagGC{KeepNewest: 5, MinAge: 24 * time.Hour},
 	}
 	if opts.Config != nil {
 		opts.Config(&cfg)

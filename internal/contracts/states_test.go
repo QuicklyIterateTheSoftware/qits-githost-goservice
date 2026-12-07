@@ -268,6 +268,42 @@ func (s *states) handlers() map[string]func() params {
 			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
 				"repositoryId": ciID, "undeclaredRepositoryId": oldID, "adoptRepositoryId": adoptID}
 		},
+		// The githost as the keeper of backup twins (qits-3386): a
+		// repository whose twin url this host does not reach in the tests
+		// (https), so the sync status says so without a network call.
+		"a repository with a backup twin": func() params {
+			project, id := uuid(), uuid()
+			s.create(id)
+			r := s.env.Deps.Repos.Open(id)
+			c := testkit.Commit(s.t, r, "", testkit.Text(map[string]string{"README.md": "# Contract repository\n"}), nil, "feat(contract-1): seed\n")
+			testkit.SetRef(s.t, r, "refs/heads/main", c)
+			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
+				Name: ptr(repoName), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{repoName}, NamesRevision: 1,
+				BackupURL: ptr("https://forge.example.test/contract/" + repoName + ".git")}); err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"projectId": project, "repositoryId": id}
+		},
+		// Seven release tags on main and one other tag: the oldest two are
+		// the ones nothing keeps (the newest five stay).
+		"a repository with release tags": func() params {
+			project, id := uuid(), uuid()
+			s.create(id)
+			r := s.env.Deps.Repos.Open(id)
+			c := ""
+			for i := 1; i <= 7; i++ {
+				c = testkit.Commit(s.t, r, c, testkit.Text(map[string]string{"README.md": fmt.Sprintf("# Release %d\n", i)}), nil,
+					fmt.Sprintf("feat(contract-1): release %d\n", i))
+				testkit.SetRef(s.t, r, fmt.Sprintf("refs/tags/2026.10%d.120000", i), c)
+			}
+			testkit.SetRef(s.t, r, "refs/tags/v1.0.0", c)
+			testkit.SetRef(s.t, r, "refs/heads/main", c)
+			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
+				Name: ptr(repoName), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{repoName}, NamesRevision: 1}); err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"projectId": project, "repositoryId": id}
+		},
 		"a repository row exists": func() params {
 			project, id := uuid(), uuid()
 			s.row(id, project, true)
@@ -424,7 +460,7 @@ func (s *states) reset() {
 			s.t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc", "repository"} {
+	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc", "repository_backup_reset", "repository"} {
 		if _, err := s.env.Deps.DB.Exec(ctx, "delete from "+table); err != nil {
 			s.t.Fatal(err)
 		}
