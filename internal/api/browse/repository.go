@@ -78,7 +78,7 @@ func (a *api) describe(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, "describe repository", err)
 		return
 	}
-	out, err := repo.Run(ctx, nil, "for-each-ref", "--format=%(refname)", "refs/heads/")
+	out, err := repo.ForEachRef(ctx, "--format=%(refname)", "refs/heads/")
 	if err != nil {
 		a.d.Fail(w, "describe repository", err)
 		return
@@ -163,7 +163,7 @@ type datedTag struct {
 // readTags reads every tag that peels to a commit. A tag of a tree or a blob
 // is skipped: there is nothing to browse there.
 func readTags(ctx context.Context, repo *gitrepo.Repo) ([]datedTag, error) {
-	out, err := repo.Run(ctx, nil, "for-each-ref",
+	out, err := repo.ForEachRef(ctx,
 		"--format=%(refname)%00%(objectname)%00%(objecttype)%00%(taggerdate:unix)%00%(committerdate:unix)",
 		"refs/tags/")
 	if err != nil {

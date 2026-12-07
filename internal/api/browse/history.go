@@ -129,7 +129,7 @@ func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, what, err)
 		return
 	}
-	out, err := repo.Run(ctx, nil, "for-each-ref", "--format=%(refname)%00%(objectname)", "refs/heads/")
+	out, err := repo.ForEachRef(ctx, "--format=%(refname)%00%(objectname)", "refs/heads/")
 	if err != nil {
 		a.d.Fail(w, what, err)
 		return

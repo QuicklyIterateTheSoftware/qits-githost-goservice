@@ -302,3 +302,46 @@ func TestAFaultBehindARevIsA500(t *testing.T) {
 		}
 	}
 }
+
+// for-each-ref lists a refs directory it cannot read as no refs and exits
+// 0, so the branch and tag lists answered 200 without the refs in it
+// (qits-3420). They now answer 500; an empty repository still lists none.
+// The branches sit in refs/heads/feature/ so main still reads: the lists
+// would otherwise fail on the main branch before they list anything.
+func TestUnreadableRefDirectoriesFailTheLists(t *testing.T) {
+	f := start(t, nil)
+	empty := "00000000-0000-4000-8000-0000000000d1"
+	heads := "00000000-0000-4000-8000-0000000000d2"
+	tags := "00000000-0000-4000-8000-0000000000d3"
+	for _, id := range []string{empty, heads, tags} {
+		f.create(t, id)
+	}
+	for _, id := range []string{heads, tags} {
+		f.pushToDisk(t, f.worktree(t), id, map[string]string{"a.txt": "a\n"})
+		f.rawGit(t, id, "", "tag", "v1", "main")
+		f.rawGit(t, id, "", "branch", "feature/x", "main")
+	}
+
+	if got := f.getJSON(t, api+empty, 200)["branches"]; len(got.([]any)) != 0 {
+		t.Errorf("empty describe: branches %v, want none", got)
+	}
+	if got := f.getJSON(t, api+empty+"/branches", 200)["branches"]; len(got.([]any)) != 0 {
+		t.Errorf("empty branches: %v, want none", got)
+	}
+	if got := f.getJSON(t, api+empty+"/tags", 200)["tags"]; len(got.([]any)) != 0 {
+		t.Errorf("empty tags: %v, want none", got)
+	}
+
+	for id, dir := range map[string]string{heads: "heads/feature", tags: "tags"} {
+		path := filepath.Join(f.Deps.Repos.Path(id), "refs", dir)
+		if err := os.Chmod(path, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+	}
+	for _, path := range []string{heads, heads + "/branches", tags + "/tags"} {
+		if res, body := f.get(t, api+path); res.StatusCode != 500 {
+			t.Errorf("%s: %d %s, want 500", path, res.StatusCode, body)
+		}
+	}
+}
