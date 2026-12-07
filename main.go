@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -28,6 +27,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
+	"qits.wohlben.eu/qits-githost-goservice/internal/ingress"
 	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
@@ -38,6 +38,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
+	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
 )
 
 func main() { os.Exit(start(os.Args, os.Stdin, os.Stderr)) }
@@ -59,9 +60,14 @@ func start(args []string, stdin io.Reader, stderr io.Writer) int {
 }
 
 // run serves until ctx ends, configured from the environment. listening,
-// when set, is told the address the server listens on.
-func run(ctx context.Context, listening func(net.Addr)) error {
+// when set, is told the addresses the server listens on: plain, and TLS (nil
+// without a certificate).
+func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	cfg, err := config.Load()
+	if err != nil {
+		return err
+	}
+	certificate, err := certificateFromEnv(cfg)
 	if err != nil {
 		return err
 	}
@@ -118,6 +124,7 @@ func run(ctx context.Context, listening func(net.Addr)) error {
 	}
 	go bus.Run(ctx)
 
+	validator := auth.NewValidator()
 	repos, err := gitrepo.NewStore(cfg.ReposDir(), cfg.Git)
 	if err != nil {
 		return err
@@ -137,7 +144,7 @@ func run(ctx context.Context, listening func(net.Addr)) error {
 		Repos:     repos,
 		DB:        pool,
 		Names:     &names.Index{DB: pool},
-		Auth:      &access.Authenticator{Verifier: auth.NewValidator()},
+		Auth:      &access.Authenticator{Verifier: validator},
 		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker}},
 		Log:       log,
 	}
@@ -155,29 +162,60 @@ func run(ctx context.Context, listening func(net.Addr)) error {
 		return err
 	})
 
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           server.New(d, backend, &probes, api.Routes...),
-		ReadHeaderTimeout: 30 * time.Second,
-	}
-	ln, err := net.Listen("tcp", cfg.Addr)
+	handler := ingress.Wrap(server.New(d, backend, &probes, api.Routes...), ingressOptions(cfg, certificate, validator, tokens, log))
+	plain, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return err
 	}
-	errs := make(chan error, 1)
-	go func() { errs <- srv.Serve(ln) }()
-	log.Info("qits-githost-goservice listening", "addr", cfg.Addr, "repositories", cfg.ReposDir())
+	opts := tlsserve.Options{
+		PlainListener: plain,
+		Log:           log,
+		// The drain the service had before tlsserve: 30 s for running
+		// clones and pushes.
+		Linger: 30 * time.Second,
+		// Without a certificate the service stops as it did before: no
+		// delay. With one, tlsserve's 5 s, so pooled clients move on.
+		ShutdownDelay: -1,
+	}
+	var secure net.Addr
+	if certificate != nil {
+		tl, err := net.Listen("tcp", cfg.TLSAddr)
+		if err != nil {
+			plain.Close()
+			return err
+		}
+		opts.Source, opts.TLSListener, opts.ShutdownDelay, secure = certificate, tl, 0, tl.Addr()
+	}
+	log.Info("qits-githost-goservice listening", "addr", plain.Addr().String(), "tls", secure != nil,
+		"gate", certificate != nil && cfg.Ingress.Gate, "repositories", cfg.ReposDir())
 	if listening != nil {
-		listening(ln.Addr())
+		listening(plain.Addr(), secure)
 	}
-	select {
-	case err := <-errs:
-		return err
-	case <-ctx.Done():
+	return tlsserve.Serve(ctx, handler, opts)
+}
+
+// certificateFromEnv is the certificate the deployer hands over for
+// `tls: wildcard` (QITS_TLS_CERT_FILE, QITS_TLS_KEY_FILE), or nil: none set,
+// or direct ingress turned off with QITS_INGRESS_TLS_ENABLED=false.
+func certificateFromEnv(cfg config.Config) (*tlsserve.Files, error) {
+	if !cfg.Ingress.TLS {
+		return nil, nil
 	}
-	stopCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	return srv.Shutdown(stopCtx)
+	return tlsserve.FileSourceFromEnv()
+}
+
+// ingressOptions: with a certificate, the gate (unless turned off) and CORS
+// (unless turned off); without one, nothing, as before qits-3260.
+func ingressOptions(cfg config.Config, certificate *tlsserve.Files, validator *auth.Validator,
+	tokens *auth.ClientCredentials, log *slog.Logger) ingress.Options {
+	if certificate == nil {
+		return ingress.Options{}
+	}
+	o := ingress.Options{CORS: cfg.Ingress.CORS}
+	if cfg.Ingress.Gate {
+		o.Gate = &auth.Normalizer{Validator: validator, Client: tokens, Log: log}
+	}
+	return o
 }
 
 // repackLock is a postgres advisory lock on this service's database, which

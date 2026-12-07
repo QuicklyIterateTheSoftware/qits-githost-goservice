@@ -51,7 +51,8 @@ func clean(t *testing.T) {
 		"QITS_GITHOST_DB_RETRY_DEADLINE", "QITS_GITHOST_REPACK_INTERVAL",
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED", "QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
-		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT",
+		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_HTTPS_ADDR", "QITS_INGRESS_TLS_ENABLED",
+		"QITS_INGRESS_AUTH_ENABLED", "QITS_INGRESS_CORS_ENABLED",
 	} {
 		t.Setenv(name, "")
 	}
@@ -67,7 +68,8 @@ func TestLoadDefaults(t *testing.T) {
 	if c.Addr != ":8080" || c.DataDir != "/data" || c.Git != "git" || c.AuthorName != "qits" ||
 		c.AuthorEmail != "qits@local" || !c.ProtectDefaultBranch || c.MaxNegotiation != 64<<20 ||
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
-		c.ContentReaders != nil || c.PushToken != "" {
+		c.ContentReaders != nil || c.PushToken != "" || c.TLSAddr != ":443" ||
+		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) {
 		t.Fatalf("%+v", c)
 	}
 	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
@@ -88,6 +90,9 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_SECRET_HASH": "hash", "QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY": "repo",
 		"QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN": "refs/heads/*",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":  "2026-12-31T00:00:00Z",
+		"QITS_HTTPS_ADDR":                        ":9443",
+		"QITS_INGRESS_TLS_ENABLED":               "false", "QITS_INGRESS_AUTH_ENABLED": "false",
+		"QITS_INGRESS_CORS_ENABLED": "false",
 	} {
 		t.Setenv(k, v)
 	}
@@ -101,7 +106,8 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		c.RepackDebounce != 5*time.Second || c.RepackInterval != time.Hour ||
 		len(c.ContentReaders) != 2 || c.ContentReaders[0] != "qits:ci-run" || c.ContentReaders[1] != "qits:agent" ||
 		!b.Enabled || b.SecretHash != "hash" || b.Repository != "repo" || b.RefPattern != "refs/heads/*" ||
-		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) ||
+		c.TLSAddr != ":9443" || c.Ingress != (Ingress{}) {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -127,6 +133,9 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_GITHOST_REPACK_DEBOUNCE":                 "-1s",
 		"QITS_GITHOST_REPACK_INTERVAL":                 "often",
 		"QITS_BOOTSTRAP_INGRESS_GIT_ENABLED":           "on-ish",
+		"QITS_INGRESS_TLS_ENABLED":                     "yes please",
+		"QITS_INGRESS_AUTH_ENABLED":                    "off-ish",
+		"QITS_INGRESS_CORS_ENABLED":                    "nope",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
 	} {
 		t.Run(name, func(t *testing.T) {

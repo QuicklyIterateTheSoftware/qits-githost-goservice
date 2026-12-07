@@ -61,6 +61,38 @@ exec this same binary as `qits-githost-goservice hook <name>`:
 
 The token never reaches git: the handler strips `Authorization` before it starts http-backend.
 
+## Direct ingress (qits-3260)
+
+With `tls: wildcard` in `.config/qits/deployments.yml` the deployer hands the service the platform
+certificate (`QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`) and its names (`QITS_SERVED_HOSTS`). With
+both files set, the service does what the edge did in front of it (qits-integrations-golib
+`tlsserve`, `auth.Normalizer`, `cors`; `internal/ingress`):
+
+- **TLS on 443**, HTTP/2 offered, the files read again when they change. A TLS request for a name
+  not in `QITS_SERVED_HOSTS` gets 421. Port 8080 stays, and serves everything: the edge still owns
+  the name and proxies there.
+- **The gate**, on 443 and on 8080. Every credential form arrives at the routes as
+  `Authorization: Bearer <JWT>`: Bearer JWT and Basic `oauth2:<JWT>` are checked offline; Bearer or
+  Basic `qits_tok_` is introspected at idp with the service's own client; a Basic client id and
+  secret (maven, npm, git, CI) is spent at idp as a `client_credentials` grant. Basic with a JWT
+  password and any other user name stays accepted, as before the gate. A refusal is 401 with a
+  Bearer and a Basic challenge; idp out of reach is 503 with `Retry-After`, never 401. `X-Qits-*`
+  headers pass only with a `qits:system` JWT. The rules under "Who may do what" still apply behind
+  the gate.
+- **Open without a credential**, as today: `/githost/q/health`, `/live`, `/ready`, `/started`,
+  `/githost/q/openapi` and the catalogue `GET /githost/api/repositories` (exact paths). A
+  credential that is presented is always checked. `/bootstrap-git/` is served past the gate: it
+  checks its own capability header, which the gate would strip.
+- **CORS** with the edge's rules: https pages under `QITS_DOMAIN` with credentials, loopback pages
+  without; a preflight is answered before the gate.
+- **Shutdown**: 5 s more serving with keep-alive off, then up to 30 s for running clones and pushes.
+
+Without the certificate nothing of this is on, and the service behaves as before. Settings turn
+parts off without a release: `QITS_INGRESS_TLS_ENABLED=false` (all of it), `QITS_INGRESS_AUTH_ENABLED=false`
+(the gate), `QITS_INGRESS_CORS_ENABLED=false`. `ingress_test.go` takes every caller's credential
+form through the gate on both ports, and resolves the configuration from the deployer's
+environment as the binary does.
+
 ## Events
 
 After a push, and after every ref move of a REST primitive, the service publishes `SCMPublishCommit`,
@@ -96,6 +128,9 @@ takes once.
 | `QITS_GIT_AUTHOR_NAME`, `QITS_GIT_AUTHOR_EMAIL` | Who the REST primitives' commits and tags belong to. |
 | `QITS_RESOURCE_DB_*`, `QITS_RESOURCE_EVENTSTREAM_*`, `QITS_RESOURCE_IDP_*` | The two databases and the idp client (`.config/qits/deployments.yml`). |
 | `QITS_BOOTSTRAP_INGRESS_GIT_*` | The bootstrap ingress. |
+| `QITS_HTTP_ADDR`, `QITS_HTTPS_ADDR` | The plain and TLS listen addresses. Default `:8080` and `:443`. |
+| `QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`, `QITS_SERVED_HOSTS` | Set by the deployer for `tls: wildcard`: see "Direct ingress". |
+| `QITS_INGRESS_TLS_ENABLED`, `QITS_INGRESS_AUTH_ENABLED`, `QITS_INGRESS_CORS_ENABLED` | Turn parts of direct ingress off. Default `true`. |
 
 ## Memory
 
