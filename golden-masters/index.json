@@ -1897,14 +1897,18 @@
           "status": 200,
           "file": "a-wrapper-repository-moving-a-submodule/listCommitChanges.json",
           "frozen": {
-            "ids": [],
+            "ids": [
+              "$.files[*].submodule.repositoryId"
+            ],
             "instants": [],
             "strings": [],
             "shas": [
               "$.commit",
               "$.parent",
               "$.files[*].oldSha",
-              "$.files[*].newSha"
+              "$.files[*].newSha",
+              "$.files[*].submodule.oldSha",
+              "$.files[*].submodule.newSha"
             ],
             "listFilteredTo": null
           }

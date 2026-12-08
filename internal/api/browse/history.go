@@ -371,16 +371,27 @@ func parseLog(out string) []commitInfo {
 
 // --- changes and diffs ---
 
-// fileChange is qits-projects' CommitFileChangeDto without its submodule
-// label, which only the release request's read fills.
+// fileChange is qits-projects' CommitFileChangeDto. Submodule is set on a
+// gitlink of a commit's change list (labelGitlinks), null everywhere else.
 type fileChange struct {
-	Path       string  `json:"path"`
-	OldPath    *string `json:"oldPath"`
-	ChangeType string  `json:"changeType"`
-	OldMode    *string `json:"oldMode"`
-	NewMode    *string `json:"newMode"`
-	OldSha     *string `json:"oldSha"`
-	NewSha     *string `json:"newSha"`
+	Path       string        `json:"path"`
+	OldPath    *string       `json:"oldPath"`
+	ChangeType string        `json:"changeType"`
+	OldMode    *string       `json:"oldMode"`
+	NewMode    *string       `json:"newMode"`
+	OldSha     *string       `json:"oldSha"`
+	NewSha     *string       `json:"newSha"`
+	Submodule  *submoduleRef `json:"submodule"`
+}
+
+// submoduleRef is qits-projects' SubmoduleRefDto: the repository a gitlink
+// names and its two pins, or the sentence why it cannot be expanded.
+type submoduleRef struct {
+	RepositoryID *string `json:"repositoryId"`
+	Name         *string `json:"name"`
+	OldSha       *string `json:"oldSha"`
+	NewSha       *string `json:"newSha"`
+	Detail       *string `json:"detail"`
 }
 
 func (f fileChange) touchesGitlink() bool {
@@ -491,8 +502,82 @@ func (a *api) changes(w http.ResponseWriter, r *http.Request) {
 	}
 	out := changesResponse{Commit: c.asked, Parent: c.parent, Total: len(files)}
 	out.Files, out.Truncated = capFiles(files)
+	if err := a.labelGitlinks(r.Context(), c, out.Files); err != nil {
+		a.d.Fail(w, what, err)
+		return
+	}
 	send(w, http.StatusOK, out)
 }
+
+// labelGitlinks sets each gitlink's submodule (qits-projects'
+// ReleaseRequests.labelGitlinks, for a commit instead of a fold): the
+// commit's .gitmodules, read once and only when a gitlink changed, names
+// the submodule; the superproject's project resolves the name. It reads
+// no submodule. A .gitmodules that cannot be read declares nothing, as
+// there; a names index that cannot be read fails the list.
+func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) error {
+	if !slices.ContainsFunc(files, fileChange.touchesGitlink) {
+		return nil
+	}
+	declared, err := gitmodulesAt(ctx, c.repo, c.commit)
+	if err != nil {
+		a.d.Log.Warn("could not read the commit's .gitmodules; its gitlinks are labelled as undeclared", "repository", c.repo.ID, "error", err)
+	}
+	held, err := a.d.Names.Of(ctx, c.repo.ID)
+	if err != nil {
+		return err
+	}
+	for i, f := range files {
+		if !f.touchesGitlink() {
+			continue
+		}
+		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha}
+		section, ok := declared[f.Path]
+		name := ""
+		if ok {
+			name = submoduleName(section)
+		}
+		switch {
+		case !ok:
+			ref.Detail = ptr("The fold does not declare this path as a submodule")
+		case name == "":
+			ref.Detail = ptr("The fold's manifest gives this submodule no name to resolve")
+		default:
+			ref.Name = &name
+			id, found := "", false
+			if held.ProjectID != nil {
+				if id, found, err = a.d.Names.Resolve(ctx, *held.ProjectID, name); err != nil {
+					return err
+				}
+			}
+			if found {
+				ref.RepositoryID = &id
+				ref.Detail = expandability(f)
+			} else {
+				ref.Detail = ptr("This submodule is not a repository of this project")
+			}
+		}
+		files[i].Submodule = ref
+	}
+	return nil
+}
+
+// expandability is why a gitlink that resolved cannot be expanded into
+// its submodule's commits, or nil when both sides are gitlinks
+// (qits-projects' expandabilityOf). f touches a gitlink.
+func expandability(f fileChange) *string {
+	oldLink := f.OldMode != nil && *f.OldMode == "160000"
+	newLink := f.NewMode != nil && *f.NewMode == "160000"
+	switch {
+	case oldLink && newLink:
+		return nil
+	case newLink:
+		return ptr("Added by this release")
+	}
+	return ptr("Removed by this release")
+}
+
+func ptr(s string) *string { return &s }
 
 func capFiles(files []fileChange) ([]fileChange, bool) {
 	if len(files) > MaxChangedFiles {

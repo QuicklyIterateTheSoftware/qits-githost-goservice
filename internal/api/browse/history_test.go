@@ -280,14 +280,16 @@ func TestChangesAndDiffsReadACommitAgainstItsBase(t *testing.T) {
 	readme := strings.TrimSpace(h.git(nil, nil, "rev-parse", root+":README.md"))
 	want := map[string]map[string]any{
 		"README.md": {"path": "README.md", "oldPath": nil, "changeType": "MODIFIED", "oldMode": "100644", "newMode": "100644",
-			"oldSha": readme, "newSha": h.git(nil, nil, "rev-parse", next+":README.md")},
+			"oldSha": readme, "newSha": h.git(nil, nil, "rev-parse", next+":README.md"), "submodule": nil},
 		"new.txt": {"path": "new.txt", "oldPath": nil, "changeType": "ADDED", "oldMode": nil, "newMode": "100644",
-			"oldSha": nil, "newSha": h.git(nil, nil, "rev-parse", next+":new.txt")},
+			"oldSha": nil, "newSha": h.git(nil, nil, "rev-parse", next+":new.txt"), "submodule": nil},
 		"gone.txt": {"path": "gone.txt", "oldPath": nil, "changeType": "DELETED", "oldMode": "100644", "newMode": nil,
-			"oldSha": h.git(nil, nil, "rev-parse", root+":gone.txt"), "newSha": nil},
+			"oldSha": h.git(nil, nil, "rev-parse", root+":gone.txt"), "newSha": nil, "submodule": nil},
 		"moved.txt": {"path": "moved.txt", "oldPath": "old.txt", "changeType": "RENAMED", "oldMode": "100644", "newMode": "100644",
-			"oldSha": h.git(nil, nil, "rev-parse", root+":old.txt"), "newSha": h.git(nil, nil, "rev-parse", next+":moved.txt")},
-		"sub": {"path": "sub", "oldPath": nil, "changeType": "ADDED", "oldMode": nil, "newMode": "160000", "oldSha": nil, "newSha": pin},
+			"oldSha": h.git(nil, nil, "rev-parse", root+":old.txt"), "newSha": h.git(nil, nil, "rev-parse", next+":moved.txt"), "submodule": nil},
+		"sub": {"path": "sub", "oldPath": nil, "changeType": "ADDED", "oldMode": nil, "newMode": "160000", "oldSha": nil, "newSha": pin,
+			"submodule": map[string]any{"repositoryId": nil, "name": nil, "oldSha": nil, "newSha": pin,
+				"detail": "The fold does not declare this path as a submodule"}},
 	}
 	if !reflect.DeepEqual(byPath, want) {
 		t.Fatalf("files: %v\nwant %v", byPath, want)
@@ -456,6 +458,68 @@ func TestASubmoduleChangeExpandsIntoTheSubmodule(t *testing.T) {
 	}
 }
 
+// A commit's change list labels each gitlink with the repository it names
+// and its two pins, or with why it cannot be expanded, as qits-projects'
+// release request labels a fold's; every other file has no label.
+func TestTheChangesLabelEachGitlink(t *testing.T) {
+	f := start(t, nil)
+	w := f.wrapper(t)
+	h := w.super
+	label := func(commit, path string) map[string]any {
+		t.Helper()
+		for _, file := range list(f.getJSON(t, api+h.repo.ID+"/commits/"+commit+"/changes", 200)["files"]) {
+			if file["path"] == path {
+				if file["submodule"] == nil {
+					return nil
+				}
+				return file["submodule"].(map[string]any)
+			}
+		}
+		t.Fatalf("%s does not change %s", commit, path)
+		return nil
+	}
+	if got := label(w.w2, subPath); !reflect.DeepEqual(got, map[string]any{
+		"repositoryId": w.sub.repo.ID, "name": "qits-ci-service", "oldSha": w.s1, "newSha": w.s2, "detail": nil}) {
+		t.Fatalf("moved: %v", got)
+	}
+	if got := label(w.w2, "README.md"); got != nil {
+		t.Fatalf("a file: %v", got)
+	}
+	if got := label(w.w1, subPath); got["detail"] != "Added by this release" || got["oldSha"] != nil || got["newSha"] != w.s1 {
+		t.Fatalf("added: %v", got)
+	}
+	removed := h.commit([]string{w.w2}, map[string][]byte{subPath: text("now a file\n")}, nil, "feat(qits-1): drop")
+	if got := label(removed, subPath); got["detail"] != "Removed by this release" || got["repositoryId"] != w.sub.repo.ID {
+		t.Fatalf("removed: %v", got)
+	}
+	other := "components/other/x"
+	undeclared := h.commit([]string{w.w2}, nil, map[string]string{other: w.s1}, "feat(qits-1): undeclared")
+	if got := label(undeclared, other); got["detail"] != "The fold does not declare this path as a submodule" || got["name"] != nil {
+		t.Fatalf("undeclared: %v", got)
+	}
+	foreign := h.commit([]string{w.w2}, map[string][]byte{".gitmodules": text(gitmodules + "[submodule \"x\"]\n\tpath = " + other + "\n\turl = ../elsewhere.git\n")},
+		map[string]string{other: w.s1}, "feat(qits-1): foreign")
+	if got := label(foreign, other); got["detail"] != "This submodule is not a repository of this project" || got["name"] != "elsewhere" || got["repositoryId"] != nil {
+		t.Fatalf("foreign: %v", got)
+	}
+	blank := "components/ "
+	nameless := h.commit([]string{w.w2}, map[string][]byte{".gitmodules": text(gitmodules + "[submodule \"x\"]\n\tpath = \"" + blank + "\"\n")},
+		map[string]string{blank: w.s1}, "feat(qits-1): nameless")
+	if got := label(nameless, blank); got["detail"] != "The fold's manifest gives this submodule no name to resolve" {
+		t.Fatalf("nameless: %v", got)
+	}
+	broken := h.commit([]string{w.w2}, map[string][]byte{".gitmodules": text("[submodule \"x\"\n")}, map[string]string{subPath: w.s1}, "feat(qits-1): broken")
+	if got := label(broken, subPath); got["detail"] != "The fold does not declare this path as a submodule" {
+		t.Fatalf("broken: %v", got)
+	}
+	// A superproject no project names resolves nothing.
+	lone := f.history(t)
+	c := lone.commit(nil, map[string][]byte{".gitmodules": text(gitmodules)}, map[string]string{subPath: w.s1}, "feat(qits-1): pin")
+	if got := list(f.getJSON(t, api+lone.repo.ID+"/commits/"+c+"/changes", 200)["files"]); got[1]["submodule"].(map[string]any)["detail"] != "This submodule is not a repository of this project" {
+		t.Fatalf("lone: %v", got)
+	}
+}
+
 func TestASubmoduleChainThatStopsSaysWhy(t *testing.T) {
 	f := start(t, nil)
 	w := f.wrapper(t)
@@ -547,7 +611,7 @@ func TestTheHistoryReadsFailLoudly(t *testing.T) {
 	db, idx := f.Deps.DB, f.Deps.Names
 	f.Deps.DB = brokenDB{}
 	f.Deps.Names = &nameindex.Index{DB: brokenDB{}}
-	for _, p := range []string{"/branches", "/commits?branch=main", "/commit-subjects",
+	for _, p := range []string{"/branches", "/commits?branch=main", "/commit-subjects", "/commits/main/changes",
 		"/commits/main/submodule?path=" + subPath, "/commits/main/submodule/diff?path=" + subPath + "&file=README.md"} {
 		if res, body := f.get(t, api+id+p); res.StatusCode != 500 {
 			t.Errorf("database %s: %d %s", p, res.StatusCode, body)

@@ -370,7 +370,7 @@ components:
           type: boolean
     CommitFileChange:
       type: object
-      description: "qits-projects' CommitFileChangeDto without submodule. A side that does not exist has null mode and sha."
+      description: "qits-projects' CommitFileChangeDto. A side that does not exist has null mode and sha. submodule is set on a gitlink (mode 160000 on either side), null on every other file."
       properties:
         path:
           type: string
@@ -400,6 +400,34 @@ components:
           - string
           - "null"
         newSha:
+          type:
+          - string
+          - "null"
+        submodule:
+          oneOf:
+          - $ref: "#/components/schemas/SubmoduleRef"
+          - type: "null"
+    SubmoduleRef:
+      type: object
+      description: "qits-projects' SubmoduleRefDto, as its release request labels a fold's gitlinks: the commit's .gitmodules names the submodule, the superproject's project resolves the name. detail is null when both sides are gitlinks of a repository of the project; otherwise it says why the change cannot be expanded: The fold does not declare this path as a submodule; The fold's manifest gives this submodule no name to resolve; This submodule is not a repository of this project; Added by this release; Removed by this release."
+      properties:
+        repositoryId:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        oldSha:
+          type:
+          - string
+          - "null"
+        newSha:
+          type:
+          - string
+          - "null"
+        detail:
           type:
           - string
           - "null"
