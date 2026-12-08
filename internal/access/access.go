@@ -122,6 +122,9 @@ func From(ctx context.Context) *Identity {
 // Authenticator identifies callers.
 type Authenticator struct {
 	Verifier Verifier
+	// Reach decides a token bound to one repository (RepositoryClaim) on
+	// the REST APIs; nil refuses every bound token there.
+	Reach Reach
 }
 
 // ErrUnavailable means the bearer could not be checked now (the idp is
@@ -199,7 +202,21 @@ func Challenge(w http.ResponseWriter, msg string) {
 // (auth.SettleChain) and puts the identity on the request context. It
 // answers 401 without a valid credential, 403 with the wrong roles and 503
 // when the credential cannot be checked.
+//
+// A token bound to one repository (RepositoryClaim) is admitted only on a
+// route that names its own repository as {repoId}; anywhere else it gets a
+// 403 (ScopeRefusal).
 func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler {
+	return a.require(roles, true)
+}
+
+// RequireForGit is Require without the repository rule: the /git handler
+// finds the repository from the path itself and checks the claim there.
+func (a *Authenticator) RequireForGit(roles ...string) func(http.Handler) http.Handler {
+	return a.require(roles, false)
+}
+
+func (a *Authenticator) require(roles []string, repositoryRule bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id, err := a.Identify(r)
@@ -216,6 +233,9 @@ func (a *Authenticator) Require(roles ...string) func(http.Handler) http.Handler
 			}
 			if !id.HasRole(auth.RoleSystem) && !id.HasAny(roles) {
 				http.Error(w, "the token's roles do not allow this", http.StatusForbidden)
+				return
+			}
+			if repositoryRule && !a.reaches(w, r, id) {
 				return
 			}
 			// The bearer is checked here, never in auth.Validator.Middleware,

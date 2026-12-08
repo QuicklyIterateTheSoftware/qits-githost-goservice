@@ -458,3 +458,18 @@ func TestRemoteLoginReattaches(t *testing.T) {
 	}
 	_ = again.ws.CloseNow()
 }
+
+// A token bound to the repository still never opens the sign-in terminal:
+// it replaces a credential every repository's backups share.
+func TestRemoteLoginRefusesABoundToken(t *testing.T) {
+	k := start(t, false)
+	bound := k.env.Idp.Mint(t, []string{"qits:system"}, map[string]any{"project": project, "repository": repoID})
+	if _, res, err := k.dial(t, bound); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+		t.Fatalf("admitted: %v", err)
+	}
+	// Its own sync status, a read, it may see.
+	k.call(t, "GET", base+"/sync-status", bound, "", http.StatusOK)
+	if k.env.Deps.SignIn.Live(repoID) {
+		t.Fatal("a session started")
+	}
+}

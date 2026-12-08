@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
@@ -222,6 +223,10 @@ func (a *api) submoduleTarget(ctx context.Context, c *change, path string) (subm
 			return submoduleTarget{}, err
 		}
 	}
+	if hidden, err := a.outOfScope(ctx, id, found); err != nil || hidden {
+		t.detail = outOfScopeDetail
+		return t, err
+	}
 	if !found {
 		t.detail = "This submodule is not a repository of this project"
 		return t, nil
@@ -245,6 +250,26 @@ func (a *api) submoduleTarget(ctx context.Context, c *change, path string) (subm
 		}
 	}
 	return t, nil
+}
+
+// outOfScopeDetail is the submodule's sentence for a token bound to
+// another repository: the same whether the submodule's repository exists
+// or not, and without its id.
+const outOfScopeDetail = "The token is bound to one repository; this submodule is not read"
+
+// outOfScope reports whether the caller's token is bound to one repository
+// that is not the submodule's: id, when found. A bound token never learns
+// what a name resolves to unless it is its own repository.
+func (a *api) outOfScope(ctx context.Context, id string, found bool) (bool, error) {
+	who := access.From(ctx)
+	if _, bound := who.BoundRepository(); !bound {
+		return false, nil
+	}
+	if !found {
+		return true, nil
+	}
+	ok, err := a.d.Reaches(ctx, who, id)
+	return !ok, err
 }
 
 // gitmodulesSection is one submodule section of a .gitmodules.

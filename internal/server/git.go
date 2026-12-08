@@ -90,7 +90,14 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	m := r.Method
 	n := len(segs)
+	// A token bound to one repository reaches only that repository's git
+	// transport and content reads; the storage scheme's list, lifecycle and
+	// names are refused to it, as is every path that is no route.
+	_, bound := access.From(r.Context()).BoundRepository()
 	switch {
+	case bound && (n == 0 || n == 1 || n == 2 && segs[1] == "names"):
+		scopeRefusal(w)
+		return
 	case n == 0:
 		if m == http.MethodGet {
 			g.guarded(w, r, false, g.list)
@@ -140,7 +147,42 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.named(w, r, segs, segs[2])
 		return
 	}
+	if bound {
+		scopeRefusal(w)
+		return
+	}
 	http.NotFound(w, r)
+}
+
+func scopeRefusal(w http.ResponseWriter) {
+	app.Text(w, http.StatusForbidden, access.ScopeRefusal)
+}
+
+// reach reports whether the caller may reach o, and answers the request
+// when not. A token not bound to a repository passes, o nil included (the
+// caller answers 404). A bound token passes only for its own repository in a
+// project it covers (app.Deps.Reaches); anything else, a name or id that
+// leads nowhere included, is the same 403, so the refusal tells nothing
+// about another repository.
+func (g *gitHandler) reach(w http.ResponseWriter, r *http.Request, o *opened) bool {
+	id := access.From(r.Context())
+	if _, bound := id.BoundRepository(); !bound {
+		return true
+	}
+	if o == nil {
+		scopeRefusal(w)
+		return false
+	}
+	ok, err := g.d.Reaches(r.Context(), id, o.repo.ID)
+	if err != nil {
+		g.d.Log.Warn("git request refused: the token's repository cannot be checked now", "path", r.URL.Path, "error", err)
+		app.Text(w, http.StatusServiceUnavailable, "cannot check the token's repository now")
+		return false
+	}
+	if !ok {
+		scopeRefusal(w)
+	}
+	return ok
 }
 
 // segments splits an escaped path below prefix into its escaped segments,
@@ -222,6 +264,9 @@ func (g *gitHandler) named(w http.ResponseWriter, r *http.Request, segs []string
 
 // smart runs git http-backend for one request.
 func (g *gitHandler) smart(w http.ResponseWriter, r *http.Request, o *opened, op string) {
+	if !g.reach(w, r, o) {
+		return
+	}
 	if o == nil {
 		http.NotFound(w, r)
 		return

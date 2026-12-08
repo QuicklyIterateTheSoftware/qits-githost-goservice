@@ -83,6 +83,12 @@ func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := access.From(r.Context())
+	// A token bound to one repository never opens it: the session replaces
+	// a credential every repository's backups share.
+	if _, bound := id.BoundRepository(); bound {
+		http.Error(w, access.ScopeRefusal, http.StatusForbidden)
+		return
+	}
 	if _, ok := id.Person(); !ok && !id.HasRole(access.MachineRole) {
 		fail(w, http.StatusForbidden, "forbidden", "Only a person may sign in to a backup remote, verified here: a person's qits CLI"+
 			" holding qits:admin or qits:admin-agent. Service clients, agents, CI and workstation tokens do not count.")

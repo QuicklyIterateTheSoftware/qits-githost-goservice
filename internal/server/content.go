@@ -22,9 +22,14 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 			g.unavailable(w, r, err)
 			return true
 		case res == absent:
-			w.WriteHeader(http.StatusNotFound)
+			if g.reach(w, r, nil) {
+				w.WriteHeader(http.StatusNotFound)
+			}
 			return true
 		case res == found:
+			if !g.reach(w, r, o) {
+				return true
+			}
 			rev, path := unescape(segs[3]), tail(segs[4:])
 			if segs[2] == "blob" {
 				g.blob(w, r, o.repo, rev, path)
@@ -41,10 +46,13 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 		}
 		blob := segs[1] == "blob"
 		g.guarded(w, r, true, func(w http.ResponseWriter, r *http.Request) {
+			o := g.byID(segs[0])
+			if !g.reach(w, r, o) {
+				return
+			}
 			if blob && !blobWellFormed(w, rev, path) || !blob && !treeWellFormed(w, rev, path) {
 				return
 			}
-			o := g.byID(segs[0])
 			if o == nil {
 				w.WriteHeader(http.StatusNotFound)
 				return
