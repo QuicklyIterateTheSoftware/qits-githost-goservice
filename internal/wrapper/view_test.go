@@ -46,6 +46,7 @@ func TestReadConfigReadsTheRepositorysOwnStatement(t *testing.T) {
 		"broken":  "repository: [\n",
 		"unknown": "repository:\n  archetype: WIDGET\n",
 		"wrapper": "repository:\n  archetype: project\n",
+		"agents":  "repository:\n  archetype: agent_config\n",
 		"typed":   "repository:\n  archived: maybe\n",
 	} {
 		commit(branch, content)

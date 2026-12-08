@@ -30,7 +30,7 @@ type Config struct {
 }
 
 // ReadConfig reads ConfigPath at branch. A file that does not parse, or
-// that states an unknown archetype or PROJECT, is ErrConfig.
+// that states an unknown archetype, PROJECT or AGENT_CONFIG, is ErrConfig.
 func ReadConfig(ctx context.Context, repo *gitrepo.Repo, branch string) (Config, error) {
 	tip, err := Tip(ctx, repo, branch)
 	if err != nil || tip == "" {
@@ -57,6 +57,8 @@ func ReadConfig(ctx context.Context, repo *gitrepo.Repo, branch string) (Config,
 			return Config{}, fmt.Errorf("%w: repository.archetype %q is none of %s", ErrConfig, *a, strings.Join(repositories.Archetypes, ", "))
 		case name == repositories.WrapperArchetype:
 			return Config{}, fmt.Errorf("%w: repository.archetype PROJECT is the project's wrapper's alone", ErrConfig)
+		case name == repositories.AgentConfigArchetype:
+			return Config{}, fmt.Errorf("%w: repository.archetype AGENT_CONFIG is the project's qits-agent-config's alone", ErrConfig)
 		}
 		out.Archetype = &name
 	}

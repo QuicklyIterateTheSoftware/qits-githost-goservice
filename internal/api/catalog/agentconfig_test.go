@@ -6,7 +6,6 @@ import (
 	"strings"
 	"testing"
 
-	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
@@ -22,7 +21,7 @@ func TestTheAgentConfigRepositoryIsMadeOnce(t *testing.T) {
 	wrapperTip := k.tip(t, wrapperID)
 	k.env.Bus.Take()
 	made := decode[repositories.Repository](t, k.call(t, "POST", agentConfig, k.agent, "", http.StatusCreated))
-	if made.Name == nil || *made.Name != catalog.AgentConfigName || made.Archetype == nil || *made.Archetype != catalog.AgentConfigArchetype ||
+	if made.Name == nil || *made.Name != repositories.AgentConfigName || made.Archetype == nil || *made.Archetype != repositories.AgentConfigArchetype ||
 		made.MainBranch == nil || *made.MainBranch != "main" || made.BackupURL != nil || made.ProjectID != project {
 		t.Fatalf("%+v", made)
 	}
@@ -77,14 +76,23 @@ func TestTheAgentConfigRepositoryRefuses(t *testing.T) {
 	}
 }
 
-// Another repository already answering to the name is the one answered,
-// whatever it is, as qits-projects answers it.
-func TestAnExistingNameIsAnswered(t *testing.T) {
+// A repository already under the name is answered only when it is an
+// agent configuration repository; any other is 409 and nothing is made, so
+// nobody can hand the platform an agent configuration of their own.
+func TestAnExistingNameIsAnsweredOnlyForTheAgentConfig(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
 	const id = "0190a5b0-0000-7000-8000-0000000000a1"
 	k.bare(t, id, map[string]string{"a": "a\n"})
-	k.row(t, id, catalog.AgentConfigName, ptr("AGENT_CONFIG"))
+	for _, archetype := range []*string{ptr("SERVICE"), nil, ptr("FORK")} {
+		k.row(t, id, repositories.AgentConfigName, archetype)
+		before, _ := k.env.Deps.Repos.List()
+		k.refused(t, "POST", agentConfig, k.admin, "", http.StatusConflict, "agent-config-name-taken")
+		if after, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
+			t.Fatal("a repository was made")
+		}
+	}
+	k.row(t, id, repositories.AgentConfigName, ptr("AGENT_CONFIG"))
 	if got := decode[repositories.Repository](t, k.call(t, "POST", agentConfig, k.admin, "", http.StatusOK)); got.ID != id {
 		t.Fatalf("%+v", got)
 	}
@@ -95,7 +103,7 @@ func TestAnExistingNameIsAnswered(t *testing.T) {
 func TestANameWithNoRowIsAFault(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
-	if _, _, err := k.env.Deps.Names.Apply(context.Background(), "0190a5b0-0000-7000-8000-0000000000a2", project, slug, []string{catalog.AgentConfigName}, 1); err != nil {
+	if _, _, err := k.env.Deps.Names.Apply(context.Background(), "0190a5b0-0000-7000-8000-0000000000a2", project, slug, []string{repositories.AgentConfigName}, 1); err != nil {
 		t.Fatal(err)
 	}
 	before, _ := k.env.Deps.Repos.List()

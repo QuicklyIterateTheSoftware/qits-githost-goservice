@@ -11,13 +11,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
-// AgentConfigName is the name a project's agent configuration repository
-// answers to (qits-projects' RepositoryService.AGENT_CONFIG_NAME).
-const AgentConfigName = "qits-agent-config"
-
-// AgentConfigArchetype is its archetype: not a component of its project.
-const AgentConfigArchetype = "AGENT_CONFIG"
-
 // errNameTaken is a name another repository of the project answers to.
 var errNameTaken = errors.New("catalog: the name is taken")
 
@@ -27,7 +20,9 @@ var errNameTaken = errors.New("catalog: the name is taken")
 // otherwise. It is seeded from the agent configuration template as one
 // commit on main, and gets no wrapper entry and no backup twin. Two calls
 // racing converge: the loser's create finds the name taken and answers the
-// winner's row.
+// winner's row. A repository of another archetype under the name is not
+// the agent configuration: 409 agent-config-name-taken, and nothing is
+// made (qits-projects answers any repository under the name).
 func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if a.follows(w) {
@@ -37,18 +32,18 @@ func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 	if !ok || !desk(w, r, p.ID) {
 		return
 	}
-	if rep, found, err := a.named(ctx, p.ID, AgentConfigName); err != nil {
+	if rep, found, err := a.named(ctx, p.ID, repositories.AgentConfigName); err != nil {
 		a.d.Fail(w, "read the agent configuration repository", err)
 		return
 	} else if found {
-		app.JSON(w, http.StatusOK, rep)
+		a.existingAgentConfig(w, rep)
 		return
 	}
-	rep, err := a.seeded(ctx, p, AgentConfigName, AgentConfigArchetype, wrapper.AgentConfigTemplate, wrapper.AgentConfigSeedMessage)
+	rep, err := a.seeded(ctx, p, repositories.AgentConfigName, repositories.AgentConfigArchetype, wrapper.AgentConfigTemplate, wrapper.AgentConfigSeedMessage)
 	if errors.Is(err, errNameTaken) {
-		raced, found, rerr := a.named(ctx, p.ID, AgentConfigName)
+		raced, found, rerr := a.named(ctx, p.ID, repositories.AgentConfigName)
 		if rerr == nil && found {
-			app.JSON(w, http.StatusOK, raced)
+			a.existingAgentConfig(w, raced)
 			return
 		}
 	}
@@ -57,6 +52,17 @@ func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.JSON(w, http.StatusCreated, rep)
+}
+
+// existingAgentConfig answers rep, the repository under the agent
+// configuration's name, when it is the agent configuration.
+func (a *api) existingAgentConfig(w http.ResponseWriter, rep repositories.Repository) {
+	if !same(rep.Archetype, ptr(repositories.AgentConfigArchetype)) {
+		fail(w, http.StatusConflict, "agent-config-name-taken", "Repository "+rep.ID+" answers to '"+repositories.AgentConfigName+
+			"' but is not an agent configuration repository (archetype "+show(rep.Archetype)+"); rename or delete it first.")
+		return
+	}
+	app.JSON(w, http.StatusOK, rep)
 }
 
 // named is the row that answers to name in the project, if one does.

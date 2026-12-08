@@ -124,6 +124,14 @@ adopt, the reconcile) the backup twin check is asked; its refusal is the same SK
 
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.
+Two names are reserved: the wrapper's, `<slug>-<slug>`, and the agent configuration's,
+`qits-agent-config`. Create, adopt and rename refuse them (400 `reserved-name`), the reconcile skips
+an entry under one, and no path but their own APIs gives a row the archetype `PROJECT` or
+`AGENT_CONFIG` (a committed `.config/qits/repository.yml` stating either is a configuration warning).
+The agent configuration repository keeps its name. `POST …/agent-config-repository` answers an
+existing repository only when its archetype is `AGENT_CONFIG`; any other under the name is 409
+`agent-config-name-taken`, so nobody can hand the platform an agent configuration of their own.
+qits-projects has none of these guards.
 
 **The wrapper commit** is git plumbing on the bare, with no working tree: a private index from the
 tip's tree, the new `.gitmodules` blob and the gitlinks, `write-tree`, `commit-tree`, then

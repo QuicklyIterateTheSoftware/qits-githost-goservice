@@ -1482,7 +1482,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryCreated"
         "400":
-          description: "A malformed body, no wrapper repository, or the backup twin refused (backup-twin-refused)"
+          description: "A malformed body, no wrapper repository, the backup twin refused (backup-twin-refused), or a name reserved for the wrapper (<slug>-<slug>) or the agent configuration (qits-agent-config) (reserved-name)"
           content:
             application/json:
               schema:
@@ -1544,8 +1544,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryAdopted"
         "400":
-          description: "A malformed body (bad-request), or a url that is not on the\
-            \ wrapper's forge (backup-url-refused)"
+          description: "A malformed body (bad-request), a url that is not on the\
+            \ wrapper's forge (backup-url-refused), or a name reserved for the wrapper\
+            \ or the agent configuration (reserved-name)"
           content:
             application/json:
               schema:
@@ -1607,7 +1608,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: The follow is on (githost-follows)
+          description: "The follow is on (githost-follows), or a repository that is not an agent configuration repository holds the name (agent-config-name-taken)"
           content:
             application/json:
               schema:
@@ -1783,7 +1784,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryRenamed"
         "400":
-          description: A malformed name, or the wrapper repository
+          description: "A malformed name, the wrapper or the agent configuration repository, or a name reserved for either (reserved-name)"
           content:
             application/json:
               schema:

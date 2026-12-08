@@ -23,6 +23,31 @@ import (
 // WrapperArchetype is the archetype of a project's wrapper repository.
 const WrapperArchetype = "PROJECT"
 
+// AgentConfigArchetype is the archetype of a project's qits-agent-config,
+// and AgentConfigName the one name it is made under (qits-projects'
+// RepositoryService.AGENT_CONFIG_NAME). The platform loads agent
+// configuration from it, so no other repository may take either.
+const (
+	AgentConfigArchetype = "AGENT_CONFIG"
+	AgentConfigName      = "qits-agent-config"
+)
+
+// WrapperName is the name of the wrapper of the project with slug.
+func WrapperName(slug string) string { return slug + "-" + slug }
+
+// ReservedName returns why a repository of the project with slug may not be
+// created, adopted or renamed under name, or "" when it may: the wrapper's
+// name and the agent configuration's are made by their own APIs alone.
+func ReservedName(slug, name string) string {
+	switch name {
+	case AgentConfigName:
+		return "The name '" + name + "' is reserved for the project's agent configuration repository, which only POST …/agent-config-repository makes."
+	case WrapperName(slug):
+		return "The name '" + name + "' is reserved for the project's wrapper repository, which is made with the project."
+	}
+	return ""
+}
+
 // members are the archetypes that are a component of their project
 // (qits-projects' RepositoryArchetype.isComponentOfItsProject).
 var members = []string{"SERVICE", "DAEMON", "LIBRARY", "FRONTEND", "APP", "CLI", "IMAGE"}
