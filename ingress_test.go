@@ -372,6 +372,36 @@ func TestSignInTerminalPassesTheGate(t *testing.T) {
 	}
 }
 
+// The browser's qits-session cookie alone opens nothing (qits-3534): not the
+// REST APIs, which take the bearer the landing app signs in for, and never
+// git, where a cookie must not clone or push. The Java services answer the
+// same on their APIs.
+func TestTheSessionCookieAloneOpensNothing(t *testing.T) {
+	idp := deployer(t)
+	system := idp.Mint(t, []string{auth.RoleSystem}, nil)
+	plain, secure := serveBoth(t)
+	if r := send(t, "PUT", secure+"/git/r-cookie", map[string]string{"Authorization": "Bearer " + system, "body": `{"defaultBranch":"main"}`}); r.code != http.StatusCreated {
+		t.Fatalf("create: %d %s", r.code, r.body)
+	}
+	cookie := "qits-session=a-session-value"
+	page := "https://qits." + domain
+	for _, base := range []string{plain, secure} {
+		for _, c := range []struct{ method, path string }{
+			{"GET", "/githost/api/loc"},
+			{"GET", "/githost/api/repositories/r-cookie"},
+			{"POST", "/githost/api/projects/p-direct/repositories"},
+			{"GET", "/git/r-cookie/info/refs?service=git-upload-pack"},
+			{"GET", "/git/r-cookie/info/refs?service=git-receive-pack"},
+			{"POST", "/git/r-cookie/git-receive-pack"},
+		} {
+			r := send(t, c.method, base+c.path, map[string]string{"Cookie": cookie, "Origin": page, "body": ""})
+			if r.code != http.StatusUnauthorized {
+				t.Fatalf("%s %s %s with the cookie alone: %d %s", base, c.method, c.path, r.code, r.body)
+			}
+		}
+	}
+}
+
 // idp out of reach: a credential that needs idp is 503, never 401, which
 // would make git's credential helper erase it.
 func TestDirectIngressAnswers503WhileIdpIsAway(t *testing.T) {

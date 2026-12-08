@@ -353,6 +353,10 @@ both files set, the service does what the edge did in front of it (qits-integrat
   checks its own capability header, which the gate would strip.
 - **CORS** with the edge's rules: https pages under `QITS_DOMAIN` with credentials, loopback pages
   without; a preflight is answered before the gate.
+- **No browser session.** The `qits-session` cookie alone opens nothing here, on `/git` or on
+  `/githost/api`: 401. The Java services do the same; they take the cookie only on their own pages
+  (swagger-ui, the API document), and only as a gate. The landing app signs in with the idp's PKCE
+  client (epic qits-543) and sends a bearer to every service, this one included.
 - **Shutdown**: 5 s more serving with keep-alive off, then up to 30 s for running clones and pushes.
 
 **The cutover** (qits-3289) is `ingress: direct` beside `tls: wildcard`: qits-dns answers
