@@ -32,6 +32,10 @@ type mergeRequest struct {
 	VersionPins bool          `json:"versionPins"`
 	Rebuild     bool          `json:"rebuild"`
 	GitlinkPins bool          `json:"gitlinkPins"`
+	// ExpectedTargetSha is where the caller read the target (qits-3551): its
+	// sha, or 40 zeros for a target that must not exist yet. The fold lands
+	// only while the target is there; elsewhere it is a 409 ref-moved.
+	ExpectedTargetSha *string `json:"expectedTargetSha"`
 }
 
 type mergeResponse struct {
@@ -89,7 +93,8 @@ func refusal(detail string) *answer {
 // merge folds sources into target as git's octopus does: the target's own
 // tip is the first head (unless rebuild), a head another head contains is
 // dropped, and the rest are merged pairwise into one commit whose parents
-// are all the heads. On a conflict no ref moves and the answer is a 409.
+// are all the heads. On a conflict no ref moves and the answer is a 409; so
+// too when the target is not at expectedTargetSha (ref-moved).
 func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 	if !gitrepo.ValidID(r.PathValue("repoId")) {
 		badRequest(w, "repoId must match "+gitrepo.IDPattern)
@@ -120,6 +125,10 @@ func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 			badRequest(w, "source must match "+revPattern+": "+source)
 			return
 		}
+	}
+	if req.ExpectedTargetSha != nil && !shaRE.MatchString(*req.ExpectedTargetSha) {
+		badRequest(w, "expectedTargetSha must be a full 40-hex commit sha, or 40 zeros for no target")
+		return
 	}
 	if len(req.Resolutions) > maxFiles {
 		badRequest(w, "at most "+strconv.Itoa(maxFiles)+" resolutions in one merge")
@@ -158,6 +167,14 @@ func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 	app.JSON(w, a.status, a.body)
 }
 
+// orAbsent names where a ref stands for a refusal: its sha, or absent.
+func orAbsent(sha string) string {
+	if sha == "" {
+		return "absent"
+	}
+	return sha
+}
+
 // fold is the merge itself, on an open repository.
 func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeRequest, directed map[string]string) (*answer, error) {
 	target := req.Target
@@ -166,6 +183,17 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 	targetOld, err := exactRef(ctx, repo, target)
 	if err != nil {
 		return nil, err
+	}
+	// The fold is checked against the head the caller read; every ref move
+	// below is a compare-and-swap from targetOld, so it holds to the end.
+	if req.ExpectedTargetSha != nil {
+		expected := *req.ExpectedTargetSha
+		if expected == gitrepo.ZeroSHA {
+			expected = ""
+		}
+		if targetOld != expected {
+			return reply(http.StatusConflict, errorBody{"ref-moved", target + " is at " + orAbsent(targetOld) + ", not " + orAbsent(expected)}), nil
+		}
 	}
 
 	// The target first, as git octopus orders its parents; not in a rebuild,

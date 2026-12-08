@@ -955,3 +955,37 @@ func TestGitlinkPinsAndVersionPinsDecideOneFoldTogether(t *testing.T) {
 		"Resolved-Version: pom.xml:5 ours=1.1.0 theirs=1.0.1 -> 1.1.0\n"+
 		"Resolved-Gitlink: sub "+s.r1+" -> "+s.r2+" (sib 2026.930.10)\n")
 }
+
+// qits-3551: expectedTargetSha holds the fold to the head the caller read;
+// 40 zeros hold it to a target that does not exist yet.
+func TestAMergeExpectingAnotherTargetHeadIsA409AndMovesNothing(t *testing.T) {
+	f := start(t)
+	repo := f.seedThreeBranches()
+	main := f.ref(repo, "refs/heads/main")
+	f.Bus.Take()
+
+	body := request("refs/heads/main", "feature/a")
+	body["expectedTargetSha"] = f.ref(repo, "refs/heads/feature/b")
+	equal(t, "moved", f.merge(repo, 409, body)["error"], "ref-moved")
+	body["expectedTargetSha"] = "0000000000000000000000000000000000000000"
+	equal(t, "exists", f.merge(repo, 409, body)["error"], "ref-moved")
+	equal(t, "ref", f.ref(repo, "refs/heads/main"), main)
+	if evs := f.Bus.Take(); len(evs) != 0 {
+		t.Fatalf("a refused merge announced %+v", evs)
+	}
+	body["expectedTargetSha"] = "main"
+	f.merge(repo, 400, body)
+
+	body["expectedTargetSha"] = main
+	equal(t, "merged", f.merge(repo, 200, body)["outcome"], "fast-forward")
+	equal(t, "ref", f.ref(repo, "refs/heads/main"), f.ref(repo, "refs/heads/feature/a"))
+
+	fresh := request("refs/heads/release/1", "feature/b", "feature/c")
+	fresh["expectedTargetSha"] = main
+	equal(t, "absent", f.merge(repo, 409, fresh)["error"], "ref-moved")
+	equal(t, "absent ref", f.ref(repo, "refs/heads/release/1"), "")
+	fresh["expectedTargetSha"] = "0000000000000000000000000000000000000000"
+	merged := f.merge(repo, 200, fresh)
+	equal(t, "outcome", merged["outcome"], "merged")
+	equal(t, "created", f.ref(repo, "refs/heads/release/1"), merged["sha"])
+}
