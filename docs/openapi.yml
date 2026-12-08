@@ -1092,6 +1092,35 @@ components:
       properties:
         branch:
           type: string
+    ProjectWrapperRequest:
+      type: object
+      required:
+      - slug
+      properties:
+        slug:
+          type: string
+          description: "The project's slug; the wrapper is named <slug>-<slug>"
+        upstream:
+          type:
+          - string
+          - "null"
+          description: Refused when given; this host makes blank wrappers only
+    ProjectRepositoriesDeleteRequest:
+      type: object
+      required:
+      - confirm
+      properties:
+        confirm:
+          type: string
+          description: "The project's slug, to confirm"
+    ProjectRepositoriesDeleted:
+      type: object
+      properties:
+        deleted:
+          type: array
+          description: The ids deleted, the wrapper last
+          items:
+            type: string
     ProjectRepositoryDeleted:
       type: object
       properties:
@@ -1518,6 +1547,67 @@ paths:
         - qits:desk-admin
         - qits:agent
         - qits:system
+    delete:
+      summary: "Delete every repository of a project"
+      description: "What a project's delete does to its repositories (qits-projects'\
+        \ project delete, deleteInternal on each): every bare, name and row of the\
+        \ project, the wrapper last. confirm must be the project's slug. Refused, with\
+        \ nothing deleted, while a remote sign-in terminal is open on one of them or\
+        \ another project's wrapper .gitmodules points at one (its url folded against\
+        \ that wrapper's clone url is /git/<slug>/<name> or /git/<id> on a qits git\
+        \ host). No other project's repository is touched."
+      operationId: deleteProjectRepositories
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectRepositoriesDeleteRequest"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoriesDeleted"
+        "400":
+          description: "A malformed body (bad-request), or confirm is not the project's\
+            \ slug (confirmation-mismatch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "Something still uses one of them (still-referenced), or the\
+            \ follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
   /githost/api/projects/{project}/repositories/adopt:
     post:
       summary: Register a row for a bare this host already holds
@@ -1625,6 +1715,68 @@ paths:
         - qits:admin-agent
         - qits:desk-admin
         - qits:agent
+        - qits:system
+  /githost/api/projects/{project}/wrapper-repository:
+    post:
+      summary: "Make a new project's wrapper repository"
+      description: "The last step of a project's creation (qits-projects' createWrapperRepository,\
+        \ greenfield): a bare named <slug>-<slug>, archetype PROJECT, whose main holds\
+        \ qits-projects' project template as one commit (CLAUDE.md a link to AGENTS.md),\
+        \ and its row. 201 with the row; 200 with the row when the project already\
+        \ has that wrapper. An upstream to clone is refused: this host makes blank wrappers\
+        \ only."
+      operationId: createProjectWrapperRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The new project's id
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectWrapperRequest"
+      responses:
+        "201":
+          description: Created and seeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "200":
+          description: The project already has this wrapper
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "400":
+          description: "A malformed id or body, or an upstream (bad-request)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The project is known under another slug (slug-mismatch),\
+            \ another project with repositories holds the slug (slug-taken), the project\
+            \ has a wrapper of another name (wrapper-exists), a repository holds <slug>-<slug>\
+            \ (name-taken), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
         - qits:system
   /githost/api/projects/{project}/repositories/reconcile:
     post:

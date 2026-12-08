@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
+	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
@@ -112,4 +115,229 @@ func (a *api) seeded(ctx context.Context, p repositories.Project, name, archetyp
 		undo()
 	}
 	return rep, err
+}
+
+type wrapperBody struct {
+	Slug     *string `json:"slug"`
+	Upstream *string `json:"upstream"`
+}
+
+// createWrapper makes the project's wrapper repository, the last step of a
+// project's creation (qits-projects' createWrapperRepository, greenfield):
+// a bare <slug>-<slug> whose main holds the project template, and its row,
+// archetype PROJECT. {project} is the new project's id; the body names its
+// slug. 201 with the row; 200 with the row when the project already has
+// that wrapper, so a retry is safe. An upstream to clone is not taken.
+func (a *api) createWrapper(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if a.follows(w) {
+		return
+	}
+	projectID := r.PathValue("project")
+	if !gitrepo.ValidID(projectID) {
+		badRequest(w, "project must be the project's id, matching "+gitrepo.IDPattern)
+		return
+	}
+	var body wrapperBody
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Upstream != nil && strings.TrimSpace(*body.Upstream) != "" {
+		badRequest(w, "This host creates blank wrappers only: give no 'upstream'.")
+		return
+	}
+	if body.Slug == nil || !wrapper.Segment(*body.Slug) || !wrapper.Segment(repositories.WrapperName(*body.Slug)) {
+		badRequest(w, "slug must be "+nameRule+", short enough that <slug>-<slug> is too")
+		return
+	}
+	slug := *body.Slug
+	name := repositories.WrapperName(slug)
+	if !a.slugFree(w, ctx, projectID, slug) {
+		return
+	}
+	rows, err := a.rows.ListProject(ctx, projectID)
+	if err != nil {
+		a.d.Fail(w, "list a project's repository rows", err)
+		return
+	}
+	if wr := wrapper.WrapperOf(rows); wr != nil {
+		if same(wr.Name, &name) {
+			app.JSON(w, http.StatusOK, *wr)
+			return
+		}
+		fail(w, http.StatusConflict, "wrapper-exists", "The project already has a wrapper repository, "+show(wr.Name)+".")
+		return
+	}
+	rep, err := a.seeded(ctx, repositories.Project{ID: projectID, Slug: slug}, name, repositories.WrapperArchetype, wrapper.ProjectTemplate, wrapper.ProjectSeedMessage)
+	switch {
+	case errors.Is(err, errNameTaken):
+		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
+		return
+	case err != nil:
+		a.d.Fail(w, "create a wrapper repository", err)
+		return
+	}
+	app.JSON(w, http.StatusCreated, rep)
+}
+
+// slugFree answers 409 and reports false when the slug cannot be the
+// project's: the project is known under another slug, or another project
+// with repositories holds it (taking it would move their clone urls).
+func (a *api) slugFree(w http.ResponseWriter, ctx context.Context, projectID, slug string) bool {
+	if p, err := a.rows.Project(ctx, projectID); err == nil && p.ID == projectID && p.Slug != slug {
+		fail(w, http.StatusConflict, "slug-mismatch", "This host knows the project under the slug '"+p.Slug+"'.")
+		return false
+	} else if err != nil && !errors.Is(err, repositories.ErrNoProject) {
+		a.d.Fail(w, "read a project", err)
+		return false
+	}
+	other, err := a.rows.Project(ctx, slug)
+	switch {
+	case errors.Is(err, repositories.ErrNoProject) || err == nil && other.ID == projectID:
+		return true
+	case err != nil:
+		a.d.Fail(w, "read a project", err)
+		return false
+	}
+	rows, err := a.rows.ListProject(ctx, other.ID)
+	if err != nil {
+		a.d.Fail(w, "list a project's repository rows", err)
+		return false
+	}
+	if len(rows) > 0 {
+		fail(w, http.StatusConflict, "slug-taken", "Another project with repositories holds the slug '"+slug+"'.")
+		return false
+	}
+	return true
+}
+
+type deleteAllBody struct {
+	Confirm *string `json:"confirm"`
+}
+
+type deletedResponse struct {
+	Deleted []string `json:"deleted"`
+}
+
+// deleteAll deletes every repository of the project, its wrapper last:
+// bares, names and rows (qits-projects' project delete, which runs
+// deleteInternal on each). The body must name the project's slug in
+// confirm. It refuses, and deletes nothing, while something this host can
+// see still uses one of them: a remote sign-in terminal, or another
+// project's wrapper whose .gitmodules points at it. Repositories of other
+// projects are never touched.
+func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if a.follows(w) {
+		return
+	}
+	p, ok := a.project(w, r)
+	if !ok {
+		return
+	}
+	var body deleteAllBody
+	if !decode(w, r, &body) {
+		return
+	}
+	if body.Confirm == nil || *body.Confirm != p.Slug {
+		fail(w, http.StatusBadRequest, "confirmation-mismatch", "confirm must be the project's slug, '"+p.Slug+"', to delete every repository of it.")
+		return
+	}
+	rows, err := a.rows.ListProject(ctx, p.ID)
+	if err != nil {
+		a.d.Fail(w, "list a project's repository rows", err)
+		return
+	}
+	if why, err := a.referenced(ctx, p, rows); err != nil {
+		a.d.Fail(w, "look for what uses a project's repositories", err)
+		return
+	} else if why != "" {
+		fail(w, http.StatusConflict, "still-referenced", why)
+		return
+	}
+	// The wrapper last: while a delete is cut short, the project root stays.
+	rank := func(r repositories.Repository) int {
+		if same(r.Archetype, ptr(repositories.WrapperArchetype)) {
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(rows, func(x, y repositories.Repository) int { return rank(x) - rank(y) })
+	out := deletedResponse{Deleted: []string{}}
+	for _, rep := range rows {
+		if _, err := a.d.Repos.Delete(rep.ID); err != nil {
+			a.d.Fail(w, "delete a bare repository", err)
+			return
+		}
+		if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
+			a.d.Fail(w, "forget a repository's names", err)
+			return
+		}
+		if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
+			a.d.Fail(w, "delete a repository row", err)
+			return
+		}
+		out.Deleted = append(out.Deleted, rep.ID)
+	}
+	app.JSON(w, http.StatusOK, out)
+}
+
+// referenced says what this host can see still using one of rows, or ""
+// when nothing does: a live remote sign-in terminal, or an entry of
+// another project's wrapper .gitmodules whose url, folded against that
+// wrapper's clone url, is one of these repositories' clone urls on a qits
+// git host (/git/<slug>/<name> or /git/<id>). Another wrapper whose
+// .gitmodules cannot be read refers to nothing.
+func (a *api) referenced(ctx context.Context, p repositories.Project, rows []repositories.Repository) (string, error) {
+	targets := map[string]string{}
+	for _, rep := range rows {
+		if a.d.SignIn != nil && a.d.SignIn.Live(rep.ID) {
+			return "A remote sign-in terminal is open on repository " + rep.ID + "; close it first.", nil
+		}
+		targets["/git/"+rep.ID] = rep.ID
+		for _, n := range rep.Names {
+			targets["/git/"+p.Slug+"/"+n] = rep.ID
+		}
+	}
+	all, err := a.rows.List(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, other := range all {
+		if other.ProjectID == p.ID || !same(other.Archetype, ptr(repositories.WrapperArchetype)) || other.CloneURL == nil {
+			continue
+		}
+		repo := a.d.Repos.Open(other.ID)
+		if repo == nil {
+			continue
+		}
+		content, _, err := wrapper.Gitmodules(ctx, repo, wrapper.BranchOf(other))
+		if err != nil && !errors.Is(err, wrapper.ErrMalformed) && !errors.Is(err, wrapper.ErrNotAFile) && !errors.Is(err, wrapper.ErrTooLarge) {
+			return "", err
+		}
+		entries, perr := wrapper.Parse(content)
+		if err != nil || perr != nil {
+			a.d.Log.Warn("could not read another project's wrapper .gitmodules; it refers to nothing", "repository", other.ID)
+			continue
+		}
+		for _, e := range entries {
+			if id, ok := targets[hostPath(wrapper.ResolveURL(*other.CloneURL, e.URL))]; ok {
+				return "Repository " + id + " is a submodule of another project's wrapper (" + show(other.Name) + ", entry '" + e.Name + "'); remove it there first.", nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// hostPath is u's /git/… path on a qits git host, without a trailing /
+// or .git, or "".
+func hostPath(u string) string {
+	if !wrapper.HostURL(u) {
+		return ""
+	}
+	i := strings.Index(u, "://")
+	path := u[i+3:]
+	path = path[strings.IndexByte(path, '/'):]
+	path = strings.TrimSuffix(strings.TrimSuffix(path, "/"), ".git")
+	return path
 }

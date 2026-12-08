@@ -112,3 +112,11 @@ func TestANameWithNoRowIsAFault(t *testing.T) {
 		t.Fatalf("%v -> %v", before, after)
 	}
 }
+
+// git that cannot run makes no repository: a 500.
+func TestAnAgentConfigGitCannotMakeIsAFault(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	k.env.Deps.Repos.Git = "/nonexistent/git"
+	k.call(t, "POST", agentConfig, k.admin, "", http.StatusInternalServerError)
+}

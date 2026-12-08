@@ -3,6 +3,33 @@
   "provider": "qits-githost",
   "states": [
     {
+      "name": "a new project",
+      "slug": "a-new-project",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "createProjectWrapperRepository",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/wrapper-repository",
+          "body": {
+            "slug": "contract"
+          },
+          "status": 201,
+          "file": "a-new-project/createProjectWrapperRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a project with a wrapper repository",
       "slug": "a-project-with-a-wrapper-repository",
       "params": {
@@ -43,6 +70,22 @@
           },
           "status": 200,
           "file": "a-project-with-a-wrapper-repository/createProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "deleteProjectRepositories",
+          "method": "DELETE",
+          "path": "/githost/api/projects/{projectSlug}/repositories",
+          "body": {
+            "confirm": "contract"
+          },
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/deleteProjectRepositories.json",
           "frozen": {
             "ids": [],
             "instants": [],

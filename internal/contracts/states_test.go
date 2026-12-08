@@ -270,6 +270,11 @@ func (s *states) handlers() map[string]func() params {
 			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
 				"repositoryId": ciID, "undeclaredRepositoryId": oldID, "adoptRepositoryId": adoptID}
 		},
+		// A project this host holds nothing of yet (qits-3387): its wrapper
+		// is the first repository it gets.
+		"a new project": func() params {
+			return params{"projectId": uuid(), "projectSlug": "contract"}
+		},
 		// A person deletes a branch (qits-3387): a declared repository with
 		// a side branch, and a qits-workspaces that holds no workspace on
 		// it. Without one (the other states) the delete is refused.

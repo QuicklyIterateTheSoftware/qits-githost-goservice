@@ -218,6 +218,9 @@ func TestTheFollowSwitchesTheWritesOff(t *testing.T) {
 		{"PUT", "/githost/api/repositories/" + ciID + "/main-branch", `{"branch":"main"}`},
 		{"DELETE", "/githost/api/repositories/" + ciID + "?removeFromWrapper=true", ``},
 		{"DELETE", "/githost/api/repositories/" + ciID + "/branches?branch=main", ``},
+		{"POST", "/githost/api/projects/" + project + "/agent-config-repository", ``},
+		{"POST", "/githost/api/projects/0190a5b0-0000-7000-8000-0000000000bb/wrapper-repository", `{"slug":"shop"}`},
+		{"DELETE", base, `{"confirm":"qits"}`},
 	} {
 		raw := k.refused(t, c[0], c[1], k.system, c[2], http.StatusConflict, "githost-follows")
 		if !strings.Contains(raw, catalog.FollowsDetail) {
