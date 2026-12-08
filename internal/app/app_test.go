@@ -10,9 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
@@ -83,5 +86,51 @@ func TestDocumented(t *testing.T) {
 		if rec.Code != want {
 			t.Errorf("%s: %d", path, rec.Code)
 		}
+	}
+}
+
+// A token without the repository claim reaches every repository. A bound
+// one reaches its own repository only, in a project its claim covers by id
+// or slug; a repository with no project is covered by no claim.
+func TestReaches(t *testing.T) {
+	ctx := context.Background()
+	pool := testkit.Database(t)
+	index := &names.Index{DB: pool}
+	d := &app.Deps{DB: pool, Names: index}
+	const (
+		repo     = "0193a1c2-7b4e-7f00-8a1b-2c3d4e5f6a7b"
+		other    = "0193a1c2-7b4e-7f00-8a1b-2c3d4e5f6a7c"
+		nameless = "0193a1c2-7b4e-7f00-8a1b-2c3d4e5f6a7d"
+	)
+	if _, _, err := index.Apply(ctx, repo, "p-id", "p-slug", []string{"r"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	identity := func(claims map[string]any) *access.Identity {
+		return &access.Identity{Claims: &auth.Claims{}, Payload: claims}
+	}
+	for _, c := range []struct {
+		name   string
+		claims map[string]any
+		repo   string
+		want   bool
+	}{
+		{"unbound", map[string]any{}, other, true},
+		{"by project id", map[string]any{"repository": repo, "project": "p-id"}, repo, true},
+		{"by project slug", map[string]any{"repository": repo, "project": "p-slug"}, repo, true},
+		{"every project", map[string]any{"repository": repo, "project": "*"}, repo, true},
+		{"another project", map[string]any{"repository": repo, "project": "q"}, repo, false},
+		{"no project", map[string]any{"repository": repo}, repo, false},
+		{"another repository", map[string]any{"repository": repo, "project": "*"}, other, false},
+		{"malformed", map[string]any{"repository": "*", "project": "*"}, repo, false},
+		{"no project in the index", map[string]any{"repository": nameless, "project": "*"}, nameless, false},
+	} {
+		got, err := d.Reaches(ctx, identity(c.claims), c.repo)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %v %v", c.name, got, err)
+		}
+	}
+	pool.Close()
+	if _, err := d.Reaches(ctx, identity(map[string]any{"repository": repo, "project": "*"}), repo); err == nil {
+		t.Fatal("an unreadable index answered")
 	}
 }

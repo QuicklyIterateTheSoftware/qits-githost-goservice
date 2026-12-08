@@ -77,6 +77,27 @@ func (d *Deps) ProtectsDefaultBranch(ctx context.Context, repoID string) bool {
 	return d.Config.ProtectDefaultBranch
 }
 
+// Reaches decides whether the caller may reach repository repoID
+// (access.Reach). A token not bound to a repository reaches every
+// repository its roles open. A bound one reaches only the repository its
+// claim names, and only when its project claim covers that repository's
+// project, by id or slug. A repository with no project in the name index
+// is covered by no claim. An error means the name index could not be read.
+func (d *Deps) Reaches(ctx context.Context, id *access.Identity, repoID string) (bool, error) {
+	if _, bound := id.BoundRepository(); !bound {
+		return true, nil
+	}
+	if !id.NamesRepository(repoID) {
+		return false, nil
+	}
+	state, err := d.Names.Of(ctx, repoID)
+	if err != nil {
+		return false, err
+	}
+	return state.ProjectID != nil && id.CoversProject(*state.ProjectID) ||
+		state.ProjectSlug != nil && id.CoversProject(*state.ProjectSlug), nil
+}
+
 // JSON writes v as a JSON response with status.
 func JSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")

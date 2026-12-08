@@ -29,7 +29,7 @@ func New(d *app.Deps, backend *transport.Backend, probes *health.Registry, route
 // protocol and the content reads under /git, health and the OpenAPI document
 // under /githost/q, and the REST route groups.
 func Register(mux app.Mux, d *app.Deps, backend *transport.Backend, probes *health.Registry, routes ...Routes) {
-	git := d.Auth.Require(access.GitRoles...)(&gitHandler{d: d, backend: backend})
+	git := d.Auth.RequireForGit(access.GitRoles...)(&gitHandler{d: d, backend: backend})
 	mux.Handle("/git", git)
 	mux.Handle("/git/", git)
 	if d.Config.Bootstrap.Enabled {

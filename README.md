@@ -272,6 +272,25 @@ refused with 503 `workspaces-unavailable`.
   `QITS_GITHOST_CONTENT_READERS`). There is no open mode: the service refuses to start without a
   storage client, and the guard refuses the scheme should it ever be empty. (The Java githost leaves
   the scheme open when its key is unset; this one does not, owner ruling.)
+- **A token bound to one repository** (the claim `repository`, one githost `repositoryId` as a
+  string, qits-3509; qits-release's step tokens carry it) reaches only that repository, and only
+  when its `project` claim covers the repository's project, by id, slug or `*`. The claim narrows
+  what the roles open; it never widens it. Absent, nothing changes. The refusal is always the same
+  403 `the token is bound to one repository and may not reach this`, so it tells nothing about
+  whether another repository exists; 503 when the name index cannot be read.
+  - `/git/<project>/<name>`: `info/refs`, `git-upload-pack`, `git-receive-pack`, `blob` and `tree`
+    resolve the name and refuse any other repository, and a name that leads nowhere.
+  - `/git/<id>` (storage scheme): the same for `info/refs`, the two packs, `blob` and `tree`. The
+    list `GET /git`, the lifecycle (`PUT`, `GET`, `HEAD`, `DELETE /git/<id>`) and the names are
+    refused, as is every path under `/git` that is no route.
+  - `/githost/api`: an API that names one repository as `{repoId}` (describe, branches, commits,
+    changes, diff, tree, file, raw, tags, lines of code, the git primitives, the repository row, the
+    backups) admits the token for its own id only. Every other API is refused: the lists
+    (`/githost/api/repository-records`, `…/projects/<project>/repositories`, `/githost/api/loc`),
+    the lookup by name, the project writes, the follow and the tag collection. The catalogue
+    `GET /githost/api/repositories` stays open, as it is to a caller with no credential: it answers
+    ids only.
+  - A malformed claim (not a string, empty, `*`, not a UUID) reaches nothing.
 - **Which refs a push may move** comes from the credential's scope, never its roles: `git_refs`,
   then `git_ref_pattern` / `qits:git:external` (only `refs/heads/external/*`), then a person's CLI
   token (only `refs/heads/external/*`), then a `qits:system` client (anything), else nothing.

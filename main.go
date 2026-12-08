@@ -191,6 +191,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		SignIn:    sessions,
 		Log:       log,
 	}
+	d.Auth.Reach = d.Reaches
 	if follower != nil {
 		go follower.Run(ctx)
 	}
