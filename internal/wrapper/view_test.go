@@ -34,7 +34,7 @@ func TestReadConfigReadsTheRepositorysOwnStatement(t *testing.T) {
 	if cfg, err := ReadConfig(ctx, r, "daemon"); err != nil || !cfg.Found || *cfg.Archetype != "DAEMON" || !cfg.Archived {
 		t.Fatalf("daemon: %+v %v", cfg, err)
 	}
-	commit("template", string(Template()[ConfigPath]))
+	commit("template", string(Template(RepositoryTemplate).Files[ConfigPath]))
 	if cfg, err := ReadConfig(ctx, r, "template"); err != nil || !cfg.Found || cfg.Archetype != nil || cfg.Archived {
 		t.Fatalf("template: %+v %v", cfg, err)
 	}
@@ -46,6 +46,7 @@ func TestReadConfigReadsTheRepositorysOwnStatement(t *testing.T) {
 		"broken":  "repository: [\n",
 		"unknown": "repository:\n  archetype: WIDGET\n",
 		"wrapper": "repository:\n  archetype: project\n",
+		"agents":  "repository:\n  archetype: agent_config\n",
 		"typed":   "repository:\n  archived: maybe\n",
 	} {
 		commit(branch, content)

@@ -21,6 +21,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
+	"qits.wohlben.eu/qits-githost-goservice/internal/workspaces"
 )
 
 // DB is the service's database: queries and transactions. *db.Pool of
@@ -53,7 +54,10 @@ type Deps struct {
 	Backups *backup.Service
 	// SignIn runs the remote sign-in terminals.
 	SignIn *signin.Sessions
-	Log    *slog.Logger
+	// Workspaces answers what qits-workspaces holds on a branch; nil is
+	// workspaces.Unknown, which tells nothing.
+	Workspaces workspaces.Lookup
+	Log        *slog.Logger
 }
 
 // Queries returns the sqlc queries on the database.

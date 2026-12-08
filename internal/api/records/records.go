@@ -116,7 +116,15 @@ func badRequest(w http.ResponseWriter, detail string) {
 const noSuchRepository = "no-such-repository"
 
 type listResponse struct {
-	Repositories []repositories.Repository `json:"repositories"`
+	Repositories []catalogueRow `json:"repositories"`
+}
+
+// catalogueRow is a row of the platform-wide list: the row, then whether
+// its project's wrapper declares it (qits-projects' listRepositories
+// declared, qits-1695).
+type catalogueRow struct {
+	repositories.Repository
+	Declared bool `json:"declared"`
 }
 
 // projectListResponse is a project's rows, then the same rows as
@@ -143,34 +151,56 @@ type resolvedResponse struct {
 	Repository   repositories.Repository `json:"repository"`
 }
 
+// list answers every row with whether its project's wrapper declares it.
+// Each project's catalog is read once, from the rows of that project.
 func (a *api) list(w http.ResponseWriter, r *http.Request) {
-	list, err := a.rows.List(r.Context())
+	ctx := r.Context()
+	list, err := a.rows.List(ctx)
 	if err != nil {
 		a.d.Fail(w, "list repository rows", err)
 		return
 	}
-	app.JSON(w, http.StatusOK, listResponse{list})
+	byProject := map[string][]repositories.Repository{}
+	for _, rep := range list {
+		byProject[rep.ProjectID] = append(byProject[rep.ProjectID], rep)
+	}
+	views := map[string]*wrapper.View{}
+	for projectID, rows := range byProject {
+		views[projectID] = a.view(ctx, rows)
+	}
+	out := listResponse{Repositories: make([]catalogueRow, 0, len(list))}
+	for _, rep := range list {
+		out.Repositories = append(out.Repositories, catalogueRow{rep, wrapper.Declares(views[rep.ProjectID], rep.ID, rep.Archetype)})
+	}
+	app.JSON(w, http.StatusOK, out)
+}
+
+// view reads the catalog of the project whose rows these are; nil for a
+// project without a wrapper. A catalog that cannot be read is no reason to
+// fail a list: its rows are listed as declared, as qits-projects lists
+// them.
+func (a *api) view(ctx context.Context, rows []repositories.Repository) *wrapper.View {
+	wr := wrapper.WrapperOf(rows)
+	if wr == nil {
+		return nil
+	}
+	resolve := func(ctx context.Context, name string) (string, bool, error) {
+		return a.d.Names.Resolve(ctx, wr.ProjectID, name)
+	}
+	v, err := wrapper.BuildView(ctx, a.d.Repos, *wr, resolve)
+	if err != nil {
+		a.d.Log.Warn("could not read the wrapper's catalog; listing the rows without it", "repository", wr.ID, "error", err)
+	}
+	return v
 }
 
 func (a *api) listProject(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	list, err := a.rows.ListProject(ctx, r.PathValue("project"))
+	list, err := a.rows.ListProject(r.Context(), r.PathValue("project"))
 	if err != nil {
 		a.d.Fail(w, "list a project's repository rows", err)
 		return
 	}
-	out := projectListResponse{Repositories: list, Entries: []projectEntry{}}
-	if wr := wrapper.WrapperOf(list); wr != nil {
-		resolve := func(ctx context.Context, name string) (string, bool, error) {
-			return a.d.Names.Resolve(ctx, wr.ProjectID, name)
-		}
-		// A catalog that cannot be read is no reason to fail the list: the
-		// rows are listed as declared, as qits-projects lists them.
-		out.Wrapper, err = wrapper.BuildView(ctx, a.d.Repos, *wr, resolve)
-		if err != nil {
-			a.d.Log.Warn("could not read the wrapper's catalog; listing the rows without it", "repository", wr.ID, "error", err)
-		}
-	}
+	out := projectListResponse{Repositories: list, Entries: []projectEntry{}, Wrapper: a.view(r.Context(), list)}
 	for _, rep := range list {
 		out.Entries = append(out.Entries, projectEntry{rep, wrapper.Declares(out.Wrapper, rep.ID, rep.Archetype)})
 	}

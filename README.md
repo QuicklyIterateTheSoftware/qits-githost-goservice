@@ -23,7 +23,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
 | `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
-| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `PATCH`, `DELETE /githost/api/repositories/<id>`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
+| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `POST …/<project>/agent-config-repository\|wrapper-repository`, `DELETE …/<project>/repositories`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
 | `POST …/<id>/backup-sync`, `POST /githost/api/projects/<project>/repositories/backup-sync`, `POST …/<id>/backup-reset`, `GET …/<id>/backup-resets`, `GET …/<id>/sync-status`, `GET …/<id>/remote-login` | The backups to the twins on the outside forge (below). |
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | Archive and unarchive through a release request (below). |
 | `POST /githost/api/gc/tags` | The collection of release tags nothing keeps (below). |
@@ -44,7 +44,7 @@ and answer 409 while the follow runs.
 
 | API | Roles | What it does |
 |---|---|---|
-| `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name. |
+| `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name, each with `declared`: whether its project's wrapper declares it (below), as qits-projects' `listRepositories` says. Each project's catalog is read once. |
 | `GET /githost/api/repository-records/<id>` | the same | One row; 404 `no-such-repository`. |
 | `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. Then, as qits-projects' list answers them, `entries` (each row with `declared`) and `wrapper` (the catalog, below; null without a wrapper). |
 | `GET /githost/api/projects/<project>/repositories/<name>` | `qits:system`, `qits:agent` | The row a name addresses, with `repositoryId`; a `.git` suffix is dropped. |
@@ -103,12 +103,16 @@ Bodies are capped at 64 KiB.
 
 | API | Roles | What it does |
 |---|---|---|
-| `POST /githost/api/projects/<project>/repositories` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | `{"name", "component"?, "archetype"?}`: a blank repository. Makes the bare, seeds it with the repository template (`internal/wrapper/template`, qits-projects' own, subject `chore(platform): initialize the repository template skeleton`), writes the row with a proposed short slug, and mounts it in the wrapper: one commit on the wrapper's main adds the gitlink and the entry (`chore(platform): add components/<component>/<name> to the project`). Answers `{repository, projectId, wrapperPath}`. A `url` (attach an existing remote) is refused. |
+| `POST /githost/api/projects/<project>/repositories` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | `{"name", "component"?, "archetype"?}`: a blank repository. Makes the bare, seeds it with the repository template (`internal/wrapper/template/repository`, qits-projects' own, subject `chore(platform): initialize the repository template skeleton`), writes the row with a proposed short slug, and mounts it in the wrapper: one commit on the wrapper's main adds the gitlink and the entry (`chore(platform): add components/<component>/<name> to the project`). Answers `{repository, projectId, wrapperPath}`. A `url` (attach an existing remote) is refused. |
 | `POST /githost/api/projects/<project>/repositories/adopt` | `qits:system` | `{"repositoryId", "name", "url"?, "archetype"?}`: a row for a bare this host holds; again, the row unchanged. |
 | `POST /githost/api/projects/<project>/repositories/reconcile` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Rows against the catalog: adopts a row for each declared repository whose bare this project's names index names (`ADOPTED`; a bare is never claimed because its storage id equals the name), gives each declared row its component, its backup url and the `archetype` and `archived` of its `.config/qits/repository.yml` (`KEPT`, `COMPONENT_UPDATED`, `SYNC_TARGET_UPDATED`, with a warning when they changed), reports rows no entry declares (`UNDECLARED`) and entries it cannot act on (`SKIPPED`, with why). qits-projects' answer without its configuration part. |
+| `POST /githost/api/projects/<project>/agent-config-repository` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | No body. The project's `qits-agent-config` (archetype `AGENT_CONFIG`), as qits-projects' `ensureAgentConfigRepository`: 201 with the bare row when this call made it, 200 with the row as it stands when a repository of the project already answers to the name. A new one is a bare seeded from the agent configuration template (`internal/wrapper/template/agent-config`, subject `chore(platform): initialize the agent configuration template skeleton`) and its row; no wrapper entry, no backup twin. |
+| `POST /githost/api/projects/<project-id>/wrapper-repository` | `qits:admin`, `qits:admin-agent` | `{"slug"}`: a new project's wrapper, the last step of a project's creation (qits-projects' `createWrapperRepository`, greenfield). A bare `<slug>-<slug>` whose main holds qits-projects' project template (`internal/wrapper/template/project`, `CLAUDE.md` committed as a link to `AGENTS.md`, subject `chore(platform): initialize the project template skeleton`), and its row, archetype `PROJECT`, no backup twin. 201 with the bare row; 200 with the row when the project already has that wrapper, so a retry is safe. Refused: an `upstream` (400: the brownfield clone is not ported), a project this host knows under another slug (409 `slug-mismatch`), a slug another project with repositories holds (409 `slug-taken`: taking it would move their clone urls), a wrapper of another name (409 `wrapper-exists`), a repository already named `<slug>-<slug>` (409 `name-taken`). |
+| `DELETE /githost/api/projects/<project>/repositories` | `qits:admin`, `qits:admin-agent` | `{"confirm": "<slug>"}`: every repository of the project goes, bare, names and row, the wrapper last; what qits-projects' project delete does to them (`deleteInternal` on each). Answers `{"deleted": [ids]}`. `confirm` must be the project's slug (400 `confirmation-mismatch`). Refused with nothing deleted (409 `still-referenced`) while this host sees something using one of them: an open remote sign-in terminal, or an entry of another project's wrapper `.gitmodules` whose url, folded against that wrapper's clone url, is `/git/<slug>/<name>` or `/git/<id>` on a qits git host (a wrapper whose `.gitmodules` cannot be read refers to nothing). No other project's repository is touched. A delete cut short is finished by the next call. |
 | `PATCH /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | `{"name"}`: the repository answers to the new name alone; the entry and its gitlink move to the new path in one commit; publishes `RepositoryRenamed` with qits-projects' payload. |
 | `PUT /githost/api/repositories/<id>/main-branch` | the same | `{"branch"}`: the branch must exist (400 `unknown-branch`). |
 | `DELETE /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent` | Deletes the row, its names and its bare. One the wrapper still declares is refused (409 `still-declared`) unless `?removeFromWrapper=true`, which first takes its entry and gitlink out in one commit. |
+| `DELETE /githost/api/repositories/<id>/branches?branch=` | `qits:admin`, `qits:admin-agent` | A person deletes a branch (qits-projects' `deleteBranch`). Refuses, in this order: a component its project's wrapper does not declare (400 `bad-request`; a wrapper that declares nothing or cannot be read lets it through, as qits-projects), a name that is not a branch name (400 `bad-request`), a branch a workspace forks from (400 `has-child-workspaces`; 503 `workspaces-unavailable` while this host cannot ask qits-workspaces, so today every call ends here), no bare (404), the main branch, HEAD's or the row's (400 `protected-branch`), a branch that does not exist (404 `no-such-branch`). The ref is removed as a compare-and-swap (409 `ref-moved`) and `SCMDeleteBranch` is published. Answers `{"success": true}`. The machine primitive `DELETE …/branches/<name>` stays as it is. |
 
 **The backup url** of a repository is where its content is pushed, so it fails closed. A
 `.gitmodules` entry's url, or adopt's `url`, is relative (`../<name>.git`), folded against the
@@ -122,6 +126,14 @@ adopt, the reconcile) the backup twin check is asked; its refusal is the same SK
 
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.
+Two names are reserved: the wrapper's, `<slug>-<slug>`, and the agent configuration's,
+`qits-agent-config`. Create, adopt and rename refuse them (400 `reserved-name`), the reconcile skips
+an entry under one, and no path but their own APIs gives a row the archetype `PROJECT` or
+`AGENT_CONFIG` (a committed `.config/qits/repository.yml` stating either is a configuration warning).
+The agent configuration repository keeps its name. `POST …/agent-config-repository` answers an
+existing repository only when its archetype is `AGENT_CONFIG`; any other under the name is 409
+`agent-config-name-taken`, so nobody can hand the platform an agent configuration of their own.
+qits-projects has none of these guards.
 
 **The wrapper commit** is git plumbing on the bare, with no working tree: a private index from the
 tip's tree, the new `.gitmodules` blob and the gitlinks, `write-tree`, `commit-tree`, then
@@ -151,9 +163,47 @@ the tag collection. `qits:system` may call each of them.
 | `POST /githost/api/repositories/<id>/backup-reset` | a verified person, the repository's own project's desk, `qits:system` | `{"reason"?}`: pushes our main over a twin the backup cannot push to. A twin behind, absent or equal is fast-forwarded; one with no common history is overwritten under a lease (`UNRELATED_RESET`); a twin ahead or diverged is 409 (`twin-ahead`, `twin-diverged`), never overwritten. Recorded in `repository_backup_reset`. |
 | `GET /githost/api/repositories/<id>/backup-resets` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | The resets, newest first. |
 | `GET /githost/api/repositories/<id>/sync-status` | the same | Main against the twin's main: `{branch, remoteReachable, remoteExists, ahead, behind}`. |
-| `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | A websocket terminal running an interactive push to the twin, so a person types the forge's login once; git's `store` helper keeps it. Frames `{"type":"data","data"}` and `{"type":"resize","cols","rows"}`. The terminal lives on `QITS_GITHOST_SIGNIN_LINGER` with no client and replays its output on reattach. |
+| `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | The sign-in terminal, a websocket: an interactive push to the twin, so a person types the forge's login once and git's `store` helper keeps it. Not in the OpenAPI document. Its contract is below. |
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Edits `repository.archived` in `.config/qits/repository.yml` as text (refused with 422 `ARCHIVE_EDIT_REFUSED` when anything else would change), commits it on `archive/<name>` or `unarchive/<name>` and asks for that branch's release: 202 `requested`, or 200 `unchanged` when main already says so. **Until qits-3388 this host cannot ask for release requests: an edit answers 503 `release-requests-unavailable` and writes nothing** (`unchanged` still answers). |
 | `POST /githost/api/gc/tags` | `qits:admin`, `qits:admin-agent` | `{"dryRun"?, "pins"}`: judges every repository's release tags and deletes the ones nothing keeps (below). `dryRun` is true unless the body says false. |
+
+**The sign-in websocket** (`internal/api/backups/signin.go`, `internal/signin`; qits-projects'
+`RemoteLoginTerminalSocket`, which is outside its OpenAPI document too). This is the contract the CLI
+and the SPA build on:
+
+- **Path.** `GET /githost/api/repositories/<id>/remote-login` with a websocket upgrade (`ws://` or
+  `wss://`). `<id>` is the repository's storage id, not its name.
+- **Who.** The bearer goes in `Authorization: Bearer …` on the upgrade request. The route admits
+  `qits:admin`, `qits:admin-agent` and `qits:system`. Of those, only `qits:system` or a verified
+  person goes on. A verified person is a person's qits CLI token: `credential_type` `cli`, no
+  `context_kind`, no `clients/` group, holding `qits:admin` or `qits:admin-agent`.
+  qits-projects admits any `qits:admin` or `qits:admin-agent` bearer and a browser session cookie;
+  this host reads bearers only.
+- **Before the upgrade**, errors are ordinary JSON answers: 401 with no valid bearer, 403
+  (`forbidden`) for any other caller, 409 `githost-follows` while the follow runs, 400 for a
+  malformed id, 404 `no-such-repository` for an unknown one.
+- **Origin.** The upgrade checks the websocket library's default origin rule: a request whose
+  `Origin` header names a host other than the request's own is refused with 403. The CLI sends no
+  `Origin` header and is not affected.
+- **Server to client.** Text frames, each a run of raw terminal output (UTF-8, ANSI escapes
+  included) to write to a terminal emulator as it comes. On attach, the output so far comes first,
+  at most the last 256 KiB. When git exits, a last yellow line
+  `[sign-in terminal exited (code N)]` comes, then a normal close (1000). That close is the
+  client's cue to read `GET …/<id>/sync-status` again. When the terminal cannot start, one yellow
+  line says why, then the same close. Examples: no backup url, a url this host does not push to,
+  no bare, an unreadable main branch.
+- **Client to server.** Text frames of JSON. `{"type":"data","data":"<keys>"}` types into the
+  terminal. `{"type":"resize","cols":N,"rows":M}` sets its size: a missing value counts as 80
+  columns or 24 rows, and a size of 0 or less, or over 1000, is ignored. The terminal starts at
+  80×24. Any other frame is ignored.
+- **Lifetime.** One terminal per repository, shared by every client attached to it. Closing the
+  socket only detaches. The terminal ends when git exits, or `QITS_GITHOST_SIGNIN_LINGER` after
+  its last client went. A client that reconnects within that time gets the same prompt, with the
+  output replayed. A client that does not take a frame within 10 s is dropped.
+- **What it runs.** `git push --end-of-options <backup url> refs/heads/<main>:refs/heads/<main>`
+  in the bare, with the forge credential configuration (below), so a successful sign-in also
+  pushes main. While a terminal is open on a repository, its project's repositories cannot be
+  deleted (409 `still-referenced`).
 
 **Backups** (`internal/backup`) push main and every tag to the row's stored backup url, a debounce
 (`QITS_GITHOST_BACKUP_DEBOUNCE`) after each push here and every `QITS_GITHOST_BACKUP_INTERVAL` for
@@ -195,13 +245,21 @@ it; an unknown one is a 404 `no-such-rev`.
 
 | API | What it answers | Cap |
 |---|---|---|
-| `GET …/<id>/branches` | Every branch by name, with `parent` (the main branch: the row's, else HEAD's; null for the main branch) and `ahead`/`behind` against it. No `canCleanup`: it needs release and workspace state this host does not have. | |
+| `GET …/<id>/branches` | Every branch by name, with `parent` (the main branch: the row's, else HEAD's; null for the main branch), `ahead`/`behind` against it, and `canCleanup`: qits-workspaces' `canCleanupBranch` rule, true when the branch is not the main branch, nothing is ahead of it and qits-workspaces lets it go (below). | |
 | `GET …/<id>/commits?branch=[&parent=][&limit=]` | `parent..branch`, newest first; without `parent`, against the main branch (the whole history for the main branch itself). | 1000 commits |
-| `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. | 2000 files |
+| `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. A gitlink carries `submodule` (`repositoryId`, `name`, `oldSha`, `newSha`, `detail`), as qits-projects' release request labels a fold's: the commit's `.gitmodules` names it, the project resolves the name, and `detail` says why it cannot be expanded (the sentences of `…/submodule`, below). Every other file has `submodule: null`. | 2000 files |
 | `GET …/<id>/commits/<commit>/diff?path=[&parent=]` | One file's patch against the same base. Over the cap: no text. | 1 MiB |
 | `GET …/<id>/commits/<commit>/submodule?path=[&parent=]` | The gitlink at `path`, expanded: the submodule repository (`.gitmodules` url → name → this project's repository), the two pins, its commits between them and the files they change. A chain that stops is a sentence in `detail` on a 200. | 1000 commits, 2000 files |
 | `GET …/<id>/commits/<commit>/submodule/diff?path=&file=[&parent=]` | One file's patch inside that submodule, between the pins; empty when the chain stops. | 1 MiB |
 | `GET …/<id>/commit-subjects[?branch=][&limit=]` | How the newest commits fit the commit-message forms (`internal/refrules`), the ones that fit none, and the qualified ids named. | limit 100, at most 1000 |
+
+**What qits-workspaces holds on a branch** (`internal/workspaces`, qits-projects' `WorkspaceLookup`
+port) decides two things: `canCleanup` (no active agent's wrapper branch, no unsaved work in a
+workspace on the branch, no workspace forking from it) and whether a person may delete a branch
+(no workspace forking from it, below). Those facts are qits-workspaces', in its own database. Until
+this host asks qits-workspaces, the stand-in `workspaces.Unknown` can tell nothing, so `canCleanup`
+is always false (as qits-projects answers it, with no lookup wired) and a person's branch delete is
+refused with 503 `workspaces-unavailable`.
 
 ## Who may do what
 
@@ -278,8 +336,10 @@ environment as the binary does.
 
 After a push, and after every ref move of a REST primitive, the service publishes `SCMPublishCommit`,
 `SCMPublishTag`, `SCMDeleteBranch` and `SCMDeleteTag` with the Java githost's payloads, through
-qits-eventstream-golib (its outbox keeps what qits-events could not take). `projectId` and
-`repoName` are the address the push arrived on, left out on the id scheme. A push's
+qits-eventstream-golib (its outbox keeps what qits-events could not take). `repoName` is the name
+the push arrived on, and `projectId` the project's slug: a project id in the address goes out as the
+slug this host holds for it (qits-3499), and one with no held slug as addressed. Both are left out on
+the id scheme. A push's
 `X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
 the application name.
 qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two

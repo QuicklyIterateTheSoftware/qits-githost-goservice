@@ -304,6 +304,8 @@ components:
       properties:
         name:
           type: string
+        canCleanup:
+          type: boolean
         parent:
           type:
           - string
@@ -368,7 +370,7 @@ components:
           type: boolean
     CommitFileChange:
       type: object
-      description: "qits-projects' CommitFileChangeDto without submodule. A side that does not exist has null mode and sha."
+      description: "qits-projects' CommitFileChangeDto. A side that does not exist has null mode and sha. submodule is set on a gitlink (mode 160000 on either side), null on every other file."
       properties:
         path:
           type: string
@@ -398,6 +400,34 @@ components:
           - string
           - "null"
         newSha:
+          type:
+          - string
+          - "null"
+        submodule:
+          oneOf:
+          - $ref: "#/components/schemas/SubmoduleRef"
+          - type: "null"
+    SubmoduleRef:
+      type: object
+      description: "qits-projects' SubmoduleRefDto, as its release request labels a fold's gitlinks: the commit's .gitmodules names the submodule, the superproject's project resolves the name. detail is null when both sides are gitlinks of a repository of the project; otherwise it says why the change cannot be expanded: The fold does not declare this path as a submodule; The fold's manifest gives this submodule no name to resolve; This submodule is not a repository of this project; Added by this release; Removed by this release."
+      properties:
+        repositoryId:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        oldSha:
+          type:
+          - string
+          - "null"
+        newSha:
+          type:
+          - string
+          - "null"
+        detail:
           type:
           - string
           - "null"
@@ -859,7 +889,17 @@ components:
         repositories:
           type: array
           items:
-            $ref: "#/components/schemas/RepositoryRow"
+            allOf:
+            - $ref: "#/components/schemas/RepositoryRow"
+            - type: object
+              properties:
+                declared:
+                  type: boolean
+                  description: "Whether the project's wrapper .gitmodules names this\
+                    \ repository (qits-projects' listRepositories declared). True for\
+                    \ the wrapper itself, for archetypes that are not components of\
+                    \ their project, for a project without a wrapper, for a wrapper\
+                    \ that declares nothing and while the catalog cannot be read"
     ProjectRepositoryList:
       type: object
       description: "A project's rows, then the same rows as qits-projects' project\
@@ -1052,6 +1092,35 @@ components:
       properties:
         branch:
           type: string
+    ProjectWrapperRequest:
+      type: object
+      required:
+      - slug
+      properties:
+        slug:
+          type: string
+          description: "The project's slug; the wrapper is named <slug>-<slug>"
+        upstream:
+          type:
+          - string
+          - "null"
+          description: Refused when given; this host makes blank wrappers only
+    ProjectRepositoriesDeleteRequest:
+      type: object
+      required:
+      - confirm
+      properties:
+        confirm:
+          type: string
+          description: "The project's slug, to confirm"
+    ProjectRepositoriesDeleted:
+      type: object
+      properties:
+        deleted:
+          type: array
+          description: The ids deleted, the wrapper last
+          items:
+            type: string
     ProjectRepositoryDeleted:
       type: object
       properties:
@@ -1442,7 +1511,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryCreated"
         "400":
-          description: "A malformed body, no wrapper repository, or the backup twin refused (backup-twin-refused)"
+          description: "A malformed body, no wrapper repository, the backup twin refused (backup-twin-refused), or a name reserved for the wrapper (<slug>-<slug>) or the agent configuration (qits-agent-config) (reserved-name)"
           content:
             application/json:
               schema:
@@ -1478,6 +1547,67 @@ paths:
         - qits:desk-admin
         - qits:agent
         - qits:system
+    delete:
+      summary: "Delete every repository of a project"
+      description: "What a project's delete does to its repositories (qits-projects'\
+        \ project delete, deleteInternal on each): every bare, name and row of the\
+        \ project, the wrapper last. confirm must be the project's slug. Refused, with\
+        \ nothing deleted, while a remote sign-in terminal is open on one of them or\
+        \ another project's wrapper .gitmodules points at one (its url folded against\
+        \ that wrapper's clone url is /git/<slug>/<name> or /git/<id> on a qits git\
+        \ host). No other project's repository is touched."
+      operationId: deleteProjectRepositories
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectRepositoriesDeleteRequest"
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoriesDeleted"
+        "400":
+          description: "A malformed body (bad-request), or confirm is not the project's\
+            \ slug (confirmation-mismatch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "Something still uses one of them (still-referenced), or the\
+            \ follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
   /githost/api/projects/{project}/repositories/adopt:
     post:
       summary: Register a row for a bare this host already holds
@@ -1504,8 +1634,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryAdopted"
         "400":
-          description: "A malformed body (bad-request), or a url that is not on the\
-            \ wrapper's forge (backup-url-refused)"
+          description: "A malformed body (bad-request), a url that is not on the\
+            \ wrapper's forge (backup-url-refused), or a name reserved for the wrapper\
+            \ or the agent configuration (reserved-name)"
           content:
             application/json:
               schema:
@@ -1530,6 +1661,122 @@ paths:
       - Repository Catalog Resource
       security:
       - SecurityScheme:
+        - qits:system
+  /githost/api/projects/{project}/agent-config-repository:
+    post:
+      summary: "Create the project's qits-agent-config, or answer the one it has"
+      description: "qits-projects' ensureAgentConfigRepository. The repository a project's\
+        \ agents inherit memories, skills and enabled plugins from, archetype AGENT_CONFIG.\
+        \ Seeded from the agent configuration template as one commit on main; never\
+        \ added to the wrapper, never given a backup twin. Idempotent on the name:\
+        \ 201 when this call made it, 200 with the row as it stands otherwise. No body."
+      operationId: ensureAgentConfigRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      responses:
+        "201":
+          description: Created and seeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "200":
+          description: The project already had it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The follow is on (githost-follows), or a repository that is not an agent configuration repository holds the name (agent-config-name-taken)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: "Not Allowed, or a desk outside its own project (forbidden)"
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+        - qits:system
+  /githost/api/projects/{project}/wrapper-repository:
+    post:
+      summary: "Make a new project's wrapper repository"
+      description: "The last step of a project's creation (qits-projects' createWrapperRepository,\
+        \ greenfield): a bare named <slug>-<slug>, archetype PROJECT, whose main holds\
+        \ qits-projects' project template as one commit (CLAUDE.md a link to AGENTS.md),\
+        \ and its row. 201 with the row; 200 with the row when the project already\
+        \ has that wrapper. An upstream to clone is refused: this host makes blank wrappers\
+        \ only."
+      operationId: createProjectWrapperRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The new project's id
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectWrapperRequest"
+      responses:
+        "201":
+          description: Created and seeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "200":
+          description: The project already has this wrapper
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "400":
+          description: "A malformed id or body, or an upstream (bad-request)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The project is known under another slug (slug-mismatch),\
+            \ another project with repositories holds the slug (slug-taken), the project\
+            \ has a wrapper of another name (wrapper-exists), a repository holds <slug>-<slug>\
+            \ (name-taken), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
         - qits:system
   /githost/api/projects/{project}/repositories/reconcile:
     post:
@@ -1689,7 +1936,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryRenamed"
         "400":
-          description: A malformed name, or the wrapper repository
+          description: "A malformed name, the wrapper or the agent configuration repository, or a name reserved for either (reserved-name)"
           content:
             application/json:
               schema:
@@ -1787,7 +2034,7 @@ paths:
   /githost/api/repositories/{repoId}/branches:
     get:
       summary: "The branches, each with how far it is ahead of and behind the main branch"
-      description: "Sorted by name. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. qits-projects' canCleanup is left out: it needs release and workspace state this host does not have."
+      description: "Sorted by name. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. canCleanup is true when the branch can go with no loss: not the main branch, nothing ahead of it, and qits-workspaces lets it go (no active agent's wrapper branch, no unsaved work in a workspace on it, no workspace forking from it). Until this host can ask qits-workspaces, canCleanup is false."
       operationId: listRepositoryBranches
       parameters:
       - name: repoId
@@ -1827,6 +2074,70 @@ paths:
         - qits:system
         - qits:agent
         - qits:desk-admin
+    delete:
+      summary: A person deletes a branch
+      description: "qits-projects' deleteBranch. Refused, in this order: a component\
+        \ its project's wrapper does not declare (400), a name that is not a branch\
+        \ name (400), a branch a workspace forks from (400 has-child-workspaces, or\
+        \ 503 workspaces-unavailable while this host cannot ask qits-workspaces),\
+        \ no bare (404), the main branch, HEAD's or the row's (400 protected-branch),\
+        \ and a branch that does not exist (404 no-such-branch). The delete is announced\
+        \ as SCMDeleteBranch."
+      operationId: deleteRepositoryBranch
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: branch
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryDeleted"
+        "400":
+          description: "Not declared by the wrapper or not a branch name (bad-request),\
+            \ a workspace forks from it (has-child-workspaces), or the main branch (protected-branch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository) or branch (no-such-branch)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The branch moved during the delete (ref-moved), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "503":
+          description: This host cannot ask qits-workspaces yet (workspaces-unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
   /githost/api/repositories/{repoId}/branches/{name}:
     delete:
       summary: Delete a branch
@@ -3090,6 +3401,8 @@ paths:
   /githost/api/repository-records:
     get:
       summary: "Every repository row, by project, then name"
+      description: "Each row with declared: whether its project's wrapper declares\
+        \ it. Each project's catalog is read once."
       operationId: listRepositoryRecords
       responses:
         "200":

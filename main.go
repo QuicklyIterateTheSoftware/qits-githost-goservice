@@ -177,13 +177,14 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	sessions := &signin.Sessions{Rows: backups.Rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
 	defer sessions.Close()
 
+	index := &names.Index{DB: pool}
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
-		Names:     &names.Index{DB: pool},
+		Names:     index,
 		Auth:      &access.Authenticator{Verifier: validator},
-		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{repacker, backups}},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{repacker, backups}},
 		Follow:    follower,
 		Forge:     fg,
 		Backups:   backups,

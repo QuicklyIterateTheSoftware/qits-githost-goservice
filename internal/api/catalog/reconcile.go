@@ -130,6 +130,9 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 		return skipped(e, nil, "'"+e.Path+"' names a component or a repository that is not 1 to 64 letters, digits and dashes"+
 			" starting with a letter or a digit, so it was not read.")
 	}
+	if why := repositories.ReservedName(x.project.Slug, p.Name); why != "" {
+		return skipped(e, &p.Component, why+" The wrapper does not declare it as a component.")
+	}
 	if x.seen[p.Name] {
 		return skipped(e, &p.Component, "Another entry already declares '"+p.Name+"', so this one was not read.")
 	}

@@ -2,12 +2,14 @@
   "branches": [
     {
       "name": "feature/contract",
+      "canCleanup": false,
       "parent": "main",
       "ahead": 2,
       "behind": 1
     },
     {
       "name": "main",
+      "canCleanup": false,
       "parent": null,
       "ahead": null,
       "behind": null

@@ -5,9 +5,13 @@
 //	POST   /githost/api/projects/{project}/repositories             create a blank repository in the project and its wrapper
 //	POST   /githost/api/projects/{project}/repositories/adopt       register a repository this host already holds (qits:system)
 //	POST   /githost/api/projects/{project}/repositories/reconcile   bring the rows in line with the wrapper
+//	POST   /githost/api/projects/{project}/agent-config-repository  the project's qits-agent-config, made when missing
+//	POST   /githost/api/projects/{project}/wrapper-repository        make a new project's wrapper
+//	DELETE /githost/api/projects/{project}/repositories             delete every repository of a project
 //	PATCH  /githost/api/repositories/{repoId}                       rename
 //	PUT    /githost/api/repositories/{repoId}/main-branch           set the main branch
 //	DELETE /githost/api/repositories/{repoId}                       delete the row, its names and its bare
+//	DELETE /githost/api/repositories/{repoId}/branches?branch=      a person deletes a branch
 //
 // The paths are qits-projects' under /githost/api. Until the cutover
 // (qits-3388) qits-projects writes the rows and this host follows it; while
@@ -78,9 +82,13 @@ func RegisterWith(twins Twins) server.Routes {
 		mux.Handle("POST /githost/api/projects/{project}/repositories", creators(http.HandlerFunc(a.create)))
 		mux.Handle("POST /githost/api/projects/{project}/repositories/adopt", machine(http.HandlerFunc(a.adopt)))
 		mux.Handle("POST /githost/api/projects/{project}/repositories/reconcile", people(http.HandlerFunc(a.reconcile)))
+		mux.Handle("POST /githost/api/projects/{project}/agent-config-repository", creators(http.HandlerFunc(a.ensureAgentConfig)))
+		mux.Handle("POST /githost/api/projects/{project}/wrapper-repository", admins(http.HandlerFunc(a.createWrapper)))
+		mux.Handle("DELETE /githost/api/projects/{project}/repositories", admins(http.HandlerFunc(a.deleteAll)))
 		mux.Handle("PATCH /githost/api/repositories/{repoId}", people(http.HandlerFunc(a.rename)))
 		mux.Handle("PUT /githost/api/repositories/{repoId}/main-branch", people(http.HandlerFunc(a.setMainBranch)))
 		mux.Handle("DELETE /githost/api/repositories/{repoId}", admins(http.HandlerFunc(a.delete)))
+		mux.Handle("DELETE /githost/api/repositories/{repoId}/branches", admins(http.HandlerFunc(a.deleteBranch)))
 	}
 }
 

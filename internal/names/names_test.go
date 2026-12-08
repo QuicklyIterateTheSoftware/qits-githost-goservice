@@ -250,6 +250,24 @@ func TestPurgeRollsBackOnEveryFault(t *testing.T) {
 }
 
 // A lookup the database cannot answer is ErrUnavailable, never a miss.
+// SlugOf names a project by the slug held for it (qits-3499); a slug or an
+// unknown id has none.
+func TestSlugOfIsTheHeldSlug(t *testing.T) {
+	ctx := context.Background()
+	x := &names.Index{DB: testkit.Database(t)}
+	if _, _, err := x.Apply(ctx, "r1", "p1", "one", []string{"a"}, 1); err != nil {
+		t.Fatal(err)
+	}
+	if slug, ok, err := x.SlugOf(ctx, "p1"); err != nil || !ok || slug != "one" {
+		t.Fatalf("by id: %q %v %v", slug, ok, err)
+	}
+	for _, project := range []string{"one", "p2"} {
+		if slug, ok, err := x.SlugOf(ctx, project); err != nil || ok || slug != "" {
+			t.Fatalf("%s: %q %v %v", project, slug, ok, err)
+		}
+	}
+}
+
 func TestReadsReportAFailingDatabase(t *testing.T) {
 	ctx := context.Background()
 	pool := testkit.Database(t)
@@ -263,6 +281,14 @@ func TestReadsReportAFailingDatabase(t *testing.T) {
 	}, func(step int, err error) {
 		if !errors.Is(err, names.ErrUnavailable) || !errors.Is(err, errFault) {
 			t.Fatalf("resolve step %d: %v", step, err)
+		}
+	})
+	everyFault(t, pool, func(f *names.Index) error {
+		_, _, err := f.SlugOf(ctx, "p1")
+		return err
+	}, func(step int, err error) {
+		if !errors.Is(err, names.ErrUnavailable) || !errors.Is(err, errFault) {
+			t.Fatalf("slug step %d: %v", step, err)
 		}
 	})
 	everyFault(t, pool, func(f *names.Index) error {

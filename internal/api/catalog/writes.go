@@ -15,6 +15,16 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
+// free answers 400 reserved-name and reports false for a name the
+// wrapper or the agent configuration holds by right in the project of slug.
+func (a *api) free(w http.ResponseWriter, slug, name string) bool {
+	if why := repositories.ReservedName(slug, name); why != "" {
+		fail(w, http.StatusBadRequest, "reserved-name", why)
+		return false
+	}
+	return true
+}
+
 // mainBranch is the branch a new repository starts with.
 const mainBranch = "main"
 
@@ -83,7 +93,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := a.project(w, r)
-	if !ok || !desk(w, r, p.ID) {
+	if !ok || !desk(w, r, p.ID) || !a.free(w, p.Slug, name) {
 		return
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
@@ -134,7 +144,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 			a.d.Log.Error("could not remove the bare of a create that failed", "repository", id, "error", err)
 		}
 	}
-	seed, err := a.writer.Seed(ctx, repo, events.Address{RepoID: id, ProjectID: p.ID, RepoName: name}, mainBranch, wrapper.Template(), wrapper.SeedMessage)
+	seed, err := a.writer.Seed(ctx, repo, events.Address{RepoID: id, ProjectID: p.ID, RepoName: name}, mainBranch, wrapper.Template(wrapper.RepositoryTemplate), wrapper.SeedMessage)
 	if err != nil {
 		undo()
 		a.d.Fail(w, "seed a repository", err)
@@ -233,7 +243,7 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := a.project(w, r)
-	if !ok {
+	if !ok || !a.free(w, p.Slug, *body.Name) {
 		return
 	}
 	backupURL, ok := a.adoptBackupURL(w, r, p.ID, body.URL)
@@ -366,6 +376,13 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(*body.Name)
 	if same(rep.Archetype, ptr(repositories.WrapperArchetype)) {
 		badRequest(w, "This is the project's wrapper repository, whose name comes from the project's slug; rename the project instead.")
+		return
+	}
+	if same(rep.Archetype, ptr(repositories.AgentConfigArchetype)) {
+		badRequest(w, "This is the project's agent configuration repository, which keeps the name "+repositories.AgentConfigName+".")
+		return
+	}
+	if slug := rep.ProjectSlug; !a.free(w, show(slug), name) {
 		return
 	}
 	rows, err := a.rows.ListProject(ctx, rep.ProjectID)

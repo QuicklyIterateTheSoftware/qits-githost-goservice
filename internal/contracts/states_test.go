@@ -270,6 +270,28 @@ func (s *states) handlers() map[string]func() params {
 			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
 				"repositoryId": ciID, "undeclaredRepositoryId": oldID, "adoptRepositoryId": adoptID}
 		},
+		// A project this host holds nothing of yet (qits-3387): its wrapper
+		// is the first repository it gets.
+		"a new project": func() params {
+			return params{"projectId": uuid(), "projectSlug": "contract"}
+		},
+		// A person deletes a branch (qits-3387): a declared repository with
+		// a side branch, and a qits-workspaces that holds no workspace on
+		// it. Without one (the other states) the delete is refused.
+		"a repository with a branch a person may delete": func() params {
+			project, id := uuid(), uuid()
+			s.create(id)
+			r := s.env.Deps.Repos.Open(id)
+			c := testkit.Commit(s.t, r, "", testkit.Text(map[string]string{"README.md": "# Contract repository\n"}), nil, "feat(contract-1): seed\n")
+			testkit.SetRef(s.t, r, "refs/heads/main", c)
+			testkit.SetRef(s.t, r, "refs/heads/"+foldBranch, c)
+			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
+				Name: ptr(repoName), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{repoName}, NamesRevision: 1}); err != nil {
+				s.t.Fatal(err)
+			}
+			s.env.Deps.Workspaces = noWorkspaces{}
+			return params{"projectId": project, "repositoryId": id, "branch": foldBranch}
+		},
 		// The githost as the keeper of backup twins (qits-3386): a
 		// repository whose twin url this host does not reach in the tests
 		// (https), so the sync status says so without a network call.
@@ -498,9 +520,16 @@ func (s *states) count(id, commit string) {
 	(&loc.Store{Deps: s.env.Deps}).SaveQuietly(context.Background(), id, commit, payload)
 }
 
+// noWorkspaces is a qits-workspaces that holds no workspace.
+type noWorkspaces struct{}
+
+func (noWorkspaces) HasChildren(context.Context, string, string) (bool, error) { return false, nil }
+func (noWorkspaces) Cleanable(context.Context, string, string) (bool, error)   { return true, nil }
+
 // reset empties the host, so each interaction sees only its own state.
 func (s *states) reset() {
 	ctx := context.Background()
+	s.env.Deps.Workspaces = nil
 	ids, err := s.env.Deps.Repos.List()
 	if err != nil {
 		s.t.Fatal(err)

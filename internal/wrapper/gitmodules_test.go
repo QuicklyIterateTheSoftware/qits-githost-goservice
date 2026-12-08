@@ -334,10 +334,30 @@ func TestBackupTargetAcceptsTheEstate(t *testing.T) {
 }
 
 func TestTemplateIsQitsProjectsRepositoryTemplate(t *testing.T) {
-	files := wrapper.Template()
-	if len(files) != 3 || !strings.HasPrefix(string(files["README.md"]), "# This repository\n") ||
+	tree := wrapper.Template(wrapper.RepositoryTemplate)
+	files := tree.Files
+	if len(files) != 3 || len(tree.Links) != 0 || !strings.HasPrefix(string(files["README.md"]), "# This repository\n") ||
 		!strings.Contains(string(files[".gitignore"]), "node_modules/") ||
 		!strings.Contains(string(files[".config/qits/repository.yml"]), "main-branch: main") {
 		t.Fatalf("%v", files)
+	}
+}
+
+// The project and agent configuration templates are qits-projects' too:
+// dot- segments become dotfiles, CLAUDE.md is a link to AGENTS.md.
+func TestTheProjectAndAgentConfigTemplates(t *testing.T) {
+	project := wrapper.Template(wrapper.ProjectTemplate)
+	if len(project.Files) != 6 || project.Links["CLAUDE.md"] != "AGENTS.md" || len(project.Links) != 1 ||
+		project.Files[".gitignore"] == nil || project.Files[".qits-config.yml"] == nil || project.Files[".config/qits/project.yml"] == nil ||
+		project.Files["components/README.md"] == nil || project.Files["AGENTS.md"] == nil {
+		t.Fatalf("%v", project)
+	}
+	agents := wrapper.Template(wrapper.AgentConfigTemplate)
+	if len(agents.Files) != 6 || len(agents.Links) != 0 || agents.Files[".claude-plugin/plugin.json"] == nil ||
+		agents.Files["skills/.gitkeep"] == nil || agents.Files["memory/MEMORY.md"] == nil || agents.Files[".config/qits/release-requests.yml"] == nil {
+		t.Fatalf("%v", agents)
+	}
+	if none := wrapper.Template("none"); len(none.Files)+len(none.Links) != 0 {
+		t.Fatal(none)
 	}
 }
