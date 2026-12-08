@@ -19,8 +19,9 @@ const (
 // answers the person's name and true, else "" and false.
 //
 // qits-projects also takes a browser session it checks with the idp (the
-// qits-session cookie). This host reads bearers only; the platform edge
-// turns a session into one.
+// qits-session cookie). This host reads bearers only. The landing app sends
+// one: it signs in with the idp's PKCE client (epic qits-543), and no
+// service accepts the cookie alone on its APIs (README, "Direct ingress").
 func (i *Identity) Person() (string, bool) {
 	if i == nil || claim(i.Payload, CredentialTypeClaim) != CLICredential || i.Payload[ContextKindClaim] != nil {
 		return "", false
