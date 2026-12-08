@@ -326,13 +326,14 @@ func Start(t testing.TB, opts Options) *Env {
 	t.Cleanup(backups.Wait)
 	sessions := &signin.Sessions{Rows: rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
 	t.Cleanup(sessions.Close)
+	index := &names.Index{DB: pool}
 	d := &app.Deps{
 		Config:    cfg,
 		Repos:     repos,
 		DB:        pool,
-		Names:     &names.Index{DB: pool},
+		Names:     index,
 		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
-		Announcer: &events.Announcer{Bus: bus, Log: log, Listeners: []events.PushListener{backups}},
+		Announcer: &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{backups}},
 		Forge:     fg,
 		Backups:   backups,
 		SignIn:    sessions,

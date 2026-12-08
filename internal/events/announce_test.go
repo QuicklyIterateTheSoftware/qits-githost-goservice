@@ -149,6 +149,52 @@ func TestAnnouncePush(t *testing.T) {
 	}
 }
 
+type slugs map[string]string
+
+func (s slugs) SlugOf(_ context.Context, project string) (string, bool, error) {
+	if project == "broken" {
+		return "", false, errors.New("down")
+	}
+	slug, ok := s[project]
+	return slug, ok, nil
+}
+
+// The project goes out as its held slug; a segment with none, or whose read
+// failed, as addressed; an id-addressed push names no project (qits-3499).
+func TestAnnounceNamesTheProjectBySlug(t *testing.T) {
+	ctx := context.Background()
+	repo := repository(t)
+	commit := testkit.Commit(t, repo, "", testkit.Text(map[string]string{"a": "a\n"}), nil, "feat(qits-1): a")
+	b := &bus{}
+	a := &events.Announcer{Bus: b, Slugs: slugs{"8273c743-e0bb-4d93-90d4-391aa10d9151": "qits"}}
+	moves := []refrules.Command{
+		{Old: gitrepo.ZeroSHA, New: commit, Ref: "refs/heads/main"},
+		{Old: gitrepo.ZeroSHA, New: commit, Ref: "refs/tags/v1"},
+		{Old: commit, New: gitrepo.ZeroSHA, Ref: "refs/heads/old"},
+		{Old: commit, New: gitrepo.ZeroSHA, Ref: "refs/tags/old"},
+	}
+	for project, want := range map[string]string{
+		"8273c743-e0bb-4d93-90d4-391aa10d9151": `"projectId":"qits"`,
+		"qits":                                 `"projectId":"qits"`,
+		"broken":                               `"projectId":"broken"`,
+	} {
+		b.sent = nil
+		if sent := a.Announce(ctx, repo, events.Address{RepoID: "r1", ProjectID: project, RepoName: "x"}, moves); sent != 4 {
+			t.Fatalf("%s: sent %d", project, sent)
+		}
+		for _, e := range b.sent {
+			if p := mustJSON(e.Payload); !strings.Contains(p, want) {
+				t.Errorf("%s %s: %s", project, e.Name, p)
+			}
+		}
+	}
+	b.sent = nil
+	a.Announce(ctx, repo, events.Address{RepoID: "r1"}, moves[:1])
+	if p := mustJSON(b.sent[0].Payload); strings.Contains(p, "projectId") {
+		t.Errorf("id-addressed: %s", p)
+	}
+}
+
 // movesWithEvents are the moves of TestAnnouncePush that make an event.
 func movesWithEvents(m []refrules.Command) []refrules.Command {
 	return []refrules.Command{m[0], m[1], m[2], m[6]}
