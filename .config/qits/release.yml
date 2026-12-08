@@ -43,3 +43,5 @@ contracts:
     qits-events-service: { packages: [maven] }
     # The follow's reads of the repository rows (qits-3384), until the cutover (qits-3388).
     qits-projects-service: { packages: [maven] }
+    # The public certificate held in memory (qits-3258).
+    qits-certificates-service: { packages: [maven] }

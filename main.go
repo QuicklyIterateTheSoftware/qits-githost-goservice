@@ -24,6 +24,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
+	internalcert "qits.wohlben.eu/qits-githost-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
@@ -43,6 +44,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
+	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
 )
 
@@ -72,11 +74,11 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if err != nil {
 		return err
 	}
-	certificate, err := certificateFromEnv(cfg)
+	tokens, err := auth.FromEnv()
 	if err != nil {
 		return err
 	}
-	tokens, err := auth.FromEnv()
+	certificate, err := certificateFromEnv(cfg, tokens)
 	if err != nil {
 		return err
 	}
@@ -118,6 +120,9 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	// QITS_GITHOST_FOLLOW_ENABLED=true. Its listener exists only when it runs.
 	var follower *follow.Follower
 	var listeners []eventstream.Listener
+	if certificate != nil {
+		listeners = append(listeners, internalcert.Listener(certificate))
+	}
 	if cfg.Follow.Enabled {
 		follower = &follow.Follower{
 			Source:   &follow.ProjectsClient{URL: cfg.Follow.ProjectsURL, HTTP: httpx.NewClient(tokens)},
@@ -208,6 +213,14 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		_, err := os.Stat(cfg.ReposDir())
 		return err
 	})
+	if certificate != nil {
+		probes.AddReadiness("public-certificate", func(context.Context) error {
+			if !certificate.Ready() {
+				return errors.New("no public certificate yet")
+			}
+			return nil
+		})
+	}
 
 	handler := ingress.Wrap(server.New(d, backend, &probes, api.Routes...), ingressOptions(cfg, certificate, validator, tokens, log))
 	plain, err := net.Listen("tcp", cfg.Addr)
@@ -241,19 +254,21 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	return tlsserve.Serve(ctx, handler, opts)
 }
 
-// certificateFromEnv is the certificate the deployer hands over for
-// `tls: wildcard` (QITS_TLS_CERT_FILE, QITS_TLS_KEY_FILE), or nil: none set,
-// or direct ingress turned off with QITS_INGRESS_TLS_ENABLED=false.
-func certificateFromEnv(cfg config.Config) (*tlsserve.Files, error) {
+// certificateFromEnv holds the certificate in memory (qits-3258): the one
+// the deployer hands over for `tls: wildcard` (QITS_TLS_CERT_FILE,
+// QITS_TLS_KEY_FILE), then each new one from qits-certificates, fetched with
+// the service's bearer. Nil: no file named, or direct ingress turned off with
+// QITS_INGRESS_TLS_ENABLED=false.
+func certificateFromEnv(cfg config.Config, tokens tlscert.TokenSource) (*tlscert.Holder, error) {
 	if !cfg.Ingress.TLS {
 		return nil, nil
 	}
-	return tlsserve.FileSourceFromEnv()
+	return internalcert.FromEnv(tlscert.Options{Tokens: tokens})
 }
 
 // ingressOptions: with a certificate, the gate (unless turned off) and CORS
 // (unless turned off); without one, nothing, as before qits-3260.
-func ingressOptions(cfg config.Config, certificate *tlsserve.Files, validator *auth.Validator,
+func ingressOptions(cfg config.Config, certificate *tlscert.Holder, validator *auth.Validator,
 	tokens *auth.ClientCredentials, log *slog.Logger) ingress.Options {
 	if certificate == nil {
 		return ingress.Options{}

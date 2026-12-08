@@ -28,6 +28,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
+	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 )
 
 // Direct ingress (qits-3260): with the deployer's certificate the service
@@ -80,6 +81,11 @@ func deployer(t *testing.T) *testkit.Idp {
 	} {
 		t.Setenv(k, v)
 	}
+	// qits-certificates is at an address that may not get the bearer, so
+	// its fetch fails before a grant at the fake idp: the counts below are
+	// the gate's.
+	t.Setenv(tlscert.EnvURL, "https://127.0.0.1:1/certificates/api/public-certificate")
+	t.Setenv(tlscert.EnvAllowedHosts, "")
 	return idp
 }
 
@@ -504,7 +510,7 @@ func TestTheDeployersEnvironmentDecidesDirectIngress(t *testing.T) {
 		if err != nil {
 			return false, false, false, err
 		}
-		src, err := certificateFromEnv(cfg)
+		src, err := certificateFromEnv(cfg, fixedToken("t"))
 		if err != nil {
 			return false, false, false, err
 		}

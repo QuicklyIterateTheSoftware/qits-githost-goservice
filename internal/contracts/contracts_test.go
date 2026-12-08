@@ -13,16 +13,19 @@ import (
 
 	"github.com/pact-foundation/pact-go/v2/models"
 	"github.com/pact-foundation/pact-go/v2/provider"
+	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	idpgoldenmasters "qits.wohlben.eu/qits-idp-golden-masters"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
+	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	projectsgoldenmasters "qits.wohlben.eu/qits-projects-golden-masters"
 )
 
@@ -94,8 +97,8 @@ func TestOpenAPI(t *testing.T) {
 
 // ownPacts are this service's calls to other services, built from the
 // providers' golden masters, from their golden-masters modules (go.mod): the
-// libraries' kits, with the follow's durable listener, and the follow's
-// reads of qits-projects.
+// libraries' kits, with the follow's and the certificate's durable
+// listeners, the follow's reads of qits-projects and the certificate fetch.
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	return []contracts.ConsumerPact{
 		contracts.IdpPact(t, idpgoldenmasters.FS, contracts.IdpCalls{Discover: auth.PactDiscover, JWKS: auth.PactJWKS, Mint: auth.PactMint,
@@ -104,9 +107,14 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		contracts.EventsPact(t, eventsgoldenmasters.FS, contracts.EventsCalls{
 			Publish: eventstream.PactPublish, Body: eventstream.PactEventBody,
 			Newest: eventstream.PactNewest, After: eventstream.PactAfter, PageSize: eventstream.PactPageSize,
-			Listeners: []contracts.CatchUpListener{{ConsumerID: follow.ListenerID, Names: follow.Events}},
+			Listeners: []contracts.CatchUpListener{
+				{ConsumerID: follow.ListenerID, Names: follow.Events},
+				{ConsumerID: certificate.ListenerID, Names: certificate.Events},
+			},
 		}),
 		projectsPact(t),
+		// The certificate held in memory (qits-3258).
+		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{Fetch: tlscert.PactFetch}),
 	}
 }
 
