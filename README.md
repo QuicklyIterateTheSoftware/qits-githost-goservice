@@ -264,6 +264,10 @@ both files set, the service does what the edge did in front of it (qits-integrat
   without; a preflight is answered before the gate.
 - **Shutdown**: 5 s more serving with keep-alive off, then up to 30 s for running clones and pushes.
 
+**The cutover** (qits-3289) is `ingress: direct` beside `tls: wildcard`: qits-dns answers
+`githost.qits.<domain>` with this service's VIP, and callers reach 443 there. Nothing changes
+inside the service.
+
 Without the certificate nothing of this is on, and the service behaves as before. Settings turn
 parts off without a release: `QITS_INGRESS_TLS_ENABLED=false` (all of it), `QITS_INGRESS_AUTH_ENABLED=false`
 (the gate), `QITS_INGRESS_CORS_ENABLED=false`. `ingress_test.go` takes every caller's credential
