@@ -10,7 +10,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/json"
 	"encoding/pem"
-	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -127,9 +126,9 @@ func withCertificates(t *testing.T) *fakeCertificates {
 	fake := &fakeCertificates{down: true}
 	srv := httptest.NewTLSServer(fake)
 	t.Cleanup(srv.Close)
-	before := certificatesAPI
-	certificatesAPI = tlscert.Options{URL: srv.URL + "/certificates/api/public-certificate", Client: srv.Client(), Log: slog.New(slog.NewTextHandler(os.Stderr, nil))}
-	t.Cleanup(func() { certificatesAPI = before })
+	t.Setenv(tlscert.EnvURL, srv.URL+"/certificates/api/public-certificate")
+	t.Setenv(tlscert.EnvAllowedHosts, srv.URL)
+	t.Setenv("QITS_TRUST_ANCHORS", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})))
 	return fake
 }
 

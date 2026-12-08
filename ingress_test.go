@@ -81,12 +81,11 @@ func deployer(t *testing.T) *testkit.Idp {
 	} {
 		t.Setenv(k, v)
 	}
-	// qits-certificates is out of reach, and its fetch spends no grant at
-	// the fake idp: the counts below are the gate's.
-	before := certificatesAPI
-	certificatesAPI = tlscert.Options{URL: "https://127.0.0.1:1/certificates/api/public-certificate",
-		AllowedHosts: []string{"https://127.0.0.1:1"}, Tokens: fixedToken("t")}
-	t.Cleanup(func() { certificatesAPI = before })
+	// qits-certificates is at an address that may not get the bearer, so
+	// its fetch fails before a grant at the fake idp: the counts below are
+	// the gate's.
+	t.Setenv(tlscert.EnvURL, "https://127.0.0.1:1/certificates/api/public-certificate")
+	t.Setenv(tlscert.EnvAllowedHosts, "")
 	return idp
 }
 

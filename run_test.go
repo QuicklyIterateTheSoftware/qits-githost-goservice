@@ -292,6 +292,13 @@ func TestRunRefusesToStart(t *testing.T) {
 		{"a git that cannot say its version", func(t *testing.T) map[string]string {
 			return map[string]string{"QITS_GITHOST_GIT": notGit}
 		}, "cannot read git's version"},
+		// qits-3258: the deployer's certificate pair must load; no fallback.
+		{"a certificate pair that does not load", func(t *testing.T) map[string]string {
+			return map[string]string{"QITS_TLS_CERT_FILE": file, "QITS_TLS_KEY_FILE": file}
+		}, "not a usable certificate pair"},
+		{"a certificate file that cannot be read", func(t *testing.T) map[string]string {
+			return map[string]string{"QITS_TLS_CERT_FILE": filepath.Join(t.TempDir(), "none"), "QITS_TLS_KEY_FILE": file}
+		}, "QITS_TLS_CERT_FILE"},
 		{"an address that cannot be listened on", func(t *testing.T) map[string]string {
 			return map[string]string{"QITS_HTTP_ADDR": "127.0.0.1:not-a-port"}
 		}, "not-a-port"},

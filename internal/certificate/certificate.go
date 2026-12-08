@@ -5,12 +5,13 @@ package certificate
 
 import (
 	"context"
+	"os"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
-	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
 )
 
 // ListenerID is the durable listener's consumer id. It is storage: never
@@ -21,13 +22,12 @@ const ListenerID = "qits-githost-goservice.certificates"
 var Events = []string{tlscert.EventIssued, tlscert.EventExpiring}
 
 // FromEnv returns the holder for `tls: wildcard`, or nil when the deployer
-// named neither file. As before qits-3258, one file without the other, or a
-// pair that does not load, refuses the start. The files are enough to
-// start: qits-certificates need not answer. opts.Tokens must be set.
+// named neither file. tlscert.New refuses the start on one file without the
+// other or on a pair that does not load. The files are enough to start:
+// qits-certificates need not answer. opts.Tokens must be set.
 func FromEnv(opts tlscert.Options) (*tlscert.Holder, error) {
-	files, err := tlsserve.FileSourceFromEnv()
-	if err != nil || files == nil {
-		return nil, err
+	if strings.TrimSpace(os.Getenv(tlscert.EnvCertFile)) == "" && strings.TrimSpace(os.Getenv(tlscert.EnvKeyFile)) == "" {
+		return nil, nil
 	}
 	return tlscert.New(opts)
 }
