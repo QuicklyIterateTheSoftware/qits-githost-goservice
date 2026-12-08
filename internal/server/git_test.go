@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,6 +140,34 @@ func TestAPushNamesItsCause(t *testing.T) {
 		got = append(got, e.Name)
 	}
 	if strings.Join(got, ",") != "SCMDeleteTag,SCMPublishCommit,SCMDeleteBranch" {
+		t.Fatalf("events %v", got)
+	}
+}
+
+// A push addressed by the project's id names the project by its slug on
+// every event, as one addressed by the slug does (qits-3499).
+func TestAPushByTheProjectIDNamesTheProjectBySlug(t *testing.T) {
+	f := start(t, nil)
+	f.provision(t)
+	f.seed(t)
+	f.Bus.Take()
+	dir := t.TempDir()
+	byID := f.URL + "/git/" + projectID + "/contract-service"
+	f.MustGit(t, "", f.system, "clone", "-q", byID, dir)
+	f.MustGit(t, dir, f.system, "commit", "-q", "--allow-empty", "-m", "feat(contract-2): by id")
+	f.MustGit(t, dir, f.system, "tag", "-a", "-m", "release", "2026.102.120000")
+	f.MustGit(t, dir, f.system, "push", "-q", "origin", "HEAD:refs/heads/side", "refs/tags/2026.102.120000")
+	f.MustGit(t, dir, f.system, "push", "-q", "origin", ":refs/heads/side", ":refs/tags/2026.102.120000")
+	var got []string
+	for _, e := range f.Bus.Take() {
+		payload, _ := json.Marshal(e.Payload)
+		if !strings.Contains(string(payload), `"projectId":"contract"`) || strings.Contains(string(payload), projectID) {
+			t.Errorf("%s names the project by its id: %s", e.Name, payload)
+		}
+		got = append(got, e.Name)
+	}
+	slices.Sort(got)
+	if strings.Join(got, ",") != "SCMDeleteBranch,SCMDeleteTag,SCMPublishCommit,SCMPublishTag" {
 		t.Fatalf("events %v", got)
 	}
 }

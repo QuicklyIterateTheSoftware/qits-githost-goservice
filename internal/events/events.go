@@ -51,6 +51,34 @@ type Announcer struct {
 	Now func() time.Time
 	// Listeners hear of every move before the events go out.
 	Listeners []PushListener
+	// Slugs, when set, name the project by its slug (qits-3499, as the Java
+	// githost's qits-2951 did): the address's project segment, a slug or an
+	// id, goes out as the slug this host holds for it.
+	Slugs Slugs
+}
+
+// Slugs name a project by its slug. ok is false for a project segment with
+// no held slug (a slug among them), which then goes out as addressed.
+type Slugs interface {
+	SlugOf(ctx context.Context, project string) (slug string, ok bool, err error)
+}
+
+// slugged is addr with its project named by its slug: a segment with no held
+// slug, or one whose read failed, goes out as addressed.
+func (a *Announcer) slugged(ctx context.Context, addr Address) Address {
+	if a.Slugs == nil || addr.ProjectID == "" {
+		return addr
+	}
+	slug, ok, err := a.Slugs.SlugOf(ctx, addr.ProjectID)
+	if err != nil {
+		a.log().Warn("the project's slug could not be read; the events name it as addressed",
+			"repository", addr.RepoID, "project", addr.ProjectID, "error", err)
+		return addr
+	}
+	if ok && slug != "" {
+		addr.ProjectID = slug
+	}
+	return addr
 }
 
 // The payloads, field for field the Java records (bus/PostReceiveEvents).
@@ -130,6 +158,7 @@ func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Addre
 // keep the push's record and announce it again later.
 func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command, p Push) (int, error) {
 	a.tellListener(addr, moves)
+	addr = a.slugged(ctx, addr)
 	receivedAt := p.At
 	if receivedAt.IsZero() {
 		now := time.Now

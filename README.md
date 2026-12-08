@@ -332,8 +332,10 @@ environment as the binary does.
 
 After a push, and after every ref move of a REST primitive, the service publishes `SCMPublishCommit`,
 `SCMPublishTag`, `SCMDeleteBranch` and `SCMDeleteTag` with the Java githost's payloads, through
-qits-eventstream-golib (its outbox keeps what qits-events could not take). `projectId` and
-`repoName` are the address the push arrived on, left out on the id scheme. A push's
+qits-eventstream-golib (its outbox keeps what qits-events could not take). `repoName` is the name
+the push arrived on, and `projectId` the project's slug: a project id in the address goes out as the
+slug this host holds for it (qits-3499), and one with no held slug as addressed. Both are left out on
+the id scheme. A push's
 `X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
 the application name.
 qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two

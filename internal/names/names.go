@@ -182,6 +182,19 @@ func (x *Index) Resolve(ctx context.Context, project, name string) (string, bool
 	return "", false, nil
 }
 
+// SlugOf is the slug held for projectID (qits-3499). ok is false for a
+// project whose slug nobody stated, and for a segment that is already a slug.
+func (x *Index) SlugOf(ctx context.Context, projectID string) (string, bool, error) {
+	slug, err := store.New(x.DB).ProjectSlug(ctx, projectID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, unavailable(err)
+	}
+	return slug, true, nil
+}
+
 // Purge forgets repoID's names and revision (the project's slug stays).
 func (x *Index) Purge(ctx context.Context, repoID string) error {
 	tx, err := x.DB.Begin(ctx)
