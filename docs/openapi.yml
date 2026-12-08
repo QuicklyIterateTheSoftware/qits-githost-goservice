@@ -216,8 +216,14 @@ components:
           type: string
         parent:
           type: string
+          description: "The commit to build on, a full 40-hex sha. Without it, expectedOld\
+            \ when sent, else the ref's tip. Required when expectedOld is 40 zeros."
         expectedOld:
           type: string
+          description: "Where the caller read the ref (qits-3550): its full 40-hex sha,\
+            \ or 40 zeros for a ref that must not exist yet, which is then created on parent.\
+            \ The ref moves as a compare-and-swap from it; a ref elsewhere is a 409 ref-moved.\
+            \ Optional for now; it becomes required (qits-3588)."
     ErrorBody:
       type: object
       properties:
@@ -2328,6 +2334,9 @@ paths:
         - qits:desk-admin
     post:
       summary: Commit file changes onto a branch
+      description: "One commit with one parent, written only while the ref stands\
+        \ at expectedOld when the caller sends it. A tree equal to the parent's writes\
+        \ nothing and answers outcome unchanged."
       operationId: commitFiles
       parameters:
       - name: repoId
@@ -2359,6 +2368,20 @@ paths:
           description: Not Allowed
         "400":
           description: Bad Request
+        "404":
+          description: "No such repository (no-such-repository), ref without expectedOld\
+            \ (no-such-ref) or parent (no-such-commit)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "409":
+          description: "The ref is not at expectedOld, or exists where expectedOld\
+            \ said 40 zeros (ref-moved); nothing was written"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Refs Resource
       security:

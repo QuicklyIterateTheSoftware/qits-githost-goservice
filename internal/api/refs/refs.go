@@ -405,7 +405,9 @@ type commitResponse struct {
 // commit writes one commit's worth of files onto a branch: the content is
 // the caller's, and this host reads none of it. An edit that gives the
 // parent's own tree writes nothing ("unchanged"). The message is held to
-// the push's rule with one parent. The ref moves as a compare-and-swap.
+// the push's rule with one parent. The ref moves as a compare-and-swap:
+// from expectedOld when the caller sent it (40 zeros creating the ref on
+// parent), else from the tip this request read.
 func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !gitrepo.ValidID(r.PathValue("repoId")) {
@@ -479,7 +481,13 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.ExpectedOld != nil && !shaRE.MatchString(*req.ExpectedOld) {
-		badRequest(w, "expectedOld must be a full 40-hex commit sha")
+		badRequest(w, "expectedOld must be a full 40-hex commit sha, or 40 zeros for a new ref")
+		return
+	}
+	// A new ref has no tip to build on, so it names the commit it starts from.
+	creating := req.ExpectedOld != nil && *req.ExpectedOld == gitrepo.ZeroSHA
+	if creating && req.Parent == nil {
+		badRequest(w, "a new ref (expectedOld of 40 zeros) needs a parent")
 		return
 	}
 	// The commit this writes always has exactly one parent, so MERGE never applies.
@@ -498,12 +506,19 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		h.d.Fail(w, "commit", err)
 		return
 	}
-	if tip == "" {
-		notFound(w, "no-such-ref", req.Ref)
-		return
+	// expectedOld is a compare-and-swap on the ref (qits-3550): the ref must
+	// stand where the caller read it, or be absent when it says 40 zeros.
+	// Without it, the ref must exist and the commit lands on its tip.
+	expected := "" // absent
+	if req.ExpectedOld != nil && !creating {
+		expected = *req.ExpectedOld
 	}
-	if req.ExpectedOld != nil && tip != *req.ExpectedOld {
-		conflictBody(w, "ref-moved", req.Ref+" is at "+tip+", not "+*req.ExpectedOld)
+	switch {
+	case req.ExpectedOld != nil && tip != expected:
+		conflictBody(w, "ref-moved", req.Ref+" is at "+describeTip(tip)+", not "+describeTip(expected))
+		return
+	case tip == "" && !creating:
+		notFound(w, "no-such-ref", req.Ref)
 		return
 	}
 	o, s, err := newScratch(repo)
@@ -549,6 +564,18 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if tree == parentTree {
+		if creating {
+			// Nothing to commit, but the ref the caller asked for is created on its parent.
+			refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), req.Ref, "", parent, "create "+req.Ref)
+			if err != nil {
+				h.d.Fail(w, "commit", err)
+				return
+			}
+			if refused != nil {
+				app.JSON(w, http.StatusConflict, refused)
+				return
+			}
+		}
 		app.JSON(w, http.StatusOK, commitResponse{req.Ref, parent, parent, "unchanged"})
 		return
 	}
@@ -570,6 +597,14 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	app.JSON(w, http.StatusOK, commitResponse{req.Ref, committed, parent, "committed"})
+}
+
+// describeTip names where a ref stands for a refusal: its sha, or absent.
+func describeTip(sha string) string {
+	if sha == "" {
+		return "absent"
+	}
+	return sha
 }
 
 // --- branches --------------------------------------------------------------

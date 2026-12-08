@@ -21,6 +21,8 @@ func (f *fixture) seed() string {
 	return id
 }
 
+const zeros = "0000000000000000000000000000000000000000"
+
 func tagBody(name, sha, message string) map[string]any {
 	return map[string]any{"name": name, "sha": sha, "message": message}
 }
@@ -249,6 +251,69 @@ func TestAPinnedCommitSitsOnItsParentAndRefusesAMovedBranch(t *testing.T) {
 	f.expect(400, "POST", api+repo+"/commits", malformed)
 	malformed["parent"] = "0000000000000000000000000000000000000001"
 	equal(t, "error", f.expect(404, "POST", api+repo+"/commits", malformed)["error"], "no-such-commit")
+}
+
+// qits-3550: expectedOld is a compare-and-swap. Without parent the commit
+// sits on expectedOld; 40 zeros creates the ref on parent, and only while
+// it is absent.
+func TestExpectedOldIsTheParentAndAMovedOrMissingRefIsA409(t *testing.T) {
+	f := start(t)
+	repo := f.seed()
+	tip := f.ref(repo, "refs/heads/release/1")
+
+	body := commitBody("refs/heads/release/1", "test(qits-1): on the checked tip")
+	body["files"] = map[string]string{"a.txt": "a\n"}
+	body["expectedOld"] = tip
+	committed := f.expect(200, "POST", api+repo+"/commits", body)
+	equal(t, "parent", committed["parent"], tip)
+	equal(t, "parents", f.parents(repo, committed["sha"].(string)), []string{tip})
+
+	// The same expectation again: the ref moved under it.
+	body["files"] = map[string]string{"b.txt": "b\n"}
+	equal(t, "moved", f.expect(409, "POST", api+repo+"/commits", body)["error"], "ref-moved")
+	equal(t, "ref", f.ref(repo, "refs/heads/release/1"), committed["sha"])
+
+	// A ref that is gone moved too.
+	gone := commitBody("refs/heads/release/2", "test(qits-1): onto a missing ref")
+	gone["files"] = map[string]string{"a.txt": "a\n"}
+	gone["expectedOld"] = tip
+	equal(t, "gone", f.expect(409, "POST", api+repo+"/commits", gone)["error"], "ref-moved")
+	equal(t, "gone ref", f.ref(repo, "refs/heads/release/2"), "")
+}
+
+func TestZerosCreateANewRefOnItsParentOnlyWhileItIsAbsent(t *testing.T) {
+	f := start(t)
+	repo := f.seed()
+	main := f.ref(repo, "refs/heads/main")
+	f.Bus.Take()
+
+	fresh := commitBody("refs/heads/release/2", "test(qits-1): start release/2")
+	fresh["files"] = map[string]string{"a.txt": "a\n"}
+	fresh["expectedOld"] = zeros
+	equal(t, "no parent", f.expect(400, "POST", api+repo+"/commits", fresh)["error"], "bad-request")
+
+	fresh["parent"] = main
+	committed := f.expect(200, "POST", api+repo+"/commits", fresh)
+	equal(t, "outcome", committed["outcome"], "committed")
+	equal(t, "parent", committed["parent"], main)
+	equal(t, "ref", f.ref(repo, "refs/heads/release/2"), committed["sha"])
+	evs := f.Bus.Take()
+	if len(evs) != 1 || evs[0].Name != events.PublishCommit {
+		t.Fatalf("events: %+v", evs)
+	}
+
+	// The ref exists now, so zeros no longer hold.
+	equal(t, "exists", f.expect(409, "POST", api+repo+"/commits", fresh)["error"], "ref-moved")
+	equal(t, "ref kept", f.ref(repo, "refs/heads/release/2"), committed["sha"])
+
+	// Creating with the parent's own tree writes no commit but makes the ref.
+	same := commitBody("refs/heads/release/3", "test(qits-1): start release/3")
+	same["files"] = map[string]string{"README.md": "seed\n"}
+	same["expectedOld"] = zeros
+	same["parent"] = main
+	answer := f.expect(200, "POST", api+repo+"/commits", same)
+	equal(t, "outcome", answer["outcome"], "unchanged")
+	equal(t, "ref", f.ref(repo, "refs/heads/release/3"), main)
 }
 
 func TestABranchIsDeletedAndSayingItTwiceIsNotTheSameAnswer(t *testing.T) {
