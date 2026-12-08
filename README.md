@@ -163,9 +163,47 @@ the tag collection. `qits:system` may call each of them.
 | `POST /githost/api/repositories/<id>/backup-reset` | a verified person, the repository's own project's desk, `qits:system` | `{"reason"?}`: pushes our main over a twin the backup cannot push to. A twin behind, absent or equal is fast-forwarded; one with no common history is overwritten under a lease (`UNRELATED_RESET`); a twin ahead or diverged is 409 (`twin-ahead`, `twin-diverged`), never overwritten. Recorded in `repository_backup_reset`. |
 | `GET /githost/api/repositories/<id>/backup-resets` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | The resets, newest first. |
 | `GET /githost/api/repositories/<id>/sync-status` | the same | Main against the twin's main: `{branch, remoteReachable, remoteExists, ahead, behind}`. |
-| `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | A websocket terminal running an interactive push to the twin, so a person types the forge's login once; git's `store` helper keeps it. Frames `{"type":"data","data"}` and `{"type":"resize","cols","rows"}`. The terminal lives on `QITS_GITHOST_SIGNIN_LINGER` with no client and replays its output on reattach. |
+| `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | The sign-in terminal, a websocket: an interactive push to the twin, so a person types the forge's login once and git's `store` helper keeps it. Not in the OpenAPI document. Its contract is below. |
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Edits `repository.archived` in `.config/qits/repository.yml` as text (refused with 422 `ARCHIVE_EDIT_REFUSED` when anything else would change), commits it on `archive/<name>` or `unarchive/<name>` and asks for that branch's release: 202 `requested`, or 200 `unchanged` when main already says so. **Until qits-3388 this host cannot ask for release requests: an edit answers 503 `release-requests-unavailable` and writes nothing** (`unchanged` still answers). |
 | `POST /githost/api/gc/tags` | `qits:admin`, `qits:admin-agent` | `{"dryRun"?, "pins"}`: judges every repository's release tags and deletes the ones nothing keeps (below). `dryRun` is true unless the body says false. |
+
+**The sign-in websocket** (`internal/api/backups/signin.go`, `internal/signin`; qits-projects'
+`RemoteLoginTerminalSocket`, which is outside its OpenAPI document too). This is the contract the CLI
+and the SPA build on:
+
+- **Path.** `GET /githost/api/repositories/<id>/remote-login` with a websocket upgrade (`ws://` or
+  `wss://`). `<id>` is the repository's storage id, not its name.
+- **Who.** The bearer goes in `Authorization: Bearer …` on the upgrade request. The route admits
+  `qits:admin`, `qits:admin-agent` and `qits:system`. Of those, only `qits:system` or a verified
+  person goes on. A verified person is a person's qits CLI token: `credential_type` `cli`, no
+  `context_kind`, no `clients/` group, holding `qits:admin` or `qits:admin-agent`.
+  qits-projects admits any `qits:admin` or `qits:admin-agent` bearer and a browser session cookie;
+  this host reads bearers only.
+- **Before the upgrade**, errors are ordinary JSON answers: 401 with no valid bearer, 403
+  (`forbidden`) for any other caller, 409 `githost-follows` while the follow runs, 400 for a
+  malformed id, 404 `no-such-repository` for an unknown one.
+- **Origin.** The upgrade checks the websocket library's default origin rule: a request whose
+  `Origin` header names a host other than the request's own is refused with 403. The CLI sends no
+  `Origin` header and is not affected.
+- **Server to client.** Text frames, each a run of raw terminal output (UTF-8, ANSI escapes
+  included) to write to a terminal emulator as it comes. On attach, the output so far comes first,
+  at most the last 256 KiB. When git exits, a last yellow line
+  `[sign-in terminal exited (code N)]` comes, then a normal close (1000). That close is the
+  client's cue to read `GET …/<id>/sync-status` again. When the terminal cannot start, one yellow
+  line says why, then the same close. Examples: no backup url, a url this host does not push to,
+  no bare, an unreadable main branch.
+- **Client to server.** Text frames of JSON. `{"type":"data","data":"<keys>"}` types into the
+  terminal. `{"type":"resize","cols":N,"rows":M}` sets its size: a missing value counts as 80
+  columns or 24 rows, and a size of 0 or less, or over 1000, is ignored. The terminal starts at
+  80×24. Any other frame is ignored.
+- **Lifetime.** One terminal per repository, shared by every client attached to it. Closing the
+  socket only detaches. The terminal ends when git exits, or `QITS_GITHOST_SIGNIN_LINGER` after
+  its last client went. A client that reconnects within that time gets the same prompt, with the
+  output replayed. A client that does not take a frame within 10 s is dropped.
+- **What it runs.** `git push --end-of-options <backup url> refs/heads/<main>:refs/heads/<main>`
+  in the bare, with the forge credential configuration (below), so a successful sign-in also
+  pushes main. While a terminal is open on a repository, its project's repositories cannot be
+  deleted (409 `still-referenced`).
 
 **Backups** (`internal/backup`) push main and every tag to the row's stored backup url, a debounce
 (`QITS_GITHOST_BACKUP_DEBOUNCE`) after each push here and every `QITS_GITHOST_BACKUP_INTERVAL` for
