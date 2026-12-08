@@ -77,6 +77,24 @@
           }
         },
         {
+          "operationId": "listRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/repository-records",
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository/listRepositoryRecords.json",
+          "frozen": {
+            "ids": [
+              "$.repositories[*].id",
+              "$.repositories[*].projectId"
+            ],
+            "instants": [
+              "$.repositories[*].lastBackup.at"
+            ],
+            "strings": [],
+            "listFilteredTo": "$.repositories"
+          }
+        },
+        {
           "operationId": "reconcileProjectRepositories",
           "method": "POST",
           "path": "/githost/api/projects/{projectId}/repositories/reconcile",

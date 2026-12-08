@@ -21,7 +21,8 @@
       "names": [
         "contract-service"
       ],
-      "namesRevision": 1
+      "namesRevision": 1,
+      "declared": true
     },
     {
       "id": "00000000-0000-4000-8000-000000000003",
@@ -38,7 +39,8 @@
       "archived": false,
       "configWarning": null,
       "names": [],
-      "namesRevision": -1
+      "namesRevision": -1,
+      "declared": true
     }
   ]
 }

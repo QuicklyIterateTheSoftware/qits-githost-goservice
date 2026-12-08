@@ -44,7 +44,7 @@ and answer 409 while the follow runs.
 
 | API | Roles | What it does |
 |---|---|---|
-| `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name. |
+| `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name, each with `declared`: whether its project's wrapper declares it (below), as qits-projects' `listRepositories` says. Each project's catalog is read once. |
 | `GET /githost/api/repository-records/<id>` | the same | One row; 404 `no-such-repository`. |
 | `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. Then, as qits-projects' list answers them, `entries` (each row with `declared`) and `wrapper` (the catalog, below; null without a wrapper). |
 | `GET /githost/api/projects/<project>/repositories/<name>` | `qits:system`, `qits:agent` | The row a name addresses, with `repositoryId`; a `.git` suffix is dropped. |

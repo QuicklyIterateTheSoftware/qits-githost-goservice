@@ -859,7 +859,17 @@ components:
         repositories:
           type: array
           items:
-            $ref: "#/components/schemas/RepositoryRow"
+            allOf:
+            - $ref: "#/components/schemas/RepositoryRow"
+            - type: object
+              properties:
+                declared:
+                  type: boolean
+                  description: "Whether the project's wrapper .gitmodules names this\
+                    \ repository (qits-projects' listRepositories declared). True for\
+                    \ the wrapper itself, for archetypes that are not components of\
+                    \ their project, for a project without a wrapper, for a wrapper\
+                    \ that declares nothing and while the catalog cannot be read"
     ProjectRepositoryList:
       type: object
       description: "A project's rows, then the same rows as qits-projects' project\
@@ -3090,6 +3100,8 @@ paths:
   /githost/api/repository-records:
     get:
       summary: "Every repository row, by project, then name"
+      description: "Each row with declared: whether its project's wrapper declares\
+        \ it. Each project's catalog is read once."
       operationId: listRepositoryRecords
       responses:
         "200":
