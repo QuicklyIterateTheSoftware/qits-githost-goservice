@@ -283,13 +283,21 @@ refused with 503 `workspaces-unavailable`.
   - `/git/<id>` (storage scheme): the same for `info/refs`, the two packs, `blob` and `tree`. The
     list `GET /git`, the lifecycle (`PUT`, `GET`, `HEAD`, `DELETE /git/<id>`) and the names are
     refused, as is every path under `/git` that is no route.
-  - `/githost/api`: an API that names one repository as `{repoId}` (describe, branches, commits,
-    changes, diff, tree, file, raw, tags, lines of code, the git primitives, the repository row, the
-    backups) admits the token for its own id only. Every other API is refused: the lists
-    (`/githost/api/repository-records`, `…/projects/<project>/repositories`, `/githost/api/loc`),
-    the lookup by name, the project writes, the follow and the tag collection. The catalogue
+  - `/githost/api`: a read (`GET`, `HEAD`) that names one repository as `{repoId}` (describe,
+    branches, commits, changes, diff, tree, file, raw, tags, lines of code, one branch, contains,
+    the repository row, the backup resets and sync status) admits the token for its own id only.
+    Every other API is refused: every write, its own repository's included (a fold reads the
+    submodules' tags, a catalog write moves the wrapper; the token pushes through git instead),
+    the lists (`/githost/api/repository-records`, `…/projects/<project>/repositories`,
+    `/githost/api/loc`), the lookup by name, the follow and the sign-in terminal
+    (`…/remote-login`, which replaces a credential every backup shares). The catalogue
     `GET /githost/api/repositories` stays open, as it is to a caller with no credential: it answers
     ids only.
+  - A read that follows a gitlink to another repository (`…/commits/<commit>/submodule`,
+    `…/submodule/diff`, the labels of `…/changes`) checks that repository too. Outside the token's
+    reach the submodule is not read: no id, the sentence `The token is bound to one repository;
+    this submodule is not read` (an empty patch for the diff), the same whether the repository
+    exists or not.
   - A malformed claim (not a string, empty, `*`, not a UUID) reaches nothing.
 - **Which refs a push may move** comes from the credential's scope, never its roles: `git_refs`,
   then `git_ref_pattern` / `qits:git:external` (only `refs/heads/external/*`), then a person's CLI

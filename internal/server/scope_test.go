@@ -293,3 +293,35 @@ func TestABoundTokenOnTheRESTAPIs(t *testing.T) {
 		}
 	}
 }
+
+// A bound token writes nothing through the REST APIs, not even to its own
+// repository: a write may reach further than one repository (a fold reads
+// the submodules' tags, a catalog write moves the wrapper). It pushes
+// through git instead.
+func TestABoundTokenWritesNothingThroughREST(t *testing.T) {
+	f := startScoped(t)
+	tok := f.Idp.Mint(t, []string{"qits:system"}, map[string]any{"project": projectID, "repository": repoID})
+	own := "/githost/api/repositories/" + repoID
+	main := strings.Fields(f.MustGit(t, "", f.system, "ls-remote", f.url("contract-service"), "refs/heads/main"))[0]
+	for _, c := range []struct{ method, path, body string }{
+		{"POST", own + "/tags", `{"name":"v1","sha":"` + main + `"}`},
+		{"POST", own + "/merges", `{"target":"main","sources":["main"]}`},
+		{"POST", own + "/commits", `{}`},
+		{"DELETE", own + "/branches/main", ""},
+		{"PUT", "/githost/api/repository-records/" + repoID, `{}`},
+		{"DELETE", "/githost/api/repository-records/" + repoID, ""},
+		{"PUT", "/githost/api/repository-records/" + repoID + "/short-slug", `{}`},
+	} {
+		res, body := f.Request(t, c.method, c.path, tok, c.body)
+		if res.StatusCode != 403 || strings.TrimSpace(body) != access.ScopeRefusal {
+			t.Errorf("%s %s: %d %q", c.method, c.path, res.StatusCode, body)
+		}
+	}
+	if out := f.MustGit(t, "", f.system, "ls-remote", f.url("contract-service")); strings.Contains(out, "refs/tags/v1") || !strings.Contains(out, "refs/heads/main") {
+		t.Fatalf("a refused write moved a ref: %s", out)
+	}
+	// Its reads stand.
+	if res, body := f.Request(t, "GET", own+"/contains?sha="+main+"&ref=main", tok, ""); res.StatusCode == 403 {
+		t.Errorf("contains: %d %s", res.StatusCode, body)
+	}
+}

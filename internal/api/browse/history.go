@@ -550,10 +550,16 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 					return err
 				}
 			}
-			if found {
+			hidden, err := a.outOfScope(ctx, id, found)
+			switch {
+			case err != nil:
+				return err
+			case hidden:
+				ref.Detail = ptr(outOfScopeDetail)
+			case found:
 				ref.RepositoryID = &id
 				ref.Detail = expandability(f)
-			} else {
+			default:
 				ref.Detail = ptr("This submodule is not a repository of this project")
 			}
 		}

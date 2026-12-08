@@ -59,6 +59,7 @@ func TestTheRepositoryClaim(t *testing.T) {
 // {repoId}, and only when Reach agrees.
 func TestRequireKeepsABoundTokenToItsRepository(t *testing.T) {
 	a, idp := authenticator(t)
+	var serveMethod func(method, path, bearer string) (int, string)
 	reach := func(ok bool, err error) access.Reach {
 		return func(_ context.Context, id *access.Identity, repoID string) (bool, error) {
 			if repoID != ownRepo || id == nil {
@@ -68,12 +69,15 @@ func TestRequireKeepsABoundTokenToItsRepository(t *testing.T) {
 		}
 	}
 	serve := func(path, bearer string) (int, string) {
+		return serveMethod(http.MethodGet, path, bearer)
+	}
+	serveMethod = func(method, path, bearer string) (int, string) {
 		mux := http.NewServeMux()
 		ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
-		mux.Handle("GET /r/{repoId}", a.Require("qits:agent")(ok))
+		mux.Handle("/r/{repoId}", a.Require("qits:agent")(ok))
 		mux.Handle("GET /list", a.Require("qits:agent")(ok))
 		mux.Handle("GET /git/", a.RequireForGit("qits:agent")(ok))
-		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r := httptest.NewRequest(method, path, nil)
 		r.Header.Set("Authorization", "Bearer "+bearer)
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
@@ -105,6 +109,17 @@ func TestRequireKeepsABoundTokenToItsRepository(t *testing.T) {
 		}
 		if code == http.StatusForbidden && body != access.ScopeRefusal+"\n" {
 			t.Errorf("%s: refusal %q", c.path, body)
+		}
+	}
+
+	// A write is refused to a bound token, even on its own repository; a
+	// HEAD is a read.
+	for method, want := range map[string]int{http.MethodPost: 403, http.MethodPut: 403, http.MethodDelete: 403, http.MethodPatch: 403, http.MethodHead: http.StatusTeapot} {
+		if code, _ := serveMethod(method, "/r/"+ownRepo, bound); code != want {
+			t.Errorf("%s: %d", method, code)
+		}
+		if code, _ := serveMethod(method, "/r/"+ownRepo, unbound); code != http.StatusTeapot {
+			t.Errorf("unbound %s: %d", method, code)
 		}
 	}
 

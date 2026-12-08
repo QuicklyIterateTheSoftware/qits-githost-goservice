@@ -57,15 +57,19 @@ func (i *Identity) NamesRepository(repoID string) bool {
 type Reach func(ctx context.Context, id *Identity, repoID string) (bool, error)
 
 // reaches is Require's repository rule. A token not bound to a repository
-// passes. A bound one passes only on a route that names one repository by
-// its {repoId} path value, when that is its own repository (Reach). Every
-// other route, the lists among them, refuses it.
+// passes. A bound one passes only on a read (GET or HEAD) of a route that
+// names one repository by its {repoId} path value, when that is its own
+// repository (Reach). Every other route refuses it: the lists, and every
+// write, since a write may reach further than its repository (a catalog
+// write moves the wrapper, a fold reads the submodules' tags). A handler
+// that reads another repository than {repoId} checks that one itself
+// (app.Deps.Reaches).
 func (a *Authenticator) reaches(w http.ResponseWriter, r *http.Request, id *Identity) bool {
 	if _, bound := id.BoundRepository(); !bound {
 		return true
 	}
 	repoID := r.PathValue("repoId")
-	if repoID == "" || !id.NamesRepository(repoID) || a.Reach == nil {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead || repoID == "" || !id.NamesRepository(repoID) || a.Reach == nil {
 		http.Error(w, ScopeRefusal, http.StatusForbidden)
 		return false
 	}
