@@ -195,13 +195,21 @@ it; an unknown one is a 404 `no-such-rev`.
 
 | API | What it answers | Cap |
 |---|---|---|
-| `GET …/<id>/branches` | Every branch by name, with `parent` (the main branch: the row's, else HEAD's; null for the main branch) and `ahead`/`behind` against it. No `canCleanup`: it needs release and workspace state this host does not have. | |
+| `GET …/<id>/branches` | Every branch by name, with `parent` (the main branch: the row's, else HEAD's; null for the main branch), `ahead`/`behind` against it, and `canCleanup`: qits-workspaces' `canCleanupBranch` rule, true when the branch is not the main branch, nothing is ahead of it and qits-workspaces lets it go (below). | |
 | `GET …/<id>/commits?branch=[&parent=][&limit=]` | `parent..branch`, newest first; without `parent`, against the main branch (the whole history for the main branch itself). | 1000 commits |
 | `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. | 2000 files |
 | `GET …/<id>/commits/<commit>/diff?path=[&parent=]` | One file's patch against the same base. Over the cap: no text. | 1 MiB |
 | `GET …/<id>/commits/<commit>/submodule?path=[&parent=]` | The gitlink at `path`, expanded: the submodule repository (`.gitmodules` url → name → this project's repository), the two pins, its commits between them and the files they change. A chain that stops is a sentence in `detail` on a 200. | 1000 commits, 2000 files |
 | `GET …/<id>/commits/<commit>/submodule/diff?path=&file=[&parent=]` | One file's patch inside that submodule, between the pins; empty when the chain stops. | 1 MiB |
 | `GET …/<id>/commit-subjects[?branch=][&limit=]` | How the newest commits fit the commit-message forms (`internal/refrules`), the ones that fit none, and the qualified ids named. | limit 100, at most 1000 |
+
+**What qits-workspaces holds on a branch** (`internal/workspaces`, qits-projects' `WorkspaceLookup`
+port) decides two things: `canCleanup` (no active agent's wrapper branch, no unsaved work in a
+workspace on the branch, no workspace forking from it) and whether a person may delete a branch
+(no workspace forking from it, below). Those facts are qits-workspaces', in its own database. Until
+this host asks qits-workspaces, the stand-in `workspaces.Unknown` can tell nothing, so `canCleanup`
+is always false (as qits-projects answers it, with no lookup wired) and a person's branch delete is
+refused with 503 `workspaces-unavailable`.
 
 ## Who may do what
 

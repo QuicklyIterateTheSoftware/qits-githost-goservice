@@ -13,6 +13,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/workspaces"
 )
 
 // The history reads (qits-3387): the branches with where each stands
@@ -101,6 +102,10 @@ func firstParent(ctx context.Context, repo *gitrepo.Repo, commit string) (string
 
 type branchInfo struct {
 	Name string `json:"name"`
+	// CanCleanup is whether the branch can go with no loss
+	// (qits-projects' BranchDto.canCleanup): not the main branch, nothing
+	// ahead of it, and qits-workspaces lets it go.
+	CanCleanup bool `json:"canCleanup"`
 	// Parent is the main branch; null for the main branch itself.
 	Parent *string `json:"parent"`
 	// Ahead and Behind count against Parent; null when there is nothing to
@@ -114,9 +119,7 @@ type branchesResponse struct {
 }
 
 // branches answers every branch by name, each with how far it is ahead of
-// and behind the main branch. qits-projects' answer also carries
-// canCleanup, which needs release and workspace state this host does not
-// have; it is left out.
+// and behind the main branch, and whether it can be cleaned up.
 func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 	const what = "list branches"
 	repo := a.repository(w, r)
@@ -162,12 +165,28 @@ func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 				}
 				if ok {
 					b.Ahead, b.Behind = &ahead, &behind
+					b.CanCleanup = ahead == 0 && a.cleanable(ctx, repo.ID, h.name)
 				}
 			}
 		}
 		answer.Branches = append(answer.Branches, b)
 	}
 	send(w, http.StatusOK, answer)
+}
+
+// cleanable is qits-workspaces' half of canCleanup (qits-projects'
+// WorkspaceLookup.canCleanupBranch): a name git cannot be handed as a
+// branch is never cleanable, and a lookup that cannot tell, or fails, says
+// no.
+func (a *api) cleanable(ctx context.Context, repoID, branch string) bool {
+	if strings.HasPrefix(branch, "-") {
+		return false
+	}
+	ok, err := workspaces.Or(a.d.Workspaces).Cleanable(ctx, repoID, branch)
+	if err != nil && !errors.Is(err, workspaces.ErrUnavailable) {
+		a.d.Log.Warn("could not ask whether a branch can be cleaned up; it cannot", "repository", repoID, "branch", branch, "error", err)
+	}
+	return err == nil && ok
 }
 
 // aheadBehind counts the commits branch has that base has not (ahead) and

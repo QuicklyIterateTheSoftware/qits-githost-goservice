@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -121,9 +122,11 @@ func TestBranchesStandAgainstTheMainBranch(t *testing.T) {
 	body := f.getJSON(t, api+h.repo.ID+"/branches", 200)
 	got := list(body["branches"])
 	want := []map[string]any{
-		{"name": "feature/two", "parent": "main", "ahead": 2.0, "behind": 1.0},
-		{"name": "main", "parent": nil, "ahead": nil, "behind": nil},
-		{"name": "same", "parent": "main", "ahead": 0.0, "behind": 0.0},
+		{"name": "feature/two", "parent": "main", "ahead": 2.0, "behind": 1.0, "canCleanup": false},
+		{"name": "main", "parent": nil, "ahead": nil, "behind": nil, "canCleanup": false},
+		// Nothing ahead, but the stand-in cannot say what qits-workspaces
+		// holds on it: no cleanup.
+		{"name": "same", "parent": "main", "ahead": 0.0, "behind": 0.0, "canCleanup": false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("branches: %v\nwant %v", got, want)
@@ -149,6 +152,56 @@ func TestBranchesStandAgainstTheMainBranch(t *testing.T) {
 	}
 	f.wantError(t, api+newID()+"/branches", 404, "no-such-repository")
 	f.wantError(t, api+"-bad/branches", 400, "")
+}
+
+// lookup is a qits-workspaces that answers per branch.
+type lookup struct {
+	cleanable map[string]bool
+	err       error
+	asked     []string
+}
+
+func (l *lookup) HasChildren(context.Context, string, string) (bool, error) { return false, l.err }
+
+func (l *lookup) Cleanable(_ context.Context, _, branch string) (bool, error) {
+	l.asked = append(l.asked, branch)
+	return l.cleanable[branch], l.err
+}
+
+// canCleanup is qits-workspaces' rule over the branches: not the main
+// branch, nothing ahead of it, and qits-workspaces lets it go. A lookup
+// that fails says no.
+func TestBranchesSayWhichCanBeCleanedUp(t *testing.T) {
+	f := start(t, nil)
+	h := f.history(t)
+	root := h.commit(nil, map[string][]byte{"README.md": text("one\n")}, nil, "feat(qits-1): root")
+	ahead := h.commit([]string{root}, map[string][]byte{"a.txt": text("a\n")}, nil, "feat(qits-2): a")
+	h.ref("main", root)
+	for _, b := range []string{"merged", "held", "ahead", "-dash"} {
+		h.ref(b, root)
+	}
+	h.ref("ahead", ahead)
+	l := &lookup{cleanable: map[string]bool{"merged": true, "ahead": true, "main": true, "-dash": true}}
+	f.Deps.Workspaces = l
+	can := func() map[string]any {
+		out := map[string]any{}
+		for _, b := range list(f.getJSON(t, api+h.repo.ID+"/branches", 200)["branches"]) {
+			out[b["name"].(string)] = b["canCleanup"]
+		}
+		return out
+	}
+	want := map[string]any{"-dash": false, "ahead": false, "held": false, "main": false, "merged": true}
+	if got := can(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
+	// Only a branch with nothing ahead is asked about; never main.
+	if !slices.Equal(l.asked, []string{"held", "merged"}) {
+		t.Fatalf("asked %v", l.asked)
+	}
+	l.err = errors.New("qits-workspaces is down")
+	if got := can(); got["merged"] != false {
+		t.Fatalf("a failed lookup: %v", got)
+	}
 }
 
 func TestTheCommitLogReadsABranchAgainstItsParent(t *testing.T) {
