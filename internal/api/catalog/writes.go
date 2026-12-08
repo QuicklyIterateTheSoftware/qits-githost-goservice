@@ -134,7 +134,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 			a.d.Log.Error("could not remove the bare of a create that failed", "repository", id, "error", err)
 		}
 	}
-	seed, err := a.writer.Seed(ctx, repo, events.Address{RepoID: id, ProjectID: p.ID, RepoName: name}, mainBranch, wrapper.Template(), wrapper.SeedMessage)
+	seed, err := a.writer.Seed(ctx, repo, events.Address{RepoID: id, ProjectID: p.ID, RepoName: name}, mainBranch, wrapper.Template(wrapper.RepositoryTemplate), wrapper.SeedMessage)
 	if err != nil {
 		undo()
 		a.d.Fail(w, "seed a repository", err)

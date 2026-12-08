@@ -348,11 +348,10 @@ func writeCommit(ctx context.Context, repo *gitrepo.Repo, tree string, parents [
 	return hashObject(ctx, repo, "commit", []byte(b.String()))
 }
 
-// Seed makes the first commit of an empty repository from files (path ->
-// content, every one a regular file) and points branch at it, only if the
-// branch does not exist yet. The move is announced as a push to addr would
-// be.
-func (w *Writer) Seed(ctx context.Context, repo *gitrepo.Repo, addr events.Address, branch string, files map[string][]byte, message string) (string, error) {
+// Seed makes the first commit of an empty repository from tree and points
+// branch at it, only if the branch does not exist yet. The move is
+// announced as a push to addr would be.
+func (w *Writer) Seed(ctx context.Context, repo *gitrepo.Repo, addr events.Address, branch string, tree Tree, message string) (string, error) {
 	if !refrules.Complies(message, 0) {
 		return "", fmt.Errorf("wrapper: %q matches no accepted commit message form", message)
 	}
@@ -362,8 +361,19 @@ func (w *Writer) Seed(ctx context.Context, repo *gitrepo.Repo, addr events.Addre
 	}
 	defer os.RemoveAll(dir)
 	env := []string{"GIT_INDEX_FILE=" + filepath.Join(dir, "index")}
-	paths := make([]string, 0, len(files))
-	for p := range files {
+	modes := map[string]string{}
+	contents := map[string][]byte{}
+	for p, data := range tree.Files {
+		modes[p], contents[p] = "100644", data
+	}
+	for p, target := range tree.Links {
+		if target == "" {
+			return "", fmt.Errorf("%w: %q links to nothing", ErrPath, p)
+		}
+		modes[p], contents[p] = "120000", []byte(target)
+	}
+	paths := make([]string, 0, len(modes))
+	for p := range modes {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
@@ -372,11 +382,11 @@ func (w *Writer) Seed(ctx context.Context, repo *gitrepo.Repo, addr events.Addre
 		if !SafePath(p) {
 			return "", fmt.Errorf("%w: %q", ErrPath, p)
 		}
-		blob, err := hashObject(ctx, repo, "blob", files[p])
+		blob, err := hashObject(ctx, repo, "blob", contents[p])
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&info, "100644 %s\t%s\x00", blob, p)
+		fmt.Fprintf(&info, "%s %s\t%s\x00", modes[p], blob, p)
 	}
 	if _, err := repo.RunEnv(ctx, env, &info, "update-index", "-z", "--add", "--index-info"); err != nil {
 		return "", err

@@ -34,7 +34,7 @@ func TestReadConfigReadsTheRepositorysOwnStatement(t *testing.T) {
 	if cfg, err := ReadConfig(ctx, r, "daemon"); err != nil || !cfg.Found || *cfg.Archetype != "DAEMON" || !cfg.Archived {
 		t.Fatalf("daemon: %+v %v", cfg, err)
 	}
-	commit("template", string(Template()[ConfigPath]))
+	commit("template", string(Template(RepositoryTemplate).Files[ConfigPath]))
 	if cfg, err := ReadConfig(ctx, r, "template"); err != nil || !cfg.Found || cfg.Archetype != nil || cfg.Archived {
 		t.Fatalf("template: %+v %v", cfg, err)
 	}

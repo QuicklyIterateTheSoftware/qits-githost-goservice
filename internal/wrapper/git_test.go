@@ -237,7 +237,7 @@ func TestGitFaultsAreErrors(t *testing.T) {
 	if _, err := GitlinkAt(ctx, r, tip, "components/a/a"); err == nil {
 		t.Fatal("gitlink")
 	}
-	if _, err := w.Seed(ctx, r, events.Address{RepoID: "w"}, "next", Template(), SeedMessage); err == nil {
+	if _, err := w.Seed(ctx, r, events.Address{RepoID: "w"}, "next", Template(RepositoryTemplate), SeedMessage); err == nil {
 		t.Fatal("seed")
 	}
 	if err := os.RemoveAll(filepath.Join(r.Dir, "refs")); err != nil {
@@ -274,7 +274,7 @@ func TestSeedMakesTheFirstCommit(t *testing.T) {
 	_, r := bare(t, "r")
 	b := &bus{}
 	w := &Writer{Ident: Ident{Name: "qits", Email: "qits@local"}, Announcer: &events.Announcer{Bus: b}}
-	sha, err := w.Seed(ctx, r, events.Address{RepoID: "r", ProjectID: "p", RepoName: "x"}, "main", Template(), SeedMessage)
+	sha, err := w.Seed(ctx, r, events.Address{RepoID: "r", ProjectID: "p", RepoName: "x"}, "main", Template(RepositoryTemplate), SeedMessage)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,14 +288,28 @@ func TestSeedMakesTheFirstCommit(t *testing.T) {
 		t.Fatalf("%+v", b.events)
 	}
 	// The branch exists now: a second seed does not move it.
-	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "main", Template(), SeedMessage); err == nil {
+	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "main", Template(RepositoryTemplate), SeedMessage); err == nil {
 		t.Fatal("a second seed")
 	}
-	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "other", Template(), "seed it"); err == nil {
+	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "other", Template(RepositoryTemplate), "seed it"); err == nil {
 		t.Fatal("a message in no accepted form")
 	}
-	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "other", map[string][]byte{"../x": nil}, SeedMessage); !errors.Is(err, ErrPath) {
+	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "other", Tree{Files: map[string][]byte{"../x": nil}}, SeedMessage); !errors.Is(err, ErrPath) {
 		t.Fatal("a path git refuses")
+	}
+	if _, err := w.Seed(ctx, r, events.Address{RepoID: "r"}, "other", Tree{Links: map[string]string{"x": ""}}, SeedMessage); !errors.Is(err, ErrPath) {
+		t.Fatal("a link to nothing")
+	}
+	// A link is committed as mode 120000 holding its target.
+	sha, err = w.Seed(ctx, r, events.Address{RepoID: "r"}, "project", Template(ProjectTemplate), ProjectSeedMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := show(t, r, "ls-tree", sha, "CLAUDE.md"); !strings.HasPrefix(got, "120000 blob ") {
+		t.Fatalf("%q", got)
+	}
+	if got := show(t, r, "cat-file", "-p", sha+":CLAUDE.md"); got != "AGENTS.md" {
+		t.Fatalf("%q", got)
 	}
 }
 

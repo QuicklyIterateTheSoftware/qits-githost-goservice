@@ -1571,6 +1571,60 @@ paths:
       security:
       - SecurityScheme:
         - qits:system
+  /githost/api/projects/{project}/agent-config-repository:
+    post:
+      summary: "Create the project's qits-agent-config, or answer the one it has"
+      description: "qits-projects' ensureAgentConfigRepository. The repository a project's\
+        \ agents inherit memories, skills and enabled plugins from, archetype AGENT_CONFIG.\
+        \ Seeded from the agent configuration template as one commit on main; never\
+        \ added to the wrapper, never given a backup twin. Idempotent on the name:\
+        \ 201 when this call made it, 200 with the row as it stands otherwise. No body."
+      operationId: ensureAgentConfigRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      responses:
+        "201":
+          description: Created and seeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "200":
+          description: The project already had it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepositoryRow"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: The follow is on (githost-follows)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: "Not Allowed, or a desk outside its own project (forbidden)"
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+        - qits:system
   /githost/api/projects/{project}/repositories/reconcile:
     post:
       summary: Bring the project's repository rows in line with its wrapper

@@ -80,6 +80,19 @@
           }
         },
         {
+          "operationId": "ensureAgentConfigRepository",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/agent-config-repository",
+          "status": 201,
+          "file": "a-project-with-a-wrapper-repository/ensureAgentConfigRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "listProjectRepositoryRecords",
           "method": "GET",
           "path": "/githost/api/projects/{projectId}/repositories",
