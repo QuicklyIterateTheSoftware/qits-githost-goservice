@@ -1,0 +1,4 @@
+{
+  "error": "workspaces-unavailable",
+  "detail": "This host cannot ask qits-workspaces yet whether a workspace forks from 'main', so it deletes no branch for a person."
+}

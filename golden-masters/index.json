@@ -64,6 +64,22 @@
           }
         },
         {
+          "operationId": "deleteRepositoryBranch",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{repositoryId}/branches",
+          "query": {
+            "branch": "main"
+          },
+          "status": 503,
+          "file": "a-project-with-a-wrapper-repository/deleteRepositoryBranch.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "listProjectRepositoryRecords",
           "method": "GET",
           "path": "/githost/api/projects/{projectId}/repositories",
@@ -970,6 +986,34 @@
           "path": "/githost/api/repositories/{repositoryId}/backup-resets",
           "status": 200,
           "file": "a-repository-with-a-backup-twin/listRepositoryBackupResets.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a repository with a branch a person may delete",
+      "slug": "a-repository-with-a-branch-a-person-may-delete",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "branch": "feature/contract"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteRepositoryBranch",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{repositoryId}/branches",
+          "query": {
+            "branch": "{branch}"
+          },
+          "status": 200,
+          "file": "a-repository-with-a-branch-a-person-may-delete/deleteRepositoryBranch.json",
           "frozen": {
             "ids": [],
             "instants": [],

@@ -23,7 +23,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
 | `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
-| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `PATCH`, `DELETE /githost/api/repositories/<id>`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
+| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
 | `POST …/<id>/backup-sync`, `POST /githost/api/projects/<project>/repositories/backup-sync`, `POST …/<id>/backup-reset`, `GET …/<id>/backup-resets`, `GET …/<id>/sync-status`, `GET …/<id>/remote-login` | The backups to the twins on the outside forge (below). |
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | Archive and unarchive through a release request (below). |
 | `POST /githost/api/gc/tags` | The collection of release tags nothing keeps (below). |
@@ -109,6 +109,7 @@ Bodies are capped at 64 KiB.
 | `PATCH /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | `{"name"}`: the repository answers to the new name alone; the entry and its gitlink move to the new path in one commit; publishes `RepositoryRenamed` with qits-projects' payload. |
 | `PUT /githost/api/repositories/<id>/main-branch` | the same | `{"branch"}`: the branch must exist (400 `unknown-branch`). |
 | `DELETE /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent` | Deletes the row, its names and its bare. One the wrapper still declares is refused (409 `still-declared`) unless `?removeFromWrapper=true`, which first takes its entry and gitlink out in one commit. |
+| `DELETE /githost/api/repositories/<id>/branches?branch=` | `qits:admin`, `qits:admin-agent` | A person deletes a branch (qits-projects' `deleteBranch`). Refuses, in this order: a component its project's wrapper does not declare (400 `bad-request`; a wrapper that declares nothing or cannot be read lets it through, as qits-projects), a name that is not a branch name (400 `bad-request`), a branch a workspace forks from (400 `has-child-workspaces`; 503 `workspaces-unavailable` while this host cannot ask qits-workspaces, so today every call ends here), no bare (404), the main branch, HEAD's or the row's (400 `protected-branch`), a branch that does not exist (404 `no-such-branch`). The ref is removed as a compare-and-swap (409 `ref-moved`) and `SCMDeleteBranch` is published. Answers `{"success": true}`. The machine primitive `DELETE …/branches/<name>` stays as it is. |
 
 **The backup url** of a repository is where its content is pushed, so it fails closed. A
 `.gitmodules` entry's url, or adopt's `url`, is relative (`../<name>.git`), folded against the

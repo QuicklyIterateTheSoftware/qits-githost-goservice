@@ -1867,6 +1867,70 @@ paths:
         - qits:system
         - qits:agent
         - qits:desk-admin
+    delete:
+      summary: A person deletes a branch
+      description: "qits-projects' deleteBranch. Refused, in this order: a component\
+        \ its project's wrapper does not declare (400), a name that is not a branch\
+        \ name (400), a branch a workspace forks from (400 has-child-workspaces, or\
+        \ 503 workspaces-unavailable while this host cannot ask qits-workspaces),\
+        \ no bare (404), the main branch, HEAD's or the row's (400 protected-branch),\
+        \ and a branch that does not exist (404 no-such-branch). The delete is announced\
+        \ as SCMDeleteBranch."
+      operationId: deleteRepositoryBranch
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: branch
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryDeleted"
+        "400":
+          description: "Not declared by the wrapper or not a branch name (bad-request),\
+            \ a workspace forks from it (has-child-workspaces), or the main branch (protected-branch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: No such repository (no-such-repository) or branch (no-such-branch)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The branch moved during the delete (ref-moved), or the follow is on (githost-follows)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "503":
+          description: This host cannot ask qits-workspaces yet (workspaces-unavailable)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
   /githost/api/repositories/{repoId}/branches/{name}:
     delete:
       summary: Delete a branch
