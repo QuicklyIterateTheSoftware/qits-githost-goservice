@@ -379,6 +379,13 @@ slug this host holds for it (qits-3499), and one with no held slug as addressed.
 the id scheme. A push's
 `X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
 the application name.
+
+**`SCMPublishCommit` caps the message at 16 KiB** (qits-3631). A longer commit message goes out cut
+to its first 16384 bytes, never mid UTF-8 character, with `messageTruncated: true`; a message that
+fits goes out unchanged and without the field. Messages of up to 1.8 MiB ran qits-events catch-up
+pages out of heap (qits-3599), and no consumer reads past the subject. The full text stays in the
+repository.
+
 qits-maintenance's `go-publisher` setting takes this value, so the sync task can tell the two
 githosts apart.
 

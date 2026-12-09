@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -98,7 +99,33 @@ type commitPayload struct {
 	AuthoredAt  *string  `json:"authoredAt,omitempty"`
 	CommittedAt *string  `json:"committedAt,omitempty"`
 	Message     string   `json:"message"`
-	ReceivedAt  string   `json:"receivedAt"`
+	// MessageTruncated is true when Message was cut to MaxCommitMessage
+	// (qits-3631), and left out otherwise.
+	MessageTruncated *bool  `json:"messageTruncated,omitempty"`
+	ReceivedAt       string `json:"receivedAt"`
+}
+
+// MaxCommitMessage is the most of a commit message, in bytes, that
+// SCMPublishCommit carries (qits-3631). Messages of up to 1.8 MiB ran
+// qits-events catch-up pages out of heap (qits-3599) and every consumer paid
+// for them; no consumer reads more than the subject, which matches item ids,
+// so 16 KiB keeps the subject and a generous body. The full text stays with
+// the git host.
+const MaxCommitMessage = 16 << 10
+
+// CapMessage cuts message to at most limit bytes without splitting a UTF-8
+// character, and says whether it cut. A message that fits is returned as is.
+func CapMessage(message string, limit int) (string, bool) {
+	if len(message) <= limit {
+		return message, false
+	}
+	cut := limit
+	// Step back over continuation bytes to the start of the character the
+	// limit falls in, which then does not fit and is left out.
+	for cut > 0 && !utf8.RuneStart(message[cut]) {
+		cut--
+	}
+	return message[:cut], true
 }
 
 type tagPayload struct {
@@ -230,7 +257,11 @@ func Build(ctx context.Context, repo *gitrepo.Repo, addr Address, m refrules.Com
 		}
 		p := commitPayload{
 			RepoID: addr.RepoID, ProjectID: project, RepoName: name, Branch: branch,
-			OldSHA: m.Old, SHA: m.New, Parents: c.Parents, Message: c.Message, ReceivedAt: at,
+			OldSHA: m.Old, SHA: m.New, Parents: c.Parents, ReceivedAt: at,
+		}
+		var truncated bool
+		if p.Message, truncated = CapMessage(c.Message, MaxCommitMessage); truncated {
+			p.MessageTruncated = &truncated
 		}
 		if c.Author != nil {
 			p.AuthorName, p.AuthorEmail = &c.Author.Name, &c.Author.Email
