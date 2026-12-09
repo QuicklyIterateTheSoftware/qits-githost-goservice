@@ -330,6 +330,25 @@ func TestChangesAndDiffsReadACommitAgainstItsBase(t *testing.T) {
 		t.Errorf("an untouched path: %q", got)
 	}
 
+	// Without oldPath a renamed file reads as added; with it, as the rename.
+	if got := f.getJSON(t, api+id+"/commits/"+next+"/diff?path=moved.txt", 200); got["changeType"] != "ADDED" || got["oldPath"] != nil {
+		t.Errorf("a rename without oldPath: %v", got)
+	}
+	if got := f.getJSON(t, api+id+"/commits/"+next+"/diff?path=moved.txt&oldPath=old.txt", 200); got["changeType"] != "RENAMED" ||
+		got["oldPath"] != "old.txt" || got["path"] != "moved.txt" || got["truncated"] != false {
+		t.Errorf("a pure rename: %v", got)
+	}
+	// oldPath equal to path, or naming no rename, changes nothing.
+	if got := f.getJSON(t, api+id+"/commits/"+next+"/diff?path=README.md&oldPath=README.md", 200); got["changeType"] != "MODIFIED" || got["oldPath"] != nil {
+		t.Errorf("oldPath equal to path: %v", got)
+	}
+	if got := f.getJSON(t, api+id+"/commits/"+next+"/diff?path=README.md&oldPath=new.txt", 200); got["changeType"] == "RENAMED" || got["oldPath"] != nil {
+		t.Errorf("oldPath that is no rename: %v", got)
+	}
+	for _, q := range []string{"&oldPath=-x", "&oldPath=../x", "&oldPath=/etc/passwd", "&oldPath="} {
+		f.wantError(t, api+id+"/commits/"+next+"/diff?path=moved.txt"+q, 400, "")
+	}
+
 	f.wantError(t, api+id+"/commits/"+strings.Repeat("0", 40)+"/changes", 404, "no-such-rev")
 	f.wantError(t, api+id+"/commits/"+next+"/changes?parent=absent", 404, "no-such-rev")
 	f.wantError(t, api+id+"/commits/"+next+"/diff?path=README.md&parent=absent", 404, "no-such-rev")
@@ -716,5 +735,26 @@ func TestALongSubmoduleLogIsCut(t *testing.T) {
 	want := fmt.Sprintf("This submodule release brings more than %d commits; the newest %d are listed", browse.MaxLogCommits, browse.MaxLogCommits)
 	if body["detail"] != want || len(list(body["commits"])) != browse.MaxLogCommits {
 		t.Fatalf("detail %v, %d commits", body["detail"], len(list(body["commits"])))
+	}
+}
+
+func TestDiffOfARenameWithAnEditHoldsOnlyTheEdit(t *testing.T) {
+	f := start(t, nil)
+	h := f.history(t)
+	body := strings.Repeat("a line that stays the same\n", 30)
+	root := h.commit(nil, map[string][]byte{"old.txt": text(body)}, nil, "feat(qits-1): root")
+	next := h.commit([]string{root}, map[string][]byte{"old.txt": nil, "dir/new.txt": text(body + "an added line\n")}, nil, "feat(qits-1): move and edit")
+	id := h.repo.ID
+
+	plain := f.getJSON(t, api+id+"/commits/"+next+"/diff?path=dir/new.txt", 200)
+	if plain["changeType"] != "ADDED" || !strings.Contains(plain["diff"].(string), "+a line that stays the same\n") {
+		t.Fatalf("without oldPath: %v", plain)
+	}
+	got := f.getJSON(t, api+id+"/commits/"+next+"/diff?path=dir/new.txt&oldPath=old.txt", 200)
+	diff, _ := got["diff"].(string)
+	if got["changeType"] != "RENAMED" || got["oldPath"] != "old.txt" || got["path"] != "dir/new.txt" ||
+		!strings.Contains(diff, "rename from old.txt\nrename to dir/new.txt\n") ||
+		!strings.Contains(diff, "+an added line\n") || strings.Contains(diff, "+a line that stays the same") {
+		t.Fatalf("with oldPath: %v", got)
 	}
 }
