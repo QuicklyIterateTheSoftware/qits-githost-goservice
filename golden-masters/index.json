@@ -1498,7 +1498,9 @@
               "email": "qits-projects@qits.internal"
             },
             "projectId": "{projectId}",
-            "repoName": "{repoName}"
+            "repoName": "{repoName}",
+            "parent": "{sha}",
+            "expectedOld": "{sha}"
           },
           "status": 200,
           "file": "a-repository-with-files-on-main/commitFiles.json",
