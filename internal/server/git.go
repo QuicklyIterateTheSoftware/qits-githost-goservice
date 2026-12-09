@@ -96,7 +96,7 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, bound := access.From(r.Context()).BoundRepository()
 	switch {
 	case bound && (n == 0 || n == 1 || n == 2 && segs[1] == "names"):
-		scopeRefusal(w)
+		g.refuse(w, r, "", "the storage scheme's list, lifecycle and names")
 		return
 	case n == 0:
 		if m == http.MethodGet {
@@ -148,13 +148,22 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bound {
-		scopeRefusal(w)
+		g.refuse(w, r, "", "no route")
 		return
 	}
 	http.NotFound(w, r)
 }
 
-func scopeRefusal(w http.ResponseWriter) {
+// refuse answers a token bound to one repository with the scope refusal,
+// and logs who was refused what: the token's subject and claims, the path
+// and the repository it reached (empty when none), never the token itself.
+func (g *gitHandler) refuse(w http.ResponseWriter, r *http.Request, reached, why string) {
+	id := access.From(r.Context())
+	claimed, _ := id.Payload[access.RepositoryClaim].(string)
+	project, _ := id.Payload[access.ProjectClaim].(string)
+	g.d.Log.Info("git request refused to a token bound to one repository",
+		"subject", id.Subject(), "claimedRepository", claimed, "claimedProject", project,
+		"method", r.Method, "path", r.URL.Path, "repository", reached, "reason", why)
 	app.Text(w, http.StatusForbidden, access.ScopeRefusal)
 }
 
@@ -170,7 +179,7 @@ func (g *gitHandler) reach(w http.ResponseWriter, r *http.Request, o *opened) bo
 		return true
 	}
 	if o == nil {
-		scopeRefusal(w)
+		g.refuse(w, r, "", "the name or id leads to no repository")
 		return false
 	}
 	ok, err := g.d.Reaches(r.Context(), id, o.repo.ID)
@@ -180,7 +189,7 @@ func (g *gitHandler) reach(w http.ResponseWriter, r *http.Request, o *opened) bo
 		return false
 	}
 	if !ok {
-		scopeRefusal(w)
+		g.refuse(w, r, o.repo.ID, "not the claimed repository, a claim that names none, or a project the token does not cover")
 	}
 	return ok
 }

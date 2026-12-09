@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"bytes"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -171,6 +173,34 @@ func TestABoundTokenFailsClosed(t *testing.T) {
 			res, body := f.Request(t, "GET", path, tok, "")
 			refused(t, name+" "+path, res.StatusCode, body)
 		}
+	}
+}
+
+// A refusal is logged with the token's subject and claims and what it
+// asked for, never with the token itself.
+func TestABoundTokensRefusalIsLoggedWithoutTheToken(t *testing.T) {
+	f := startScoped(t)
+	var logged bytes.Buffer
+	f.Deps.Log = slog.New(slog.NewTextHandler(&logged, nil))
+	tok := f.stepToken(t, projectID, repoID)
+	for _, path := range []string{
+		"/git/contract/other-service/info/refs?service=git-upload-pack",
+		"/git/contract/no-such-service/info/refs?service=git-upload-pack",
+	} {
+		res, body := f.Request(t, "GET", path, tok, "")
+		refused(t, path, res.StatusCode, body)
+	}
+	out := logged.String()
+	if strings.Count(out, "git request refused to a token bound to one repository") != 2 {
+		t.Fatalf("want two refusals logged, got %q", out)
+	}
+	for _, want := range []string{"claimedRepository=" + repoID, "repository=" + otherID, "path=/git/contract/no-such-service/info/refs"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the log lacks %q: %q", want, out)
+		}
+	}
+	if strings.Contains(out, tok) || strings.Contains(out, strings.Split(tok, ".")[2]) {
+		t.Errorf("the log carries the token: %q", out)
 	}
 }
 
