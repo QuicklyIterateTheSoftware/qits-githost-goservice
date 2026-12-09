@@ -989,6 +989,50 @@
       ]
     },
     {
+      "name": "a repository whose main moved on",
+      "slug": "a-repository-whose-main-moved-on",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "commitFiles",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/commits",
+          "body": {
+            "ref": "refs/heads/main",
+            "message": "release(2026.101.120000): stamp the version",
+            "files": {
+              "pom.xml": "<project>\n  <version>2026.101.120000</version>\n</project>\n"
+            },
+            "author": {
+              "name": "qits-release",
+              "email": "qits-release@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}",
+            "parent": "{sha}",
+            "expectedOld": "{sha}"
+          },
+          "status": 409,
+          "file": "a-repository-whose-main-moved-on/commitFiles.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.detail"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository with a backup twin",
       "slug": "a-repository-with-a-backup-twin",
       "params": {
