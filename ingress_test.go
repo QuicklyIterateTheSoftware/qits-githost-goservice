@@ -372,6 +372,83 @@ func TestSignInTerminalPassesTheGate(t *testing.T) {
 	}
 }
 
+// The landing app opens the sign-in terminal from its own host (qits-3502):
+// a browser cannot set Authorization on a websocket, so it offers the
+// subprotocols qits.bearer and its bearer. Through the gate, on both ports,
+// that bearer meets the checks of the header, the upgrade selects only the
+// marker, and a page that is not the platform's is refused.
+func TestABrowserOpensTheSignInTerminalWithTheBearerSubprotocol(t *testing.T) {
+	idp := deployer(t)
+	plain, secure := serveBoth(t)
+	system := idp.Mint(t, []string{auth.RoleSystem}, nil)
+	person := idp.Mint(t, []string{"qits:admin"}, map[string]any{"credential_type": "cli", "preferred_username": "ada"})
+	agent := idp.Mint(t, []string{"qits:admin-agent"}, map[string]any{"credential_type": "cli", "context_kind": "agent-container"})
+	admin := idp.Mint(t, []string{"qits:admin"}, nil)
+	const id = "r-browser"
+	if r := send(t, "PUT", secure+"/githost/api/repository-records/"+id, map[string]string{"Authorization": "Bearer " + system,
+		"body": `{"projectId":"p-direct","projectSlug":"qits","name":"browser","mainBranch":"main"}`}); r.code != http.StatusCreated {
+		t.Fatalf("row: %d %s", r.code, r.body)
+	}
+	h1 := &http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	dial := func(url, origin string, header http.Header, subprotocols ...string) (*websocket.Conn, *http.Response, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if header == nil {
+			header = http.Header{}
+		}
+		if origin != "" {
+			header.Set("Origin", origin)
+		}
+		return websocket.Dial(ctx, url, &websocket.DialOptions{HTTPClient: h1, HTTPHeader: header, Subprotocols: subprotocols})
+	}
+	for _, base := range []string{plain, secure} {
+		url := "ws" + strings.TrimPrefix(base, "http") + "/githost/api/repositories/" + id + "/remote-login"
+		for _, page := range []string{"https://qits." + domain, "https://" + host, "http://localhost:4200"} {
+			ws, res, err := dial(url, page, nil, "qits.bearer", person)
+			if err != nil {
+				t.Fatalf("%s from %s: %v (%v)", base, page, err, res)
+			}
+			if ws.Subprotocol() != "qits.bearer" || strings.Contains(strings.Join(res.Header.Values("Sec-WebSocket-Protocol"), ","), person) {
+				t.Fatalf("%s from %s selected %q", base, page, res.Header.Values("Sec-WebSocket-Protocol"))
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			_, msg, err := ws.Read(ctx)
+			cancel()
+			if err != nil || len(msg) == 0 {
+				t.Fatalf("%s from %s: no note before the close: %v", base, page, err)
+			}
+			ws.CloseNow()
+		}
+		// The checks of the header: an agent's or a plain admin's bearer is
+		// no person; an unknown one is no bearer; a marker without a token
+		// is no credential.
+		for name, c := range map[string]struct {
+			offer []string
+			code  int
+		}{
+			"agent":       {[]string{"qits.bearer", agent}, http.StatusForbidden},
+			"admin":       {[]string{"qits.bearer", admin}, http.StatusForbidden},
+			"forged":      {[]string{"qits.bearer", "eyJhbGciOiJub25lIn0.e30.x"}, http.StatusUnauthorized},
+			"marker only": {[]string{"qits.bearer"}, http.StatusUnauthorized},
+		} {
+			if _, res, err := dial(url, "https://qits."+domain, nil, c.offer...); err == nil || res == nil || res.StatusCode != c.code {
+				t.Fatalf("%s %s: %v %v", base, name, err, res)
+			}
+		}
+		// Another page is refused, with the subprotocol (the gate) or with
+		// the header (the handler).
+		for _, page := range []string{"https://evil.example", "https://public.qits." + domain} {
+			if _, res, err := dial(url, page, nil, "qits.bearer", person); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+				t.Fatalf("%s subprotocol from %s: %v %v", base, page, err, res)
+			}
+			if _, res, err := dial(url, page, http.Header{"Authorization": {"Bearer " + person}}); err == nil || res == nil ||
+				res.StatusCode != http.StatusForbidden {
+				t.Fatalf("%s header from %s: %v %v", base, page, err, res)
+			}
+		}
+	}
+}
+
 // The browser's qits-session cookie alone opens nothing (qits-3534): not the
 // REST APIs, which take the bearer the landing app signs in for, and never
 // git, where a cookie must not clone or push. The Java services answer the
