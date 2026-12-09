@@ -157,6 +157,16 @@ func (s *states) handlers() map[string]func() params {
 			testkit.SetRef(s.t, repo, "refs/heads/main", next)
 			return n.with(params{"commit": n.commit, "in": "main"})
 		},
+		// A writer read main at sha, and main moved on since: a commit expecting
+		// sha answers 409 ref-moved (qits-3585).
+		"a repository whose main moved on": func() params {
+			n := s.named(contentFiles, true)
+			repo := s.env.Deps.Repos.Open(n.id)
+			next := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nAnother writer's line.\n"}), nil,
+				"docs(contract-1): another writer's line\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", next)
+			return n.with(params{"sha": n.commit})
+		},
 		"a repository with a side branch": func() params {
 			n := s.named(contentFiles, true)
 			testkit.SetRef(s.t, s.env.Deps.Repos.Open(n.id), "refs/heads/"+sideBranch, n.commit)

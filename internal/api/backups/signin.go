@@ -12,6 +12,7 @@ import (
 	"github.com/coder/websocket"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
 )
 
 // writeTimeout bounds one frame to a client; a client that takes longer
@@ -77,9 +78,21 @@ func note(text string) string { return "\r\n\x1b[33m" + text + "\x1b[0m\r\n" }
 // Stricter than qits-projects, which admits any qits:admin or
 // qits:admin-agent bearer: the session replaces the shared credential
 // every backup to that forge signs in with, so only a verified person (a
-// person's qits CLI token) or qits:system may open it.
+// person's qits CLI token, which the landing app's qits-spa sign-in gets
+// too) or qits:system may open it.
+//
+// A browser cannot set Authorization on a websocket: it offers the
+// subprotocols qits.bearer and then its bearer (qits-3502). The gate
+// (qits-integrations-golib auth.Normalizer) moves that token into
+// Authorization before any check here, so it meets exactly the checks the
+// CLI's header does, and leaves qits.bearer offered, which the upgrade
+// selects: the token is never echoed.
 func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 	if a.follows(w) {
+		return
+	}
+	if !originAdmitted(r) {
+		fail(w, http.StatusForbidden, "forbidden-origin", "The sign-in terminal opens from this host, a private platform page or a loopback page only.")
 		return
 	}
 	id := access.From(r.Context())
@@ -98,7 +111,12 @@ func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	ws, err := websocket.Accept(w, r, nil)
+	// originAdmitted already judged the Origin, more widely than the
+	// library's same-host default, which would refuse the landing app.
+	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		Subprotocols:       []string{auth.WebSocketBearerMarker},
+		InsecureSkipVerify: true,
+	})
 	if err != nil {
 		return
 	}

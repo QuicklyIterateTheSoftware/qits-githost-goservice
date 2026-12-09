@@ -1,12 +1,15 @@
 package backups_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -82,12 +85,33 @@ type kit struct {
 	main  string
 
 	admin, person, system, agent, desk, outsideDesk, deskAdmin string
+
+	logs *lockedBuffer
+}
+
+// lockedBuffer is the service's log, kept for a test to read.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
 }
 
 func start(t *testing.T, follow bool) *kit {
 	t.Helper()
-	k := &kit{}
+	k := &kit{logs: &lockedBuffer{}}
 	register := func(mux app.Mux, d *app.Deps) {
+		d.Log = slog.New(slog.NewTextHandler(k.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		k.db = &breakable{DB: d.DB}
 		d.DB = k.db
 		d.Backups.Rows = &repositories.Rows{DB: k.db}
@@ -310,12 +334,22 @@ type terminal struct {
 
 func (k *kit) dial(t *testing.T, bearer string) (*terminal, *http.Response, error) {
 	t.Helper()
+	return k.dialFrom(t, bearer, "")
+}
+
+// dialFrom dials as a page at origin ("" for none) would, offering
+// subprotocols.
+func (k *kit) dialFrom(t *testing.T, bearer, origin string, subprotocols ...string) (*terminal, *http.Response, error) {
+	t.Helper()
 	h := http.Header{}
 	if bearer != "" {
 		h.Set("Authorization", "Bearer "+bearer)
 	}
+	if origin != "" {
+		h.Set("Origin", origin)
+	}
 	ws, res, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(k.env.URL, "http")+base+"/remote-login",
-		&websocket.DialOptions{HTTPHeader: h})
+		&websocket.DialOptions{HTTPHeader: h, Subprotocols: subprotocols})
 	if err != nil {
 		return nil, res, err
 	}
@@ -471,5 +505,82 @@ func TestRemoteLoginRefusesABoundToken(t *testing.T) {
 	k.call(t, "GET", base+"/sync-status", bound, "", http.StatusOK)
 	if k.env.Deps.SignIn.Live(repoID) {
 		t.Fatal("a session started")
+	}
+}
+
+// The upgrade's Origin (qits-3502): the githost's own host, a private
+// platform page (the landing app at qits.<domain>, any <app>.qits.<domain>
+// but public) and a loopback page (ng serve) are admitted, as the gate and
+// CORS admit them; any other page is refused before anything starts. No
+// Origin, the CLI, is admitted as before.
+func TestRemoteLoginOrigins(t *testing.T) {
+	t.Setenv("QITS_DOMAIN", "example.test")
+	k := start(t, false)
+	own := "http://" + strings.TrimPrefix(k.env.URL, "http://")
+	for _, origin := range []string{"", own, "https://qits.example.test", "https://githost.qits.example.test",
+		"https://projects.qits.example.test", "http://localhost:4200", "http://127.0.0.1"} {
+		c, res, err := k.dialFrom(t, k.person, origin)
+		if err != nil {
+			t.Fatalf("%q refused: %v %v", origin, err, res)
+		}
+		c.until(t, "Signing in to")
+		_ = c.ws.CloseNow()
+	}
+	for _, origin := range []string{"https://evil.example", "https://public.qits.example.test", "http://qits.example.test",
+		"https://qits.example.test:8443", "https://a.b.qits.example.test", "https://qits.example.test.evil.example", "null",
+		"https://example.test"} {
+		_, res, err := k.dialFrom(t, k.person, origin)
+		if err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+			t.Fatalf("%q admitted: %v %v", origin, err, res)
+		}
+	}
+	// The origin is judged after the role: a stranger learns nothing.
+	if _, res, err := k.dialFrom(t, "", "https://evil.example"); err == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %v", err)
+	}
+}
+
+// The browser's subprotocol (qits-3502): the gate hands the token over in
+// Authorization and leaves qits.bearer offered, which the upgrade selects.
+// Without the gate a token still in the offer is never selected, and an
+// offer alone is no credential here.
+func TestRemoteLoginSelectsTheBearerMarker(t *testing.T) {
+	t.Setenv("QITS_DOMAIN", "example.test")
+	k := start(t, false)
+	page := "https://qits.example.test"
+	c, res, err := k.dialFrom(t, k.person, page, "qits.bearer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.ws.Subprotocol() != "qits.bearer" || res.Header.Get("Sec-WebSocket-Protocol") != "qits.bearer" {
+		t.Fatalf("selected %q", res.Header.Values("Sec-WebSocket-Protocol"))
+	}
+	c.until(t, "Signing in to")
+	_ = c.ws.CloseNow()
+	c, res, err = k.dialFrom(t, k.person, page, "qits.bearer", k.person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.Header.Get("Sec-WebSocket-Protocol"); got != "qits.bearer" || strings.Contains(got, k.person) {
+		t.Fatalf("selected %q", got)
+	}
+	_ = c.ws.CloseNow()
+	// No subprotocol offered, none selected: the CLI's upgrade is as before.
+	c, res, err = k.dial(t, k.person)
+	if err != nil || res.Header.Get("Sec-WebSocket-Protocol") != "" {
+		t.Fatalf("%v %q", err, res.Header.Get("Sec-WebSocket-Protocol"))
+	}
+	_ = c.ws.CloseNow()
+	if _, res, err := k.dialFrom(t, "", page, "qits.bearer", k.person); err == nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("an offer alone: %v", err)
+	}
+	// The same refusals as the header: an agent, a desk, a plain admin.
+	for _, bearer := range []string{k.admin, k.agent, k.desk} {
+		if _, res, err := k.dialFrom(t, bearer, page, "qits.bearer"); err == nil || res.StatusCode != http.StatusForbidden {
+			t.Fatalf("admitted: %v", err)
+		}
+	}
+	if logs := k.logs.String(); strings.Contains(logs, k.person) || strings.Contains(logs, k.admin) {
+		t.Fatal("a token was logged")
 	}
 }

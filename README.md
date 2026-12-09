@@ -173,7 +173,15 @@ and the SPA build on:
 
 - **Path.** `GET /githost/api/repositories/<id>/remote-login` with a websocket upgrade (`ws://` or
   `wss://`). `<id>` is the repository's storage id, not its name.
-- **Who.** The bearer goes in `Authorization: Bearer …` on the upgrade request. The route admits
+- **Who.** The bearer goes in `Authorization: Bearer …` on the upgrade request (the CLI). A browser,
+  which cannot set that header on a websocket, offers it as subprotocols instead (qits-3502):
+  `new WebSocket(url, ["qits.bearer", token])`, the scheme of the landing app's `BearerWebSocket`
+  and of every gated Go service. The gate (qits-integrations-golib `auth.Normalizer`) moves the
+  token into `Authorization` before any check here, so it meets exactly the header's checks, and
+  the upgrade answers `Sec-WebSocket-Protocol: qits.bearer`, never the token, which is logged
+  nowhere. The landing app's `qits-spa` sign-in gets a person's CLI token, so it counts as a
+  verified person below. Without the gate (no certificate, or `QITS_INGRESS_AUTH_ENABLED=false`)
+  an offered token is no credential: 401. The route admits
   `qits:admin`, `qits:admin-agent` and `qits:system`. Of those, only `qits:system` or a verified
   person goes on. A verified person is a person's qits CLI token: `credential_type` `cli`, no
   `context_kind`, no `clients/` group, holding `qits:admin` or `qits:admin-agent`.
@@ -182,9 +190,13 @@ and the SPA build on:
 - **Before the upgrade**, errors are ordinary JSON answers: 401 with no valid bearer, 403
   (`forbidden`) for any other caller, 409 `githost-follows` while the follow runs, 400 for a
   malformed id, 404 `no-such-repository` for an unknown one.
-- **Origin.** The upgrade checks the websocket library's default origin rule: a request whose
-  `Origin` header names a host other than the request's own is refused with 403. The CLI sends no
-  `Origin` header and is not affected.
+- **Origin.** Admitted: no `Origin` (the CLI), an `Origin` whose host is the request's own, and a
+  page the platform's CORS rule (qits-integrations-golib `cors`) admits: `https://qits.<QITS_DOMAIN>`
+  (the landing app), `https://<app>.qits.<QITS_DOMAIN>` with one label that is not `public`, and a
+  loopback page (`http://localhost[:port]`, `http://127.0.0.1[:port]`, the landing app under
+  `ng serve`). Any other `Origin` is refused with 403 (`forbidden-origin` from this handler, or
+  the gate's 403 for a `qits.bearer` offer). The gate refuses such an offer before it reads the
+  token; this handler judges the `Origin` after the bearer and role checks.
 - **Server to client.** Text frames, each a run of raw terminal output (UTF-8, ANSI escapes
   included) to write to a terminal emulator as it comes. On attach, the output so far comes first,
   at most the last 256 KiB. When git exits, a last yellow line
