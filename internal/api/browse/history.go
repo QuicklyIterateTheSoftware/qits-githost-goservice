@@ -408,10 +408,13 @@ type changesResponse struct {
 }
 
 type fileDiffResponse struct {
-	Path       string `json:"path"`
-	ChangeType string `json:"changeType"`
-	Diff       string `json:"diff"`
-	Truncated  bool   `json:"truncated"`
+	Path string `json:"path"`
+	// OldPath is the rename's source, as /changes reports it; absent
+	// unless the request named oldPath and the pair was a rename or copy.
+	OldPath    *string `json:"oldPath,omitempty"`
+	ChangeType string  `json:"changeType"`
+	Diff       string  `json:"diff"`
+	Truncated  bool    `json:"truncated"`
 }
 
 // change is a commit read against its base, both resolved.
@@ -599,11 +602,17 @@ func (a *api) diff(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	oldPath := ""
+	if r.URL.Query().Has("oldPath") {
+		if oldPath, ok = pathParam(w, r, "oldPath"); !ok {
+			return
+		}
+	}
 	c := a.openChange(w, r, what)
 	if c == nil {
 		return
 	}
-	out, err := fileDiff(r.Context(), c.repo, c.base, c.commit, path)
+	out, err := fileDiff(r.Context(), c.repo, c.base, c.commit, path, oldPath)
 	if err != nil {
 		a.d.Fail(w, what, err)
 		return
@@ -689,22 +698,36 @@ func changeType(code byte) string {
 }
 
 // fileDiff is the patch of path from base to commit. A patch over
-// MaxDiffBytes answers its change type with no text.
-func fileDiff(ctx context.Context, repo *gitrepo.Repo, base, commit, path string) (fileDiffResponse, error) {
-	args := []string{"diff-tree", "-p", "-M", "--no-commit-id", base, commit, "--", path}
+// MaxDiffBytes answers its change type with no text. A non-empty oldPath
+// other than path joins the pathspec, so -M can pair a rename with its
+// source and the patch is the rename's own, not an addition.
+func fileDiff(ctx context.Context, repo *gitrepo.Repo, base, commit, path, oldPath string) (fileDiffResponse, error) {
+	spec := []string{path}
+	if oldPath != "" && oldPath != path {
+		spec = append(spec, oldPath)
+	} else {
+		oldPath = ""
+	}
+	args := append([]string{"diff-tree", "-p", "-M", "--no-commit-id", base, commit, "--"}, spec...)
 	out, over, err := repo.RunCapped(ctx, MaxDiffBytes, args...)
 	if err != nil {
 		return fileDiffResponse{}, err
 	}
+	resp := fileDiffResponse{Path: path}
 	if over {
 		// The headers say what kind of change it is; read them alone.
-		head, err := repo.Run(ctx, nil, "diff-tree", "--summary", "-M", "--no-commit-id", base, commit, "--", path)
+		head, err := repo.Run(ctx, nil, append([]string{"diff-tree", "--summary", "-M", "--no-commit-id", base, commit, "--"}, spec...)...)
 		if err != nil {
 			return fileDiffResponse{}, err
 		}
-		return fileDiffResponse{Path: path, ChangeType: summaryChangeType(string(head)), Diff: "", Truncated: true}, nil
+		resp.ChangeType, resp.Truncated = summaryChangeType(string(head)), true
+	} else {
+		resp.ChangeType, resp.Diff = patchChangeType(string(out)), string(out)
 	}
-	return fileDiffResponse{Path: path, ChangeType: patchChangeType(string(out)), Diff: string(out)}, nil
+	if oldPath != "" && (resp.ChangeType == "RENAMED" || resp.ChangeType == "COPIED") {
+		resp.OldPath = &oldPath
+	}
+	return resp, nil
 }
 
 // patchChangeType reads the change type off a patch's headers, as

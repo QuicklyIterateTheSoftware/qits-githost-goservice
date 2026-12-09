@@ -467,6 +467,9 @@ components:
       properties:
         path:
           type: string
+        oldPath:
+          type: string
+          description: "The rename's source; present only when the request named oldPath and the file was renamed or copied"
         changeType:
           type: string
         diff:
@@ -2473,6 +2476,11 @@ paths:
         in: query
         required: true
         description: "A repository-relative file path"
+        schema:
+          type: string
+      - name: oldPath
+        in: query
+        description: "The file's path in the base, when it was renamed. Given and different from path, both paths are diffed so a rename is paired (changeType RENAMED, oldPath answered) and the patch holds only its edits; without it a renamed file reads as ADDED. Validated like path."
         schema:
           type: string
       responses:

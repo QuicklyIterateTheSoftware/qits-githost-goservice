@@ -156,7 +156,7 @@ func (a *api) submoduleDiff(w http.ResponseWriter, r *http.Request) {
 		send(w, http.StatusOK, empty)
 		return
 	}
-	out, err := fileDiff(ctx, target.sibling, *target.oldSha, *target.newSha, file)
+	out, err := fileDiff(ctx, target.sibling, *target.oldSha, *target.newSha, file, "")
 	if err != nil {
 		a.d.Log.Warn("could not read the submodule diff", "repository", *target.repositoryID, "error", err)
 		send(w, http.StatusOK, empty)
