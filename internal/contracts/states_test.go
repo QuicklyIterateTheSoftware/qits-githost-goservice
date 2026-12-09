@@ -175,22 +175,38 @@ func (s *states) handlers() map[string]func() params {
 		"a repository without the given branch": func() params {
 			return s.named(contentFiles, true).with(params{"branch": sideBranch})
 		},
+		// The fold states hand over targetSha, where the target stands: a
+		// merge sends it as expectedTargetSha (qits-3586).
 		"a repository with a branch to fold": func() params {
 			n := s.named(contentFiles, true)
-			s.diverge(n,
+			main := s.diverge(n,
 				map[string]string{"pom.xml": "<project>\n  <version>1.0.1</version>\n</project>\n"},
 				map[string]string{"pom.xml": "<project>\n  <version>1.1.0</version>\n</project>\n", "src/Feature.java": "class Feature {}\n"})
-			return n.with(params{"target": "refs/heads/main", "source": foldBranch})
+			return n.with(params{"target": "refs/heads/main", "source": foldBranch, "targetSha": main})
+		},
+		// A folder read the target at targetSha, and it moved on since: a
+		// merge expecting targetSha answers 409 ref-moved (qits-3586).
+		"a repository whose fold target moved on": func() params {
+			n := s.named(contentFiles, true)
+			main := s.diverge(n,
+				map[string]string{"pom.xml": "<project>\n  <version>1.0.1</version>\n</project>\n"},
+				map[string]string{"pom.xml": "<project>\n  <version>1.1.0</version>\n</project>\n", "src/Feature.java": "class Feature {}\n"})
+			repo := s.env.Deps.Repos.Open(n.id)
+			next := testkit.Commit(s.t, repo, main, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nAnother writer's line.\n"}), nil,
+				"docs(contract-1): another writer's line\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", next)
+			return n.with(params{"target": "refs/heads/main", "source": foldBranch, "targetSha": main})
 		},
 		"a repository with a branch that conflicts with main": func() params {
 			n := s.named(contentFiles, true)
-			s.diverge(n,
+			main := s.diverge(n,
 				map[string]string{"README.md": "# The repository main describes\n"},
 				map[string]string{"README.md": "# The repository the branch describes\n"})
-			return n.with(params{"target": "refs/heads/main", "source": foldBranch})
+			return n.with(params{"target": "refs/heads/main", "source": foldBranch, "targetSha": main})
 		},
 		"a repository without the branch to fold": func() params {
-			return s.named(contentFiles, true).with(params{"target": "refs/heads/main", "source": foldBranch})
+			n := s.named(contentFiles, true)
+			return n.with(params{"target": "refs/heads/main", "source": foldBranch, "targetSha": n.commit})
 		},
 		"a repository with the release tag": func() params {
 			n := s.named(contentFiles, true)
@@ -506,12 +522,15 @@ func (s *states) named(files map[string]string, register bool) named {
 	return named{id, project, c}
 }
 
-func (s *states) diverge(n named, onMain, onBranch map[string]string) {
+// diverge moves main and the fold branch apart from n's commit; it answers
+// main's new tip.
+func (s *states) diverge(n named, onMain, onBranch map[string]string) string {
 	repo := s.env.Deps.Repos.Open(n.id)
 	main := testkit.Commit(s.t, repo, n.commit, testkit.Text(onMain), nil, "fix(contract-1): main\n")
 	branch := testkit.Commit(s.t, repo, n.commit, testkit.Text(onBranch), nil, "feat(contract-1): branch\n")
 	testkit.SetRef(s.t, repo, "refs/heads/main", main)
 	testkit.SetRef(s.t, repo, "refs/heads/"+foldBranch, branch)
+	return main
 }
 
 func (s *states) seed(id string) string {

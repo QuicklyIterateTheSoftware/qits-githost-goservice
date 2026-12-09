@@ -952,6 +952,53 @@
       ]
     },
     {
+      "name": "a repository whose fold target moved on",
+      "slug": "a-repository-whose-fold-target-moved-on",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "source": "feature/contract",
+        "target": "refs/heads/main",
+        "targetSha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "mergeBranches",
+          "method": "POST",
+          "path": "/githost/api/repositories/{repositoryId}/merges",
+          "body": {
+            "target": "{target}",
+            "sources": [
+              "{source}"
+            ],
+            "message": "fold the branch",
+            "author": {
+              "name": "qits-projects",
+              "email": "qits-projects@qits.internal"
+            },
+            "projectId": "{projectId}",
+            "repoName": "{repoName}",
+            "versionPins": true,
+            "gitlinkPins": true,
+            "expectedTargetSha": "{targetSha}"
+          },
+          "status": 409,
+          "file": "a-repository-whose-fold-target-moved-on/mergeBranches.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.detail"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository whose main contains a commit",
       "slug": "a-repository-whose-main-contains-a-commit",
       "params": {
@@ -1239,7 +1286,8 @@
         "repoName": "contract-service",
         "repositoryId": "00000000-0000-4000-8000-000000000002",
         "source": "feature/contract",
-        "target": "refs/heads/main"
+        "target": "refs/heads/main",
+        "targetSha": "0000000000000000000000000000000000000001"
       },
       "dependsOn": [],
       "operations": [
@@ -1260,7 +1308,8 @@
             "projectId": "{projectId}",
             "repoName": "{repoName}",
             "versionPins": true,
-            "gitlinkPins": true
+            "gitlinkPins": true,
+            "expectedTargetSha": "{targetSha}"
           },
           "status": 409,
           "file": "a-repository-with-a-branch-that-conflicts-with-main/mergeBranches.json",
@@ -1287,7 +1336,8 @@
         "repoName": "contract-service",
         "repositoryId": "00000000-0000-4000-8000-000000000002",
         "source": "feature/contract",
-        "target": "refs/heads/main"
+        "target": "refs/heads/main",
+        "targetSha": "0000000000000000000000000000000000000001"
       },
       "dependsOn": [],
       "operations": [
@@ -1308,7 +1358,8 @@
             "projectId": "{projectId}",
             "repoName": "{repoName}",
             "versionPins": true,
-            "gitlinkPins": true
+            "gitlinkPins": true,
+            "expectedTargetSha": "{targetSha}"
           },
           "status": 200,
           "file": "a-repository-with-a-branch-to-fold/mergeBranches.json",
@@ -1869,7 +1920,8 @@
         "repoName": "contract-service",
         "repositoryId": "00000000-0000-4000-8000-000000000002",
         "source": "feature/contract",
-        "target": "refs/heads/main"
+        "target": "refs/heads/main",
+        "targetSha": "0000000000000000000000000000000000000001"
       },
       "dependsOn": [],
       "operations": [
@@ -1890,7 +1942,8 @@
             "projectId": "{projectId}",
             "repoName": "{repoName}",
             "versionPins": true,
-            "gitlinkPins": true
+            "gitlinkPins": true,
+            "expectedTargetSha": "{targetSha}"
           },
           "status": 404,
           "file": "a-repository-without-the-branch-to-fold/mergeBranches.json",
