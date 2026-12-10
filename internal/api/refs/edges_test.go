@@ -111,6 +111,7 @@ func TestMalformedRequestsAreA400(t *testing.T) {
 	f.expect(400, "POST", api+repo+"/merges", request("refs/heads/release/9", "a..b"))
 	resolutions := func(r ...any) map[string]any {
 		b := request("refs/heads/release/9", "main")
+		b["expectedTargetSha"] = noTarget
 		b["resolutions"] = r
 		return b
 	}
@@ -139,6 +140,7 @@ func TestUnreadableRefsAreA500(t *testing.T) {
 	repo := f.seed()
 	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
+	fold := f.onTarget(repo, request("refs/heads/release/9", "main"))
 	f.corruptRefs(repo)
 	for _, c := range []struct {
 		method, path string
@@ -146,7 +148,7 @@ func TestUnreadableRefsAreA500(t *testing.T) {
 	}{
 		{"POST", "/tags", tagBody("v1", "main", "x")},
 		{"POST", "/commits", body},
-		{"POST", "/merges", request("refs/heads/release/9", "main")},
+		{"POST", "/merges", fold},
 		{"GET", "/branches/main", nil},
 		{"DELETE", "/branches/release/1", nil},
 	} {
@@ -173,13 +175,14 @@ func TestAReadOnlyRepositoryIsA500(t *testing.T) {
 	g := start(t)
 	repo = g.seed()
 	g.onTip(repo, body)
+	fold := g.onTarget(repo, request("refs/heads/release/9", "main"))
 	g.readOnly(repo, "refs/tags")
 	g.readOnly(repo, "refs/heads")
 	g.readOnly(repo, "refs/heads/release")
 	g.expect(500, "POST", api+repo+"/tags", tagBody("v1", "main", "x"))
 	g.expect(500, "POST", api+repo+"/commits", body)
 	g.expect(500, "DELETE", api+repo+"/branches/release/1", nil)
-	g.expect(500, "POST", api+repo+"/merges", request("refs/heads/release/9", "main"))
+	g.expect(500, "POST", api+repo+"/merges", fold)
 	if n := len(g.Bus.Take()); n != 0 {
 		t.Fatalf("%d events", n)
 	}
@@ -197,7 +200,7 @@ func TestBrokenObjectsAreA500(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.expect(500, "GET", api+repo+"/branches/tree", nil)
-	f.expect(500, "POST", api+repo+"/merges", request("refs/heads/tree", "main"))
+	f.expect(500, "POST", api+repo+"/merges", f.onTarget(repo, request("refs/heads/tree", "main")))
 
 	noTree := f.rawObject(repo, "commit", "tree "+strings.Repeat("1", 40)+"\nauthor a <a> 1 +0000\ncommitter a <a> 1 +0000\n\nx\n")
 	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
@@ -273,14 +276,24 @@ func TestRacingWritersAreRefusedNotLost(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			statuses[i], answers[i] = f.call("POST", api+repo+"/merges", request(fmt.Sprintf("refs/heads/fold/%d", i%2), "main", "release/1"))
+			// Every folder read its target absent, so one creates it and the rest are refused.
+			body := request(fmt.Sprintf("refs/heads/fold/%d", i%2), "main", "release/1")
+			body["expectedTargetSha"] = noTarget
+			statuses[i], answers[i] = f.call("POST", api+repo+"/merges", body)
 		}()
 	}
 	wg.Wait()
+	folded := map[string]int{}
 	for i := range n {
-		if statuses[i] != 200 && (statuses[i] != 409 || answers[i]["error"] != "ref-moved") {
+		switch {
+		case statuses[i] == 200:
+			folded[answers[i]["target"].(string)]++
+		case statuses[i] != 409 || answers[i]["error"] != "ref-moved":
 			t.Fatalf("folder %d: %d %v", i, statuses[i], answers[i])
 		}
+	}
+	if folded["refs/heads/fold/0"] != 1 || folded["refs/heads/fold/1"] != 1 {
+		t.Fatalf("each target is not created exactly once: %v", folded)
 	}
 }
 

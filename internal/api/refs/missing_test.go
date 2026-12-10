@@ -98,8 +98,8 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	expect500(corrupt, "GET", "/contains?commit=release/1&in=main", nil)
 	expect500(corrupt, "GET", "/branches/main", nil)
 	expect500(corrupt, "POST", "/commits", commitTo("refs/heads/main", "", tip))
-	expect500(corrupt, "POST", "/merges", request("refs/heads/release/9", "main"))
-	expect500(corrupt, "POST", "/merges", request("refs/heads/main", "release/1"))
+	expect500(corrupt, "POST", "/merges", f.onTarget(corrupt, request("refs/heads/release/9", "main")))
+	expect500(corrupt, "POST", "/merges", f.onTarget(corrupt, request("refs/heads/main", "release/1")))
 
 	// A ref file that holds no sha: git ignores it with a warning.
 	broken := f.seed()
@@ -108,7 +108,7 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	}
 	expect500(broken, "POST", "/tags", tagBody("v1", "bad", "x"))
 	expect500(broken, "GET", "/contains?commit=main&in=bad", nil)
-	expect500(broken, "POST", "/merges", request("refs/heads/release/9", "bad"))
+	expect500(broken, "POST", "/merges", f.onTarget(broken, request("refs/heads/release/9", "bad")))
 
 	// The objects directory is gone: git no longer takes it for a repository.
 	gone := f.seed()
@@ -120,12 +120,13 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	// git lists an unreadable ref as no ref, without a word.
 	refs := f.seed()
 	refsTip := f.ref(refs, "refs/heads/main")
+	refsFold := f.onTarget(refs, request("refs/heads/release/9", "release/1"))
 	f.unreadable(filepath.Join(f.Deps.Repos.Path(refs), "refs", "heads"), 0o755)
 	expect500(refs, "GET", "/branches/main", nil)
 	expect500(refs, "GET", "/contains?commit=main&in=main", nil)
 	expect500(refs, "GET", "/contains?commit="+refsTip+"&in=main", nil)
 	expect500(refs, "POST", "/commits", commitTo("refs/heads/main", "", refsTip))
-	expect500(refs, "POST", "/merges", request("refs/heads/release/9", "release/1"))
+	expect500(refs, "POST", "/merges", refsFold)
 
 	// An unreadable pack: git takes its objects for objects that are not there.
 	pack := f.seed()
@@ -140,7 +141,7 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	expect500(pack, "GET", "/contains?commit="+tip+"&in="+tip, nil)
 	expect500(pack, "POST", "/tags", tagBody("v1", tip, "x"))
 	expect500(pack, "POST", "/commits", commitTo("refs/heads/release/1", tip, packRelease))
-	expect500(pack, "POST", "/merges", request("refs/heads/release/9", tip))
+	expect500(pack, "POST", "/merges", f.onTarget(pack, request("refs/heads/release/9", tip)))
 }
 
 // A HEAD git cannot read is no reason to delete a branch.

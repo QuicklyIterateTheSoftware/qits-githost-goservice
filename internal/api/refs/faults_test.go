@@ -104,7 +104,7 @@ func (f *fixture) expectFailure(g *faultyGit, fl fault, repo, method, path strin
 func TestAMergeWhoseGitFailsMovesNothing(t *testing.T) {
 	f, g := startFaulty(t)
 	repo := f.seedThreeBranches()
-	body := request("refs/heads/release/f1", "feature/a", "feature/b", "feature/c")
+	body := f.onTarget(repo, request("refs/heads/release/f1", "feature/a", "feature/b", "feature/c"))
 	for _, fl := range []fault{
 		{"an ancestry check", "merge-base", 1},
 		{"the first fold", "merge-tree", 1},
@@ -124,11 +124,11 @@ func TestAFastForwardOrRebuildWhoseParentsCannotBeReadMovesNothing(t *testing.T)
 	f, g := startFaulty(t)
 	repo := f.seedThreeBranches()
 	f.expectFailure(g, fault{"fast-forward parents", "rev-list", 1}, repo, "POST", "/merges",
-		request("refs/heads/release/ff", "feature/a"), "refs/heads/release/ff")
+		f.onTarget(repo, request("refs/heads/release/ff", "feature/a")), "refs/heads/release/ff")
 
 	f.merge(repo, 200, request("refs/heads/release/rb", "feature/a", "feature/b"))
 	f.expectFailure(g, fault{"rebuild parents", "rev-list", 1}, repo, "POST", "/merges",
-		rebuild(request("refs/heads/release/rb", "feature/a", "feature/c")), "refs/heads/release/rb")
+		f.onTarget(repo, rebuild(request("refs/heads/release/rb", "feature/a", "feature/c"))), "refs/heads/release/rb")
 }
 
 // A directed gitlink fold rewrites both sides and merges again; a git that
@@ -136,7 +136,7 @@ func TestAFastForwardOrRebuildWhoseParentsCannotBeReadMovesNothing(t *testing.T)
 func TestADirectedFoldWhoseGitFailsMovesNothing(t *testing.T) {
 	f, g := startFaulty(t)
 	repo := f.seedGitlinkConflict(false)
-	body := directed(request("refs/heads/release/g1", "feature/left", "feature/right"), "sub", pinDirected)
+	body := f.onTarget(repo, directed(request("refs/heads/release/g1", "feature/left", "feature/right"), "sub", pinDirected))
 	for _, fl := range []fault{
 		{"reading ours", "ls-tree", 1},
 		{"reading theirs", "ls-tree", 2},
@@ -158,7 +158,7 @@ func TestAVersionPinnedFoldWhoseGitFailsMovesNothing(t *testing.T) {
 		pom("demo", "2026.1005.191755", "1.4.0"),
 		pom("demo", "2026.1006.55511", "1.4.10"),
 		pom("demo-app", "2026.1006.64435", "1.4.2"))
-	body := pinned(request("refs/heads/release/v1", "feature/left", "feature/right"))
+	body := f.onTarget(repo, pinned(request("refs/heads/release/v1", "feature/left", "feature/right")))
 	for _, fl := range []fault{
 		{"reading a side", "cat-file", 3},
 		{"writing the decided manifest", "hash-object", 1},

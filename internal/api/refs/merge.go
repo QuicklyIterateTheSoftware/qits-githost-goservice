@@ -35,6 +35,7 @@ type mergeRequest struct {
 	// ExpectedTargetSha is where the caller read the target (qits-3551): its
 	// sha, or 40 zeros for a target that must not exist yet. The fold lands
 	// only while the target is there; elsewhere it is a 409 ref-moved.
+	// Required (qits-3589): a merge without it is a 400.
 	ExpectedTargetSha *string `json:"expectedTargetSha"`
 }
 
@@ -94,7 +95,8 @@ func refusal(detail string) *answer {
 // tip is the first head (unless rebuild), a head another head contains is
 // dropped, and the rest are merged pairwise into one commit whose parents
 // are all the heads. On a conflict no ref moves and the answer is a 409; so
-// too when the target is not at expectedTargetSha (ref-moved).
+// too when the target is not at expectedTargetSha (ref-moved), which every
+// merge sends (qits-3589).
 func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 	if !gitrepo.ValidID(r.PathValue("repoId")) {
 		badRequest(w, "repoId must match "+gitrepo.IDPattern)
@@ -126,7 +128,13 @@ func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if req.ExpectedTargetSha != nil && !shaRE.MatchString(*req.ExpectedTargetSha) {
+	// expectedTargetSha is required (qits-3589): a fold without it could land
+	// on a target the caller never read and overwrite another writer's fold.
+	if req.ExpectedTargetSha == nil || *req.ExpectedTargetSha == "" {
+		badRequest(w, "a merge needs expectedTargetSha: the target's current full 40-hex sha, or 40 zeros for a target that must not exist yet")
+		return
+	}
+	if !shaRE.MatchString(*req.ExpectedTargetSha) {
 		badRequest(w, "expectedTargetSha must be a full 40-hex commit sha, or 40 zeros for no target")
 		return
 	}
@@ -186,14 +194,12 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 	}
 	// The fold is checked against the head the caller read; every ref move
 	// below is a compare-and-swap from targetOld, so it holds to the end.
-	if req.ExpectedTargetSha != nil {
-		expected := *req.ExpectedTargetSha
-		if expected == gitrepo.ZeroSHA {
-			expected = ""
-		}
-		if targetOld != expected {
-			return reply(http.StatusConflict, errorBody{"ref-moved", target + " is at " + orAbsent(targetOld) + ", not " + orAbsent(expected)}), nil
-		}
+	expected := *req.ExpectedTargetSha
+	if expected == gitrepo.ZeroSHA {
+		expected = ""
+	}
+	if targetOld != expected {
+		return reply(http.StatusConflict, errorBody{"ref-moved", target + " is at " + orAbsent(targetOld) + ", not " + orAbsent(expected)}), nil
 	}
 
 	// The target first, as git octopus orders its parents; not in a rebuild,

@@ -36,8 +36,34 @@ func rebuild(body map[string]any) map[string]any {
 	return body
 }
 
+// noTarget is the expectedTargetSha of a target that must not exist yet.
+const noTarget = "0000000000000000000000000000000000000000"
+
+// onTarget names where the body's target stands now as its
+// expectedTargetSha, the compare-and-swap every merge carries (qits-3589):
+// its tip, or 40 zeros while it is absent.
+func (f *fixture) onTarget(repo string, body map[string]any) map[string]any {
+	f.t.Helper()
+	tip := f.ref(repo, body["target"].(string))
+	if tip == "" {
+		tip = noTarget
+	}
+	body["expectedTargetSha"] = tip
+	return body
+}
+
+// merge posts a fold. A body that names no expectedTargetSha is sent, as a
+// copy, expecting the target where it stands at the call; a test about the
+// field itself sets it, or posts through expect.
 func (f *fixture) merge(repo string, status int, body map[string]any) map[string]any {
 	f.t.Helper()
+	if _, set := body["expectedTargetSha"]; !set {
+		sent := make(map[string]any, len(body)+1)
+		for k, v := range body {
+			sent[k] = v
+		}
+		body = f.onTarget(repo, sent)
+	}
 	return f.expect(status, "POST", api+repo+"/merges", body)
 }
 
@@ -665,7 +691,9 @@ func TestOneSourceOnlyCreatesTheTargetRatherThanAnEmptyOctopus(t *testing.T) {
 func TestWhatTheHostCannotResolveIsNamedRatherThanGuessed(t *testing.T) {
 	f := start(t)
 	repo := f.seedThreeBranches()
-	equal(t, "repository", f.merge(newID(), 404, request("refs/heads/release/7", "refs/heads/main"))["error"], "no-such-repository")
+	missing := request("refs/heads/release/7", "refs/heads/main")
+	missing["expectedTargetSha"] = noTarget
+	equal(t, "repository", f.merge(newID(), 404, missing)["error"], "no-such-repository")
 	equal(t, "source", f.merge(repo, 404, request("refs/heads/release/7", "feature/nope"))["error"], "no-such-source")
 	f.merge(repo, 400, request("release/7", "refs/heads/main"))
 	f.merge(repo, 400, request("refs/tags/v1", "refs/heads/main"))
@@ -967,7 +995,7 @@ func TestAMergeExpectingAnotherTargetHeadIsA409AndMovesNothing(t *testing.T) {
 	body := request("refs/heads/main", "feature/a")
 	body["expectedTargetSha"] = f.ref(repo, "refs/heads/feature/b")
 	equal(t, "moved", f.merge(repo, 409, body)["error"], "ref-moved")
-	body["expectedTargetSha"] = "0000000000000000000000000000000000000000"
+	body["expectedTargetSha"] = noTarget
 	equal(t, "exists", f.merge(repo, 409, body)["error"], "ref-moved")
 	equal(t, "ref", f.ref(repo, "refs/heads/main"), main)
 	if evs := f.Bus.Take(); len(evs) != 0 {
@@ -984,8 +1012,37 @@ func TestAMergeExpectingAnotherTargetHeadIsA409AndMovesNothing(t *testing.T) {
 	fresh["expectedTargetSha"] = main
 	equal(t, "absent", f.merge(repo, 409, fresh)["error"], "ref-moved")
 	equal(t, "absent ref", f.ref(repo, "refs/heads/release/1"), "")
-	fresh["expectedTargetSha"] = "0000000000000000000000000000000000000000"
+	fresh["expectedTargetSha"] = noTarget
 	merged := f.merge(repo, 200, fresh)
 	equal(t, "outcome", merged["outcome"], "merged")
 	equal(t, "created", f.ref(repo, "refs/heads/release/1"), merged["sha"])
+}
+
+// qits-3589: expectedTargetSha is required. A merge without it, or with an
+// empty one, is a 400 that names what to send, and moves nothing.
+func TestAMergeWithoutExpectedTargetShaIsA400(t *testing.T) {
+	f := start(t)
+	repo := f.seedThreeBranches()
+	main := f.ref(repo, "refs/heads/main")
+	f.Bus.Take()
+	for _, c := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"existing target", request("refs/heads/main", "feature/a")},
+		{"new target", request("refs/heads/release/1", "feature/a", "feature/b")},
+	} {
+		refused := f.expect(400, "POST", api+repo+"/merges", c.body)
+		equal(t, c.name+" error", refused["error"], "bad-request")
+		if detail, _ := refused["detail"].(string); !strings.Contains(detail, "expectedTargetSha") || !strings.Contains(detail, "40 zeros") {
+			t.Fatalf("%s detail: %v", c.name, refused["detail"])
+		}
+		c.body["expectedTargetSha"] = ""
+		f.expect(400, "POST", api+repo+"/merges", c.body)
+	}
+	equal(t, "main", f.ref(repo, "refs/heads/main"), main)
+	equal(t, "release/1", f.ref(repo, "refs/heads/release/1"), "")
+	if evs := f.Bus.Take(); len(evs) != 0 {
+		t.Fatalf("a refused merge announced %+v", evs)
+	}
 }

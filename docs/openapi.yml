@@ -284,6 +284,10 @@ components:
       - EMPTY
     MergeRequest:
       type: object
+      required:
+      - target
+      - sources
+      - expectedTargetSha
       properties:
         target:
           type: string
@@ -313,8 +317,8 @@ components:
           type: string
           description: "Where the caller read the target (qits-3551): its full 40-hex\
             \ sha, or 40 zeros for a target that must not exist yet. A target elsewhere\
-            \ is a 409 ref-moved and nothing is written. Optional for now; it becomes required\
-            \ (qits-3589)."
+            \ is a 409 ref-moved and nothing is written. Required (qits-3589): a merge\
+            \ without it is a 400."
     Branch:
       type: object
       properties:
@@ -2790,6 +2794,9 @@ paths:
   /githost/api/repositories/{repoId}/merges:
     post:
       summary: Fold branches into a target branch
+      description: "One fold, written only while the target stands at expectedTargetSha,\
+        \ which every merge sends: the target's full 40-hex sha, or 40 zeros for a\
+        \ target that must not exist yet."
       operationId: mergeBranches
       parameters:
       - name: repoId
@@ -2814,7 +2821,7 @@ paths:
         "403":
           description: Not Allowed
         "400":
-          description: Bad Request
+          description: "Bad Request, among them a merge without expectedTargetSha"
         "404":
           description: "No such repository (no-such-repository) or source (no-such-source)"
           content:
