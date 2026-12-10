@@ -57,7 +57,7 @@ the same terms.
 
 The door itself is a label, not the name. What puts a deployable on the project's own address,
 `<project>.<domain>`, is publishing `host: landing` in its `.config/qits/deployments.yml` — nothing
-in the edge or the deployer asks what kind of repository published it or what it is called.
+in the deployer asks what kind of repository published it or what it is called.
 **The label is what the platform reads; the component name is only the convention.** Somebody who
 names the component something else and publishes `landing` still takes the door, and somebody who
 names it `<project>-landing` and forgets the label does not.
