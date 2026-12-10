@@ -13,19 +13,18 @@ host: githost
 # Java githost; `/githost` is the REST API (/githost/api) and health (/githost/q).
 routes: /githost,/git
 
-# PRIVATE, as the Java githost: served by the private edges only. Every caller (CI, agents,
-# workspaces, the private services) resolves through the private edge's DNS.
+# PRIVATE, as the Java githost: on qits-private only, reached directly at its own address. Every
+# caller (CI, agents, workspaces, the private services) reaches it on the private network.
 exposure: private
 
 health_path: /githost/q/health/ready
 
-# TLS OF ITS OWN (qits-3260, adoption only). The deployer hands the service the platform
+# TLS OF ITS OWN (qits-3260). The deployer hands the service the platform
 # certificate and names it in QITS_TLS_CERT_FILE and QITS_TLS_KEY_FILE. With both set, the service
-# serves TLS on 443 and checks every caller itself, as the edge does, on 443 and on 8080: Bearer
+# serves TLS on 443 and checks every caller itself, on 443 and on 8080: Bearer
 # JWT, Basic oauth2:<JWT>, Bearer or Basic qits_tok_, and a Basic client id and secret, which it
 # spends at idp. Health, the API document, the catalogue and /bootstrap-git stay open as they are
-# today (README, "Direct ingress"). The edge still owns the name and proxies to 8080 with a bearer,
-# so callers see no change.
+# today (README, "Direct ingress"). Callers reach 443 directly (`ingress: direct`, below).
 # Revert: delete these lines, or set QITS_INGRESS_TLS_ENABLED=false (all of it off) or
 # QITS_INGRESS_AUTH_ENABLED=false (the gate off) with `qits deployments settings set`.
 #
@@ -33,13 +32,9 @@ health_path: /githost/q/health/ready
 # fetches each new certificate from qits-certificates (on its events and before the held one
 # expires) and serves it on the next handshake, so the deployer does not redeploy it for a new
 # certificate. Back to a redeploy per certificate: set `restart` and release.
-#
-# The cutover is a separate release: `ingress: direct`, which makes qits-dns answer the name with
-# this service's VIP. It needs these lines.
 tls: wildcard
 # DIRECT (qits-3289): callers reach this service directly, at its own address on the private
 # network, through the WireGuard gateway or from the overlay. The edges no longer serve the name.
-# Back to the edge: remove this line and release.
 ingress: direct
 certificate_reload: memory
 

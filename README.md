@@ -339,11 +339,12 @@ The token never reaches git: the handler strips `Authorization` before it starts
 
 With `tls: wildcard` in `.config/qits/deployments.yml` the deployer hands the service the platform
 certificate (`QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`) and its names (`QITS_SERVED_HOSTS`). With
-both files set, the service does what the edge did in front of it (qits-integrations-golib
+both files set, the service serves its own host, with no edge in front of it (qits-integrations-golib
 `tlsserve`, `auth.Normalizer`, `cors`; `internal/ingress`):
 
 - **TLS on 443**, HTTP/2 offered. A TLS request for a name not in `QITS_SERVED_HOSTS` gets 421.
-  Port 8080 stays, and serves everything: the edge still owns the name and proxies there.
+  Port 8080 stays, and serves everything. Callers reach 443 directly (`ingress: direct`, the only
+  mode), and qits-dns points the name at the service.
 - **The certificate in memory** (qits-3258, `certificate_reload: memory`, `internal/certificate`):
   the service starts from the deployer's files, so it starts while qits-certificates is away. Then
   qits-integrations-golib `tlscert` fetches each new certificate from qits-certificates with the
@@ -363,7 +364,7 @@ both files set, the service does what the edge did in front of it (qits-integrat
   `/githost/q/openapi` and the catalogue `GET /githost/api/repositories` (exact paths). A
   credential that is presented is always checked. `/bootstrap-git/` is served past the gate: it
   checks its own capability header, which the gate would strip.
-- **CORS** with the edge's rules: https pages under `QITS_DOMAIN` with credentials, loopback pages
+- **CORS** with the rules the retired edge used: https pages under `QITS_DOMAIN` with credentials, loopback pages
   without; a preflight is answered before the gate.
 - **No browser session.** The `qits-session` cookie alone opens nothing here, on `/git` or on
   `/githost/api`: 401. The Java services do the same; they take the cookie only on their own pages
