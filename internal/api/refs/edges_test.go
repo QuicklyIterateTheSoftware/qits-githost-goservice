@@ -91,7 +91,7 @@ func TestMalformedRequestsAreA400(t *testing.T) {
 			t.Errorf("%s: %d %v", name, status, out)
 		}
 	}
-	body := commitBody("refs/heads/release/1", "test(qits-1): x")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
 	equal(t, "no repository", f.expect(404, "POST", api+newID()+"/commits", body)["error"], "no-such-repository")
 	body["parent"] = strings.TrimSpace(f.git(repo, "rev-parse", "main^{tree}"))
@@ -137,9 +137,9 @@ func TestMalformedRequestsAreA400(t *testing.T) {
 func TestUnreadableRefsAreA500(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
-	f.corruptRefs(repo)
-	body := commitBody("refs/heads/release/1", "test(qits-1): x")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
+	f.corruptRefs(repo)
 	for _, c := range []struct {
 		method, path string
 		body         any
@@ -165,13 +165,14 @@ func TestAReadOnlyRepositoryIsA500(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
 	f.readOnly(repo, "objects")
-	body := commitBody("refs/heads/release/1", "test(qits-1): x")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
 	f.expect(500, "POST", api+repo+"/tags", tagBody("v1", "main", "x"))
 	f.expect(500, "POST", api+repo+"/commits", body)
 
 	g := start(t)
 	repo = g.seed()
+	g.onTip(repo, body)
 	g.readOnly(repo, "refs/tags")
 	g.readOnly(repo, "refs/heads")
 	g.readOnly(repo, "refs/heads/release")
@@ -199,7 +200,7 @@ func TestBrokenObjectsAreA500(t *testing.T) {
 	f.expect(500, "POST", api+repo+"/merges", request("refs/heads/tree", "main"))
 
 	noTree := f.rawObject(repo, "commit", "tree "+strings.Repeat("1", 40)+"\nauthor a <a> 1 +0000\ncommitter a <a> 1 +0000\n\nx\n")
-	body := commitBody("refs/heads/release/1", "test(qits-1): x")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
 	body["parent"] = noTree
 	f.expect(500, "POST", api+repo+"/commits", body)
@@ -212,6 +213,8 @@ func TestRacingWritersAreRefusedNotLost(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
 	const n = 12
+	// Every racer read the same tip, so one commit lands and the rest are refused.
+	read := f.ref(repo, "refs/heads/release/1")
 
 	var wg sync.WaitGroup
 	statuses := make([]int, n)
@@ -222,6 +225,7 @@ func TestRacingWritersAreRefusedNotLost(t *testing.T) {
 			defer wg.Done()
 			body := commitBody("refs/heads/release/1", "test(qits-1): racer")
 			body["files"] = map[string]any{fmt.Sprintf("r%d", i): "x"}
+			body["expectedOld"] = read
 			statuses[i], answers[i] = f.call("POST", api+repo+"/commits", body)
 		}()
 	}
@@ -237,8 +241,8 @@ func TestRacingWritersAreRefusedNotLost(t *testing.T) {
 			t.Fatalf("racer %d: %d %v", i, statuses[i], answers[i])
 		}
 	}
-	if !won[f.ref(repo, "refs/heads/release/1")] {
-		t.Fatal("release/1 is at no winner's commit")
+	if len(won) != 1 || !won[f.ref(repo, "refs/heads/release/1")] {
+		t.Fatalf("release/1 is not at the one winner's commit: %v", won)
 	}
 
 	tags := make([]map[string]any, n)

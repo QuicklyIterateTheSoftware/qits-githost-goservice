@@ -35,6 +35,14 @@ func commitBody(ref, message string) map[string]any {
 	return body
 }
 
+// onTip names the ref's current tip as the body's expectedOld, the
+// compare-and-swap every commit carries (qits-3588).
+func (f *fixture) onTip(repo string, body map[string]any) map[string]any {
+	f.t.Helper()
+	body["expectedOld"] = f.ref(repo, body["ref"].(string))
+	return body
+}
+
 func TestATagIsAnnotatedAndPointsAtTheCommit(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
@@ -106,7 +114,7 @@ func TestFilesAreWrittenAsOneCommitOnTheTip(t *testing.T) {
 	repo := f.seed()
 	tip := f.ref(repo, "refs/heads/release/1")
 	f.Bus.Take()
-	body := commitBody("refs/heads/release/1", "test(qits-1): bump the manifests")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): bump the manifests"))
 	body["files"] = map[string]string{"pom.xml": "<version>2026.903.1</version>\n", "web/package.json": "{\"v\":1}\n"}
 	body["author"] = map[string]string{"name": " Release Bot ", "email": "bot@qits.test"}
 	committed := f.expect(200, "POST", api+repo+"/commits", body)
@@ -136,7 +144,7 @@ func TestAnEditThatChangesNothingWritesNothing(t *testing.T) {
 	repo := f.seed()
 	tip := f.ref(repo, "refs/heads/release/1")
 	f.Bus.Take()
-	body := commitBody("refs/heads/release/1", "test(qits-1): same bytes")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): same bytes"))
 	body["files"] = map[string]string{"pom.xml": "<version>0</version>\n"}
 	answer := f.expect(200, "POST", api+repo+"/commits", body)
 	equal(t, "outcome", answer["outcome"], "unchanged")
@@ -150,7 +158,7 @@ func TestAnEditThatChangesNothingWritesNothing(t *testing.T) {
 func TestADeletionIsPartOfTheSameCommit(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
-	body := commitBody("refs/heads/release/1", "test(qits-1): drop the readme, keep the pom")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): drop the readme, keep the pom"))
 	body["files"] = map[string]string{"pom.xml": "<version>1</version>\n"}
 	body["deletePaths"] = []string{"README.md", "never/was/there.txt"}
 	equal(t, "outcome", f.expect(200, "POST", api+repo+"/commits", body)["outcome"], "committed")
@@ -169,7 +177,7 @@ func TestAnExecutableBitIsKept(t *testing.T) {
 	w.git("update-index", "--chmod=+x", "run.sh")
 	w.commitIndex("seed")
 	w.push(repo, "main")
-	body := commitBody("refs/heads/main", "test(qits-1): bump the script")
+	body := f.onTip(repo, commitBody("refs/heads/main", "test(qits-1): bump the script"))
 	body["files"] = map[string]string{"run.sh": "echo 2\n", "new.sh": "echo 3\n"}
 	sha := f.expect(200, "POST", api+repo+"/commits", body)["sha"].(string)
 	if e := f.treeEntry(repo, sha, "run.sh"); !strings.HasPrefix(e, "100755 ") {
@@ -185,7 +193,9 @@ func TestACommitOntoNothingIsRefusedBeforeAnythingIsWritten(t *testing.T) {
 	repo := f.seed()
 	missing := commitBody("refs/heads/no-such-branch", "test(qits-1): x")
 	missing["files"] = map[string]string{"a.txt": "a\n"}
-	equal(t, "error", f.expect(404, "POST", api+repo+"/commits", missing)["error"], "no-such-ref")
+	missing["expectedOld"] = f.ref(repo, "refs/heads/release/1")
+	equal(t, "error", f.expect(409, "POST", api+repo+"/commits", missing)["error"], "ref-moved")
+	equal(t, "missing ref", f.ref(repo, "refs/heads/no-such-branch"), "")
 
 	escaping := commitBody("refs/heads/release/1", "test(qits-1): x")
 	escaping["files"] = map[string]string{"../etc/passwd": "no\n"}
@@ -206,7 +216,7 @@ func TestAMalformedMessageIsA422AndWritesNothing(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
 	tip := f.ref(repo, "refs/heads/release/1")
-	body := commitBody("refs/heads/release/1", "bump the manifests\n\nbody")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "bump the manifests\n\nbody"))
 	body["files"] = map[string]string{"pom.xml": "<version>9</version>\n"}
 	refused := f.expect(422, "POST", api+repo+"/commits", body)
 	equal(t, "error", refused["error"], "malformed-commit-message")
@@ -225,7 +235,7 @@ func TestAPinnedCommitSitsOnItsParentAndRefusesAMovedBranch(t *testing.T) {
 	repo := f.seed()
 	fold := f.ref(repo, "refs/heads/release/1")
 
-	refold := commitBody("refs/heads/release/1", "test(qits-1): a newer fold")
+	refold := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): a newer fold"))
 	refold["files"] = map[string]string{"late.txt": "late\n"}
 	newer := f.expect(200, "POST", api+repo+"/commits", refold)["sha"].(string)
 
@@ -245,7 +255,7 @@ func TestAPinnedCommitSitsOnItsParentAndRefusesAMovedBranch(t *testing.T) {
 		t.Fatal("the pinned commit carries the newer fold")
 	}
 
-	malformed := commitBody("refs/heads/release/1", "test(qits-1): x")
+	malformed := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	malformed["files"] = map[string]string{"a.txt": "a\n"}
 	malformed["parent"] = "main"
 	f.expect(400, "POST", api+repo+"/commits", malformed)
@@ -279,6 +289,29 @@ func TestExpectedOldIsTheParentAndAMovedOrMissingRefIsA409(t *testing.T) {
 	gone["expectedOld"] = tip
 	equal(t, "gone", f.expect(409, "POST", api+repo+"/commits", gone)["error"], "ref-moved")
 	equal(t, "gone ref", f.ref(repo, "refs/heads/release/2"), "")
+}
+
+// qits-3588: expectedOld is required. A commit without it, or with an
+// empty one, is a 400 and writes nothing.
+func TestACommitWithoutExpectedOldIsA400(t *testing.T) {
+	f := start(t)
+	repo := f.seed()
+	tip := f.ref(repo, "refs/heads/release/1")
+	f.Bus.Take()
+	body := commitBody("refs/heads/release/1", "test(qits-1): no expectation")
+	body["files"] = map[string]string{"a.txt": "a\n"}
+	body["parent"] = tip
+	refused := f.expect(400, "POST", api+repo+"/commits", body)
+	equal(t, "error", refused["error"], "bad-request")
+	if detail, _ := refused["detail"].(string); !strings.Contains(detail, "expectedOld") {
+		t.Fatalf("detail: %v", refused["detail"])
+	}
+	body["expectedOld"] = ""
+	f.expect(400, "POST", api+repo+"/commits", body)
+	equal(t, "ref", f.ref(repo, "refs/heads/release/1"), tip)
+	if evs := f.Bus.Take(); len(evs) != 0 {
+		t.Fatalf("a refused commit announced %+v", evs)
+	}
 }
 
 func TestZerosCreateANewRefOnItsParentOnlyWhileItIsAbsent(t *testing.T) {
@@ -343,7 +376,7 @@ func TestADeleteExpectingAnOldShaKeepsAMovedBranch(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
 	checked := f.ref(repo, "refs/heads/release/1")
-	push := commitBody("refs/heads/release/1", "test(qits-1): a late push")
+	push := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): a late push"))
 	push["files"] = map[string]string{"late.txt": "late\n"}
 	moved := f.expect(200, "POST", api+repo+"/commits", push)["sha"].(string)
 
@@ -371,13 +404,13 @@ func TestAGitlinkPinIsWrittenAsASubmoduleEntry(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
 	pinned := "1234567890abcdef1234567890abcdef12345678"
-	body := commitBody("refs/heads/release/1", "test(qits-1): bank the estate")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): bank the estate"))
 	body["files"] = map[string]string{".gitmodules": "[submodule \"y\"]\n\tpath = components/x/y\n"}
 	body["gitlinks"] = map[string]string{"components/x/y": pinned}
 	equal(t, "outcome", f.expect(200, "POST", api+repo+"/commits", body)["outcome"], "committed")
 	equal(t, "entry", f.treeEntry(repo, "release/1", "components/x/y"), "160000 commit "+pinned+"\tcomponents/x/y")
 
-	again := commitBody("refs/heads/release/1", "test(qits-1): bank the same estate")
+	again := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): bank the same estate"))
 	again["gitlinks"] = map[string]string{"components/x/y": pinned}
 	equal(t, "outcome", f.expect(200, "POST", api+repo+"/commits", again)["outcome"], "unchanged")
 }
@@ -402,7 +435,7 @@ func TestABranchIsReadBackWithItsHead(t *testing.T) {
 	equal(t, "branch", got, map[string]any{"ref": "refs/heads/main", "sha": tip, "parents": []string{}, "message": "seed\n"})
 	f.expect(404, "GET", api+repo+"/branches/never-was-there", nil)
 
-	bump := commitBody("refs/heads/release/1", "release(2026.1001.1): stamp")
+	bump := f.onTip(repo, commitBody("refs/heads/release/1", "release(2026.1001.1): stamp"))
 	bump["files"] = map[string]string{"pom.xml": "<version>1</version>\n"}
 	bumped := f.expect(200, "POST", api+repo+"/commits", bump)["sha"]
 	got = f.expect(200, "GET", api+repo+"/branches/refs/heads/release/1", nil)

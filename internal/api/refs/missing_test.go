@@ -41,7 +41,7 @@ func TestAMissingRevIsStillA404OrA400(t *testing.T) {
 	f.expect(404, "GET", api+id+"/contains?commit="+missing+"&in=main", nil)
 	f.expect(400, "GET", api+id+"/contains?commit="+tree+"&in=main", nil)
 	f.expect(404, "GET", api+id+"/branches/nothing", nil)
-	body := commitBody("refs/heads/main", "test(qits-3358): x")
+	body := f.onTip(id, commitBody("refs/heads/main", "test(qits-3358): x"))
 	body["files"] = map[string]any{"a": "x"}
 	body["parent"] = missing
 	f.expect(404, "POST", api+id+"/commits", body)
@@ -72,9 +72,10 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 			t.Errorf("%s %s: the log holds the caller's bearer", method, path)
 		}
 	}
-	commitTo := func(ref, parent string) map[string]any {
+	commitTo := func(ref, parent, expectedOld string) map[string]any {
 		body := commitBody(ref, "test(qits-3358): x")
 		body["files"] = map[string]any{"a": "x"}
+		body["expectedOld"] = expectedOld
 		if parent != "" {
 			body["parent"] = parent
 		}
@@ -85,7 +86,7 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	// to read it. release/1 moves on first to a commit that still reads.
 	corrupt := f.seed()
 	tip := f.ref(corrupt, "refs/heads/main")
-	f.expect(200, "POST", api+corrupt+"/commits", commitTo("refs/heads/release/1", ""))
+	f.expect(200, "POST", api+corrupt+"/commits", commitTo("refs/heads/release/1", "", f.ref(corrupt, "refs/heads/release/1")))
 	object := filepath.Join(f.Deps.Repos.Path(corrupt), "objects", tip[:2], tip[2:])
 	_ = os.Chmod(object, 0o644)
 	if err := os.WriteFile(object, []byte("not zlib"), 0o644); err != nil {
@@ -96,7 +97,7 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	expect500(corrupt, "GET", "/contains?commit=main&in=release/1", nil)
 	expect500(corrupt, "GET", "/contains?commit=release/1&in=main", nil)
 	expect500(corrupt, "GET", "/branches/main", nil)
-	expect500(corrupt, "POST", "/commits", commitTo("refs/heads/main", ""))
+	expect500(corrupt, "POST", "/commits", commitTo("refs/heads/main", "", tip))
 	expect500(corrupt, "POST", "/merges", request("refs/heads/release/9", "main"))
 	expect500(corrupt, "POST", "/merges", request("refs/heads/main", "release/1"))
 
@@ -123,12 +124,13 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	expect500(refs, "GET", "/branches/main", nil)
 	expect500(refs, "GET", "/contains?commit=main&in=main", nil)
 	expect500(refs, "GET", "/contains?commit="+refsTip+"&in=main", nil)
-	expect500(refs, "POST", "/commits", commitTo("refs/heads/main", ""))
+	expect500(refs, "POST", "/commits", commitTo("refs/heads/main", "", refsTip))
 	expect500(refs, "POST", "/merges", request("refs/heads/release/9", "release/1"))
 
 	// An unreadable pack: git takes its objects for objects that are not there.
 	pack := f.seed()
 	tip = f.ref(pack, "refs/heads/main")
+	packRelease := f.ref(pack, "refs/heads/release/1")
 	f.git(pack, "repack", "-a", "-d", "-q")
 	packs, err := filepath.Glob(filepath.Join(f.Deps.Repos.Path(pack), "objects", "pack", "*.pack"))
 	if err != nil || len(packs) != 1 {
@@ -137,7 +139,7 @@ func TestAGitOrDiskFaultIsA500(t *testing.T) {
 	f.unreadable(packs[0], 0o444)
 	expect500(pack, "GET", "/contains?commit="+tip+"&in="+tip, nil)
 	expect500(pack, "POST", "/tags", tagBody("v1", tip, "x"))
-	expect500(pack, "POST", "/commits", commitTo("refs/heads/release/1", tip))
+	expect500(pack, "POST", "/commits", commitTo("refs/heads/release/1", tip, packRelease))
 	expect500(pack, "POST", "/merges", request("refs/heads/release/9", tip))
 }
 

@@ -191,6 +191,10 @@ components:
       - DOCS
     CommitRequest:
       type: object
+      required:
+      - ref
+      - message
+      - expectedOld
       properties:
         ref:
           type: string
@@ -216,14 +220,14 @@ components:
           type: string
         parent:
           type: string
-          description: "The commit to build on, a full 40-hex sha. Without it, expectedOld\
-            \ when sent, else the ref's tip. Required when expectedOld is 40 zeros."
+          description: "The commit to build on, a full 40-hex sha. Without it, expectedOld.\
+            \ Required when expectedOld is 40 zeros."
         expectedOld:
           type: string
           description: "Where the caller read the ref (qits-3550): its full 40-hex sha,\
             \ or 40 zeros for a ref that must not exist yet, which is then created on parent.\
             \ The ref moves as a compare-and-swap from it; a ref elsewhere is a 409 ref-moved.\
-            \ Optional for now; it becomes required (qits-3588)."
+            \ Required (qits-3588): a commit without it is a 400."
     ErrorBody:
       type: object
       properties:
@@ -2344,7 +2348,7 @@ paths:
     post:
       summary: Commit file changes onto a branch
       description: "One commit with one parent, written only while the ref stands\
-        \ at expectedOld when the caller sends it. A tree equal to the parent's writes\
+        \ at expectedOld, which every commit sends. A tree equal to the parent's writes\
         \ nothing and answers outcome unchanged."
       operationId: commitFiles
       parameters:
@@ -2376,10 +2380,9 @@ paths:
         "403":
           description: Not Allowed
         "400":
-          description: Bad Request
+          description: "Bad Request, among them a commit without expectedOld"
         "404":
-          description: "No such repository (no-such-repository), ref without expectedOld\
-            \ (no-such-ref) or parent (no-such-commit)"
+          description: "No such repository (no-such-repository) or parent (no-such-commit)"
           content:
             application/json:
               schema:

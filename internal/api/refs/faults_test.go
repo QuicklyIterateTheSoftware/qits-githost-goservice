@@ -173,7 +173,7 @@ func TestAVersionPinnedFoldWhoseGitFailsMovesNothing(t *testing.T) {
 func TestTheOtherWritesAndReadsAnswer500WhenGitFails(t *testing.T) {
 	f, g := startFaulty(t)
 	repo := f.seed()
-	body := commitBody("refs/heads/release/1", "test(qits-1): x")
+	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
 	f.expectFailure(g, fault{"writing the blobs", "hash-object", 1}, repo, "POST", "/commits", body, "refs/heads/release/1")
 	f.expectFailure(g, fault{"building the tree", "read-tree", 1}, repo, "POST", "/commits", body, "refs/heads/release/1")

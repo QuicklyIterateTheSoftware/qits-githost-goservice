@@ -405,9 +405,9 @@ type commitResponse struct {
 // commit writes one commit's worth of files onto a branch: the content is
 // the caller's, and this host reads none of it. An edit that gives the
 // parent's own tree writes nothing ("unchanged"). The message is held to
-// the push's rule with one parent. The ref moves as a compare-and-swap:
-// from expectedOld when the caller sent it (40 zeros creating the ref on
-// parent), else from the tip this request read.
+// the push's rule with one parent. The ref moves as a compare-and-swap
+// from expectedOld, which every commit sends (qits-3588): the tip the
+// caller read, or 40 zeros creating the ref on parent.
 func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !gitrepo.ValidID(r.PathValue("repoId")) {
@@ -480,12 +480,18 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "parent must be a full 40-hex commit sha")
 		return
 	}
-	if req.ExpectedOld != nil && !shaRE.MatchString(*req.ExpectedOld) {
+	// expectedOld is required (qits-3588): a commit without it could land on
+	// a tip the caller never read and overwrite another writer.
+	if req.ExpectedOld == nil || *req.ExpectedOld == "" {
+		badRequest(w, "a commit needs expectedOld: the ref's current full 40-hex sha, or 40 zeros for a new ref")
+		return
+	}
+	if !shaRE.MatchString(*req.ExpectedOld) {
 		badRequest(w, "expectedOld must be a full 40-hex commit sha, or 40 zeros for a new ref")
 		return
 	}
 	// A new ref has no tip to build on, so it names the commit it starts from.
-	creating := req.ExpectedOld != nil && *req.ExpectedOld == gitrepo.ZeroSHA
+	creating := *req.ExpectedOld == gitrepo.ZeroSHA
 	if creating && req.Parent == nil {
 		badRequest(w, "a new ref (expectedOld of 40 zeros) needs a parent")
 		return
@@ -508,17 +514,12 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	// expectedOld is a compare-and-swap on the ref (qits-3550): the ref must
 	// stand where the caller read it, or be absent when it says 40 zeros.
-	// Without it, the ref must exist and the commit lands on its tip.
 	expected := "" // absent
-	if req.ExpectedOld != nil && !creating {
+	if !creating {
 		expected = *req.ExpectedOld
 	}
-	switch {
-	case req.ExpectedOld != nil && tip != expected:
+	if tip != expected {
 		conflictBody(w, "ref-moved", req.Ref+" is at "+describeTip(tip)+", not "+describeTip(expected))
-		return
-	case tip == "" && !creating:
-		notFound(w, "no-such-ref", req.Ref)
 		return
 	}
 	o, s, err := newScratch(repo)
