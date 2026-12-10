@@ -38,7 +38,6 @@ health_path: /githost/q/health/ready
 tls: wildcard
 # DIRECT (qits-3289): callers reach this service directly, at its own address on the private
 # network, through the WireGuard gateway or from the overlay. The edges no longer serve the name.
-# Back to the edge: remove this line and release.
 ingress: direct
 certificate_reload: memory
 
