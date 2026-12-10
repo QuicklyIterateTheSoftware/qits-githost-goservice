@@ -55,6 +55,12 @@ type LastBackup struct {
 	Outcome string  `json:"outcome"`
 	At      *string `json:"at"`
 	Detail  *string `json:"detail"`
+	// SucceededAt is when a backup last succeeded; null when none did.
+	SucceededAt *string `json:"succeededAt"`
+	// UnsyncedCommits is how many commits of main the twin misses: 0 after
+	// a success, null when no backup succeeded, the count is unknown or
+	// there is no twin.
+	UnsyncedCommits *int32 `json:"unsyncedCommits"`
 }
 
 // Input is a whole row as a writer states it. The short slug is not part of
@@ -215,6 +221,14 @@ func (x *Rows) answer(ctx context.Context, q *store.Queries, rows []row) ([]Repo
 			if r.LastBackupAt.Valid {
 				at := events.JavaInstant(r.LastBackupAt.Time)
 				b.At = &at
+			}
+			if r.LastBackupSucceededAt.Valid {
+				at := events.JavaInstant(r.LastBackupSucceededAt.Time)
+				b.SucceededAt = &at
+			}
+			if r.LastBackupUnsynced.Valid && rep.BackupURL != nil && *rep.BackupURL != "" {
+				n := r.LastBackupUnsynced.Int32
+				b.UnsyncedCommits = &n
 			}
 			rep.LastBackup = b
 		}

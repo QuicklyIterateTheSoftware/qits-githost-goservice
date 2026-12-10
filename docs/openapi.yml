@@ -870,6 +870,24 @@ components:
           - string
           - "null"
           maxLength: 1000
+        succeededAt:
+          type:
+          - string
+          - "null"
+          format: date-time
+          readOnly: true
+          description: When a backup last succeeded; kept through later failures. Null
+            when none did.
+        unsyncedCommits:
+          type:
+          - integer
+          - "null"
+          format: int32
+          minimum: 0
+          readOnly: true
+          description: How many commits of the main branch the backup twin misses,
+            counted from the main the last successful backup pushed. 0 after a success;
+            null when no backup succeeded, the count is unknown or there is no twin.
     RepositoryFollow:
       type: object
       description: The follow of qits-projects' repository rows (qits-3384)

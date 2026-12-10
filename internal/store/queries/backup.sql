@@ -1,7 +1,19 @@
--- name: RecordBackupOutcome :execrows
--- How the last backup of a repository went; a success clears the detail.
-update repository set last_backup_at = $2, last_backup_outcome = $3, last_backup_detail = $4, updated_at = now()
+-- name: RecordBackupSuccess :execrows
+-- A backup pushed main at sha: it misses nothing, and the detail clears.
+update repository set last_backup_at = $2, last_backup_outcome = 'SUCCEEDED', last_backup_detail = null,
+    last_backup_succeeded_at = $2, last_backup_sha = $3, last_backup_unsynced = 0, updated_at = now()
 where id = $1;
+
+-- name: RecordBackupFailure :execrows
+-- A backup failed. The last success and its sha stay; unsynced is what main
+-- has after that sha, null when it cannot be counted.
+update repository set last_backup_at = $2, last_backup_outcome = $3, last_backup_detail = $4,
+    last_backup_unsynced = $5, updated_at = now()
+where id = $1;
+
+-- name: LastBackupSha :one
+-- The main sha the last successful backup pushed; null when none is known.
+select last_backup_sha from repository where id = $1;
 
 -- name: RepositoriesWithBackupTwin :many
 -- Every repository with a backup url, the sweep's worklist.

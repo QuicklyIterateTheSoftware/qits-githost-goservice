@@ -1,0 +1,175 @@
+{
+  "repositories": [
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "contract-qits",
+      "backupUrl": null,
+      "mainBranch": "main",
+      "archetype": "PROJECT",
+      "component": null,
+      "projectId": "00000000-0000-4000-8000-000000000002",
+      "lastBackup": null,
+      "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
+      "projectSlug": "contract",
+      "shortSlug": null,
+      "archived": false,
+      "configWarning": null,
+      "names": [
+        "contract-qits"
+      ],
+      "namesRevision": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "qits-ci-service",
+      "backupUrl": "https://forge.example.test/contract/qits-ci-service.git",
+      "mainBranch": "main",
+      "archetype": "SERVICE",
+      "component": "qits-ci",
+      "projectId": "00000000-0000-4000-8000-000000000002",
+      "lastBackup": {
+        "outcome": "SUCCEEDED",
+        "at": "2026-01-01T00:00:00Z",
+        "detail": null,
+        "succeededAt": "2026-01-01T00:00:00Z",
+        "unsyncedCommits": 0
+      },
+      "cloneUrl": "https://githost.example.test/git/contract/qits-ci-service",
+      "projectSlug": "contract",
+      "shortSlug": null,
+      "archived": false,
+      "configWarning": null,
+      "names": [
+        "qits-ci-service"
+      ],
+      "namesRevision": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "qits-release-service",
+      "backupUrl": "https://forge.example.test/contract/qits-release-service.git",
+      "mainBranch": "main",
+      "archetype": "SERVICE",
+      "component": "qits-release",
+      "projectId": "00000000-0000-4000-8000-000000000002",
+      "lastBackup": {
+        "outcome": "UNREACHABLE",
+        "at": "2026-01-01T00:00:00Z",
+        "detail": "git push failed: Could not resolve host: forge.example.test",
+        "succeededAt": "2026-01-01T00:00:00Z",
+        "unsyncedCommits": 3
+      },
+      "cloneUrl": "https://githost.example.test/git/contract/qits-release-service",
+      "projectSlug": "contract",
+      "shortSlug": null,
+      "archived": false,
+      "configWarning": null,
+      "names": [
+        "qits-release-service"
+      ],
+      "namesRevision": 1
+    }
+  ],
+  "entries": [
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "name": "contract-qits",
+        "backupUrl": null,
+        "mainBranch": "main",
+        "archetype": "PROJECT",
+        "component": null,
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "lastBackup": null,
+        "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
+        "projectSlug": "contract",
+        "shortSlug": null,
+        "archived": false,
+        "configWarning": null,
+        "names": [
+          "contract-qits"
+        ],
+        "namesRevision": 1
+      },
+      "declared": true
+    },
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "qits-ci-service",
+        "backupUrl": "https://forge.example.test/contract/qits-ci-service.git",
+        "mainBranch": "main",
+        "archetype": "SERVICE",
+        "component": "qits-ci",
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "lastBackup": {
+          "outcome": "SUCCEEDED",
+          "at": "2026-01-01T00:00:00Z",
+          "detail": null,
+          "succeededAt": "2026-01-01T00:00:00Z",
+          "unsyncedCommits": 0
+        },
+        "cloneUrl": "https://githost.example.test/git/contract/qits-ci-service",
+        "projectSlug": "contract",
+        "shortSlug": null,
+        "archived": false,
+        "configWarning": null,
+        "names": [
+          "qits-ci-service"
+        ],
+        "namesRevision": 1
+      },
+      "declared": true
+    },
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000001",
+        "name": "qits-release-service",
+        "backupUrl": "https://forge.example.test/contract/qits-release-service.git",
+        "mainBranch": "main",
+        "archetype": "SERVICE",
+        "component": "qits-release",
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "lastBackup": {
+          "outcome": "UNREACHABLE",
+          "at": "2026-01-01T00:00:00Z",
+          "detail": "git push failed: Could not resolve host: forge.example.test",
+          "succeededAt": "2026-01-01T00:00:00Z",
+          "unsyncedCommits": 3
+        },
+        "cloneUrl": "https://githost.example.test/git/contract/qits-release-service",
+        "projectSlug": "contract",
+        "shortSlug": null,
+        "archived": false,
+        "configWarning": null,
+        "names": [
+          "qits-release-service"
+        ],
+        "namesRevision": 1
+      },
+      "declared": true
+    }
+  ],
+  "wrapper": {
+    "repositoryId": "00000000-0000-4000-8000-000000000004",
+    "branch": "main",
+    "entries": [
+      {
+        "path": "components/qits-ci/qits-ci-service",
+        "name": "qits-ci-service",
+        "component": "qits-ci",
+        "url": "../qits-ci-service.git",
+        "branch": null,
+        "repositoryId": "00000000-0000-4000-8000-000000000003"
+      },
+      {
+        "path": "components/qits-release/qits-release-service",
+        "name": "qits-release-service",
+        "component": "qits-release",
+        "url": "../qits-release-service.git",
+        "branch": null,
+        "repositoryId": "00000000-0000-4000-8000-000000000001"
+      }
+    ]
+  }
+}

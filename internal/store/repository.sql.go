@@ -26,7 +26,8 @@ func (q *Queries) DeleteRepository(ctx context.Context, id string) (int64, error
 const getRepository = `-- name: GetRepository :one
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
        r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
-       r.last_backup_outcome, r.last_backup_detail, nr.revision as names_revision
+       r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
+       nr.revision as names_revision
 from repository r
 left join project p on p.project_id = r.project_id
 left join repository_names_revision nr on nr.repository_id = r.id
@@ -34,21 +35,23 @@ where r.id = $1
 `
 
 type GetRepositoryRow struct {
-	ID                string
-	ProjectID         string
-	ProjectSlug       pgtype.Text
-	Name              pgtype.Text
-	MainBranch        pgtype.Text
-	Archetype         pgtype.Text
-	Component         pgtype.Text
-	ShortSlug         pgtype.Text
-	Archived          bool
-	ConfigWarning     pgtype.Text
-	BackupUrl         pgtype.Text
-	LastBackupAt      pgtype.Timestamptz
-	LastBackupOutcome pgtype.Text
-	LastBackupDetail  pgtype.Text
-	NamesRevision     pgtype.Int8
+	ID                    string
+	ProjectID             string
+	ProjectSlug           pgtype.Text
+	Name                  pgtype.Text
+	MainBranch            pgtype.Text
+	Archetype             pgtype.Text
+	Component             pgtype.Text
+	ShortSlug             pgtype.Text
+	Archived              bool
+	ConfigWarning         pgtype.Text
+	BackupUrl             pgtype.Text
+	LastBackupAt          pgtype.Timestamptz
+	LastBackupOutcome     pgtype.Text
+	LastBackupDetail      pgtype.Text
+	LastBackupSucceededAt pgtype.Timestamptz
+	LastBackupUnsynced    pgtype.Int4
+	NamesRevision         pgtype.Int8
 }
 
 func (q *Queries) GetRepository(ctx context.Context, id string) (GetRepositoryRow, error) {
@@ -69,6 +72,8 @@ func (q *Queries) GetRepository(ctx context.Context, id string) (GetRepositoryRo
 		&i.LastBackupAt,
 		&i.LastBackupOutcome,
 		&i.LastBackupDetail,
+		&i.LastBackupSucceededAt,
+		&i.LastBackupUnsynced,
 		&i.NamesRevision,
 	)
 	return i, err
@@ -101,7 +106,8 @@ func (q *Queries) HeldShortSlugs(ctx context.Context) ([]string, error) {
 const listProjectRepositories = `-- name: ListProjectRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
        r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
-       r.last_backup_outcome, r.last_backup_detail, nr.revision as names_revision
+       r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
+       nr.revision as names_revision
 from repository r
 left join project p on p.project_id = r.project_id
 left join repository_names_revision nr on nr.repository_id = r.id
@@ -110,21 +116,23 @@ order by r.name nulls last, r.id
 `
 
 type ListProjectRepositoriesRow struct {
-	ID                string
-	ProjectID         string
-	ProjectSlug       pgtype.Text
-	Name              pgtype.Text
-	MainBranch        pgtype.Text
-	Archetype         pgtype.Text
-	Component         pgtype.Text
-	ShortSlug         pgtype.Text
-	Archived          bool
-	ConfigWarning     pgtype.Text
-	BackupUrl         pgtype.Text
-	LastBackupAt      pgtype.Timestamptz
-	LastBackupOutcome pgtype.Text
-	LastBackupDetail  pgtype.Text
-	NamesRevision     pgtype.Int8
+	ID                    string
+	ProjectID             string
+	ProjectSlug           pgtype.Text
+	Name                  pgtype.Text
+	MainBranch            pgtype.Text
+	Archetype             pgtype.Text
+	Component             pgtype.Text
+	ShortSlug             pgtype.Text
+	Archived              bool
+	ConfigWarning         pgtype.Text
+	BackupUrl             pgtype.Text
+	LastBackupAt          pgtype.Timestamptz
+	LastBackupOutcome     pgtype.Text
+	LastBackupDetail      pgtype.Text
+	LastBackupSucceededAt pgtype.Timestamptz
+	LastBackupUnsynced    pgtype.Int4
+	NamesRevision         pgtype.Int8
 }
 
 func (q *Queries) ListProjectRepositories(ctx context.Context, projectID string) ([]ListProjectRepositoriesRow, error) {
@@ -151,6 +159,8 @@ func (q *Queries) ListProjectRepositories(ctx context.Context, projectID string)
 			&i.LastBackupAt,
 			&i.LastBackupOutcome,
 			&i.LastBackupDetail,
+			&i.LastBackupSucceededAt,
+			&i.LastBackupUnsynced,
 			&i.NamesRevision,
 		); err != nil {
 			return nil, err
@@ -166,7 +176,8 @@ func (q *Queries) ListProjectRepositories(ctx context.Context, projectID string)
 const listRepositories = `-- name: ListRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
        r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
-       r.last_backup_outcome, r.last_backup_detail, nr.revision as names_revision
+       r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
+       nr.revision as names_revision
 from repository r
 left join project p on p.project_id = r.project_id
 left join repository_names_revision nr on nr.repository_id = r.id
@@ -174,21 +185,23 @@ order by r.project_id, r.name nulls last, r.id
 `
 
 type ListRepositoriesRow struct {
-	ID                string
-	ProjectID         string
-	ProjectSlug       pgtype.Text
-	Name              pgtype.Text
-	MainBranch        pgtype.Text
-	Archetype         pgtype.Text
-	Component         pgtype.Text
-	ShortSlug         pgtype.Text
-	Archived          bool
-	ConfigWarning     pgtype.Text
-	BackupUrl         pgtype.Text
-	LastBackupAt      pgtype.Timestamptz
-	LastBackupOutcome pgtype.Text
-	LastBackupDetail  pgtype.Text
-	NamesRevision     pgtype.Int8
+	ID                    string
+	ProjectID             string
+	ProjectSlug           pgtype.Text
+	Name                  pgtype.Text
+	MainBranch            pgtype.Text
+	Archetype             pgtype.Text
+	Component             pgtype.Text
+	ShortSlug             pgtype.Text
+	Archived              bool
+	ConfigWarning         pgtype.Text
+	BackupUrl             pgtype.Text
+	LastBackupAt          pgtype.Timestamptz
+	LastBackupOutcome     pgtype.Text
+	LastBackupDetail      pgtype.Text
+	LastBackupSucceededAt pgtype.Timestamptz
+	LastBackupUnsynced    pgtype.Int4
+	NamesRevision         pgtype.Int8
 }
 
 // Every row, by project, then name (a row with no name last), then id.
@@ -216,6 +229,8 @@ func (q *Queries) ListRepositories(ctx context.Context) ([]ListRepositoriesRow, 
 			&i.LastBackupAt,
 			&i.LastBackupOutcome,
 			&i.LastBackupDetail,
+			&i.LastBackupSucceededAt,
+			&i.LastBackupUnsynced,
 			&i.NamesRevision,
 		); err != nil {
 			return nil, err
@@ -389,8 +404,10 @@ func (q *Queries) ShortSlugHolder(ctx context.Context, shortSlug pgtype.Text) (s
 const upsertRepository = `-- name: UpsertRepository :one
 insert into repository (id, project_id, name, main_branch, archetype, component, archived,
                         config_warning, backup_url, last_backup_at, last_backup_outcome,
-                        last_backup_detail, created_at, updated_at)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, now(), now())
+                        last_backup_detail, last_backup_succeeded_at, last_backup_unsynced, created_at, updated_at)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+        case when $11::varchar = 'SUCCEEDED' then $10::timestamptz end,
+        case when $11::varchar = 'SUCCEEDED' then 0 end, now(), now())
 on conflict (id) do update set
     project_id = excluded.project_id,
     name = excluded.name,
@@ -403,6 +420,20 @@ on conflict (id) do update set
     last_backup_at = excluded.last_backup_at,
     last_backup_outcome = excluded.last_backup_outcome,
     last_backup_detail = excluded.last_backup_detail,
+    -- A writer's success says when, and that nothing is missed; its sha is
+    -- unknown. A writer's failure keeps what this host knows; no backup at
+    -- all clears it.
+    last_backup_succeeded_at = case
+        when excluded.last_backup_outcome = 'SUCCEEDED' then excluded.last_backup_at
+        when excluded.last_backup_outcome is null then null
+        else repository.last_backup_succeeded_at end,
+    last_backup_sha = case
+        when excluded.last_backup_outcome is null or excluded.last_backup_outcome = 'SUCCEEDED' then null
+        else repository.last_backup_sha end,
+    last_backup_unsynced = case
+        when excluded.last_backup_outcome = 'SUCCEEDED' then 0
+        when excluded.last_backup_outcome is null then null
+        else repository.last_backup_unsynced end,
     updated_at = now()
 returning (xmax = 0)::boolean as created
 `

@@ -33,12 +33,38 @@ func TestBackupQueries(t *testing.T) {
 		t.Fatalf("%v %v", ids, err)
 	}
 	at := pgtype.Timestamptz{Time: time.Now(), Valid: true}
-	if n, err := q.RecordBackupOutcome(ctx, store.RecordBackupOutcomeParams{ID: "r1", LastBackupAt: at,
+	if sha, err := q.LastBackupSha(ctx, "r1"); err != nil || sha.Valid {
+		t.Fatalf("%v %v", sha, err)
+	}
+	if n, err := q.RecordBackupFailure(ctx, store.RecordBackupFailureParams{ID: "r1", LastBackupAt: at,
 		LastBackupOutcome: txt("FAILED"), LastBackupDetail: txt("d")}); err != nil || n != 1 {
 		t.Fatalf("%d %v", n, err)
 	}
-	if r, _ := q.GetRepository(ctx, "r1"); r.LastBackupOutcome.String != "FAILED" || r.LastBackupDetail.String != "d" {
+	if r, _ := q.GetRepository(ctx, "r1"); r.LastBackupOutcome.String != "FAILED" || r.LastBackupDetail.String != "d" ||
+		r.LastBackupSucceededAt.Valid || r.LastBackupUnsynced.Valid {
 		t.Fatalf("%+v", r)
+	}
+	// A success clears the detail and misses nothing; a failure after it
+	// keeps when it was and what it pushed.
+	if n, err := q.RecordBackupSuccess(ctx, store.RecordBackupSuccessParams{ID: "r1", LastBackupAt: at,
+		LastBackupSha: txt("abc")}); err != nil || n != 1 {
+		t.Fatalf("%d %v", n, err)
+	}
+	if r, _ := q.GetRepository(ctx, "r1"); r.LastBackupOutcome.String != "SUCCEEDED" || r.LastBackupDetail.Valid ||
+		!r.LastBackupSucceededAt.Time.Equal(r.LastBackupAt.Time) || r.LastBackupUnsynced != (pgtype.Int4{Int32: 0, Valid: true}) {
+		t.Fatalf("%+v", r)
+	}
+	later := pgtype.Timestamptz{Time: at.Time.Add(time.Hour), Valid: true}
+	if _, err := q.RecordBackupFailure(ctx, store.RecordBackupFailureParams{ID: "r1", LastBackupAt: later,
+		LastBackupOutcome: txt("UNREACHABLE"), LastBackupUnsynced: pgtype.Int4{Int32: 3, Valid: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := q.GetRepository(ctx, "r1"); r.LastBackupOutcome.String != "UNREACHABLE" || r.LastBackupUnsynced.Int32 != 3 ||
+		!r.LastBackupSucceededAt.Time.Equal(at.Time.Truncate(time.Microsecond)) {
+		t.Fatalf("%+v", r)
+	}
+	if sha, err := q.LastBackupSha(ctx, "r1"); err != nil || sha.String != "abc" {
+		t.Fatalf("%v %v", sha, err)
 	}
 	for i, id := range []string{"x1", "x2"} {
 		p := store.InsertBackupResetParams{ID: id, RepositoryID: "r1", Kind: "FAST_FORWARD", PushedSha: "abc", DecidedBy: "me",
@@ -61,8 +87,14 @@ func TestBackupQueries(t *testing.T) {
 	if _, err := q.ProjectRepositoriesWithBackupTwin(ctx, "p1"); err == nil {
 		t.Error("ProjectRepositoriesWithBackupTwin")
 	}
-	if _, err := q.RecordBackupOutcome(ctx, store.RecordBackupOutcomeParams{ID: "r1"}); err == nil {
-		t.Error("RecordBackupOutcome")
+	if _, err := q.RecordBackupFailure(ctx, store.RecordBackupFailureParams{ID: "r1"}); err == nil {
+		t.Error("RecordBackupFailure")
+	}
+	if _, err := q.RecordBackupSuccess(ctx, store.RecordBackupSuccessParams{ID: "r1"}); err == nil {
+		t.Error("RecordBackupSuccess")
+	}
+	if _, err := q.LastBackupSha(ctx, "r1"); err == nil {
+		t.Error("LastBackupSha")
 	}
 	if err := q.InsertBackupReset(ctx, store.InsertBackupResetParams{ID: "x3"}); err == nil {
 		t.Error("InsertBackupReset")
@@ -70,4 +102,51 @@ func TestBackupQueries(t *testing.T) {
 	if _, err := q.ListBackupResets(ctx, "r1"); err == nil {
 		t.Error("ListBackupResets")
 	}
+}
+
+// A writer's statement of the last backup (the follow, PUT): a success says
+// when and that nothing is missed, a failure keeps what the backups know, no
+// backup clears it.
+func TestUpsertStatesTheLastSuccess(t *testing.T) {
+	ctx := context.Background()
+	q := store.New(testkit.Database(t))
+	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	upsert := func(outcome string, when time.Time) {
+		t.Helper()
+		p := store.UpsertRepositoryParams{ID: "r1", ProjectID: "p1"}
+		if outcome != "" {
+			p.LastBackupOutcome = txt(outcome)
+			p.LastBackupAt = pgtype.Timestamptz{Time: when, Valid: true}
+		}
+		if _, err := q.UpsertRepository(ctx, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := func(succeeded *time.Time, unsynced *int32) {
+		t.Helper()
+		r, err := q.GetRepository(ctx, "r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (succeeded == nil) == r.LastBackupSucceededAt.Valid || succeeded != nil && !r.LastBackupSucceededAt.Time.Equal(*succeeded) ||
+			(unsynced == nil) == r.LastBackupUnsynced.Valid || unsynced != nil && r.LastBackupUnsynced.Int32 != *unsynced {
+			t.Fatalf("succeeded %+v, unsynced %+v", r.LastBackupSucceededAt, r.LastBackupUnsynced)
+		}
+	}
+	zero, three := int32(0), int32(3)
+	upsert("SUCCEEDED", at)
+	want(&at, &zero)
+	if _, err := q.RecordBackupFailure(ctx, store.RecordBackupFailureParams{ID: "r1", LastBackupAt: pgtype.Timestamptz{Time: at, Valid: true},
+		LastBackupOutcome: txt("FAILED"), LastBackupUnsynced: pgtype.Int4{Int32: 3, Valid: true}}); err != nil {
+		t.Fatal(err)
+	}
+	upsert("FAILED", at.Add(time.Hour))
+	want(&at, &three)
+	later := at.Add(2 * time.Hour)
+	upsert("SUCCEEDED", later)
+	want(&later, &zero)
+	upsert("", time.Time{})
+	want(nil, nil)
+	upsert("FAILED", later)
+	want(nil, nil)
 }

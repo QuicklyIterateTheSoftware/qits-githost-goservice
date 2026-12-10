@@ -14,21 +14,24 @@ type Project struct {
 }
 
 type Repository struct {
-	ID                string
-	ProjectID         string
-	Name              pgtype.Text
-	MainBranch        pgtype.Text
-	Archetype         pgtype.Text
-	Component         pgtype.Text
-	ShortSlug         pgtype.Text
-	Archived          bool
-	ConfigWarning     pgtype.Text
-	BackupUrl         pgtype.Text
-	LastBackupAt      pgtype.Timestamptz
-	LastBackupOutcome pgtype.Text
-	LastBackupDetail  pgtype.Text
-	CreatedAt         pgtype.Timestamptz
-	UpdatedAt         pgtype.Timestamptz
+	ID                    string
+	ProjectID             string
+	Name                  pgtype.Text
+	MainBranch            pgtype.Text
+	Archetype             pgtype.Text
+	Component             pgtype.Text
+	ShortSlug             pgtype.Text
+	Archived              bool
+	ConfigWarning         pgtype.Text
+	BackupUrl             pgtype.Text
+	LastBackupAt          pgtype.Timestamptz
+	LastBackupOutcome     pgtype.Text
+	LastBackupDetail      pgtype.Text
+	CreatedAt             pgtype.Timestamptz
+	UpdatedAt             pgtype.Timestamptz
+	LastBackupSucceededAt pgtype.Timestamptz
+	LastBackupSha         pgtype.Text
+	LastBackupUnsynced    pgtype.Int4
 }
 
 type RepositoryBackupReset struct {

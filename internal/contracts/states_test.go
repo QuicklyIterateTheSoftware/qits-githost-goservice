@@ -11,8 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
@@ -262,6 +264,49 @@ func (s *states) handlers() map[string]func() params {
 				"repositoryId": first, "secondRepositoryId": second}
 		},
 		"the repository follow is off": func() params { return params{} },
+		// The backups (qits-3653): the wrapper declares two components, each
+		// with a backup twin. qits-ci-service's last backup succeeded;
+		// qits-release-service's failed after an earlier success, and the
+		// twin misses the three commits main has since. The wrapper has no
+		// twin and no backup.
+		"a project whose components back up to twins": func() params {
+			project, wrapperID, ciID, releaseID := uuid(), uuid(), uuid(), uuid()
+			ci := s.seeded(ciID, "# CI\n")
+			pushed := s.seeded(releaseID, "# Release\n")
+			release := pushed
+			repo := s.env.Deps.Repos.Open(releaseID)
+			for i := range 3 {
+				release = testkit.Commit(s.t, repo, release, testkit.Text(map[string]string{"CHANGES.md": strings.Repeat("- change\n", i+1)}), nil,
+					fmt.Sprintf("feat(contract-%d): change\n", i+1))
+			}
+			testkit.SetRef(s.t, repo, "refs/heads/main", release)
+			const releasePath = "components/qits-release/qits-release-service"
+			modules := gitmodules + "[submodule \"qits-release-service\"]\n\tpath = " + releasePath + "\n\turl = ../qits-release-service.git\n"
+			s.create(wrapperID)
+			w := s.env.Deps.Repos.Open(wrapperID)
+			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": modules}),
+				map[string]string{submodulePath: ci, releasePath: release}, "feat(contract-1): pin the components\n")
+			testkit.SetRef(s.t, w, "refs/heads/main", wc)
+			for _, r := range []struct{ id, name, archetype, component string }{
+				{wrapperID, "contract-qits", "PROJECT", ""},
+				{ciID, submoduleName, "SERVICE", "qits-ci"},
+				{releaseID, "qits-release-service", "SERVICE", "qits-release"},
+			} {
+				in := repositories.Input{ProjectID: project, ProjectSlug: "contract", Name: ptr(r.name), MainBranch: ptr("main"),
+					Archetype: ptr(r.archetype), Names: []string{r.name}, NamesRevision: 1}
+				if r.component != "" {
+					in.Component = ptr(r.component)
+					in.BackupURL = ptr("https://forge.example.test/contract/" + r.name + ".git")
+				}
+				if _, err := s.rows().Upsert(context.Background(), r.id, in); err != nil {
+					s.t.Fatal(err)
+				}
+			}
+			s.backedUp(ciID, ci, "", 0)
+			s.backedUp(releaseID, pushed, "UNREACHABLE", 3)
+			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
+				"repositoryId": ciID, "failedRepositoryId": releaseID}
+		},
 		// The githost as the writer of repository rows (qits-3385): project
 		// contract's wrapper declares qits-ci-service; one row the wrapper
 		// does not declare, and one bare with no row yet.
@@ -509,6 +554,36 @@ func (s *states) row(id, project string, named bool) {
 }
 
 func ptr(v string) *string { return &v }
+
+// seeded makes the bare id with one commit on main, and answers it.
+func (s *states) seeded(id, readme string) string {
+	s.create(id)
+	repo := s.env.Deps.Repos.Open(id)
+	c := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{"README.md": readme}), nil, "feat(contract-1): seed\n")
+	testkit.SetRef(s.t, repo, "refs/heads/main", c)
+	return c
+}
+
+// backedUp records row id's backups: one pushed main at sha on 2026-01-01;
+// unless failed is "", one an hour later failed so, unsynced commits behind.
+func (s *states) backedUp(id, sha, failed string, unsynced int32) {
+	ctx, q := context.Background(), store.New(s.env.Deps.DB)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := q.RecordBackupSuccess(ctx, store.RecordBackupSuccessParams{ID: id,
+		LastBackupAt: pgtype.Timestamptz{Time: at, Valid: true}, LastBackupSha: pgtype.Text{String: sha, Valid: true}}); err != nil {
+		s.t.Fatal(err)
+	}
+	if failed == "" {
+		return
+	}
+	if _, err := q.RecordBackupFailure(ctx, store.RecordBackupFailureParams{ID: id,
+		LastBackupAt:       pgtype.Timestamptz{Time: at.Add(time.Hour), Valid: true},
+		LastBackupOutcome:  pgtype.Text{String: failed, Valid: true},
+		LastBackupDetail:   pgtype.Text{String: "git push failed: Could not resolve host: forge.example.test", Valid: true},
+		LastBackupUnsynced: pgtype.Int4{Int32: unsynced, Valid: true}}); err != nil {
+		s.t.Fatal(err)
+	}
+}
 
 func (s *states) named(files map[string]string, register bool) named {
 	id, project := uuid(), uuid()

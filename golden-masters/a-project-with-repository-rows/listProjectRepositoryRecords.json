@@ -11,7 +11,9 @@
       "lastBackup": {
         "outcome": "SUCCEEDED",
         "at": "2026-01-01T00:00:00Z",
-        "detail": null
+        "detail": null,
+        "succeededAt": "2026-01-01T00:00:00Z",
+        "unsyncedCommits": null
       },
       "cloneUrl": "https://githost.example.test/git/contract/contract-service",
       "projectSlug": "contract",
@@ -54,7 +56,9 @@
         "lastBackup": {
           "outcome": "SUCCEEDED",
           "at": "2026-01-01T00:00:00Z",
-          "detail": null
+          "detail": null,
+          "succeededAt": "2026-01-01T00:00:00Z",
+          "unsyncedCommits": null
         },
         "cloneUrl": "https://githost.example.test/git/contract/contract-service",
         "projectSlug": "contract",

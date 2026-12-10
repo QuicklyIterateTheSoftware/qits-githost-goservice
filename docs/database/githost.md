@@ -22,6 +22,9 @@ erDiagram
     timestamptz last_backup_at
     varchar last_backup_detail "length 1000"
     varchar last_backup_outcome "length 32"
+    varchar last_backup_sha "length 64"
+    timestamptz last_backup_succeeded_at
+    integer last_backup_unsynced
     varchar main_branch "length 255"
     varchar name "length 255"
     varchar project_id "not null, length 64"

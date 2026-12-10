@@ -223,6 +223,15 @@ every repository with a twin, one push per repository at a time. The outcome (`S
 `AUTH_REQUIRED`, `UNREACHABLE`, `FAILED`) goes to the row's `lastBackup`. A push only ever goes
 to a stored url; no API takes a url to push to.
 
+`lastBackup` also says what the twin misses (qits-3653). A backup reads main's sha and pushes that
+sha, so the row keeps exactly what the twin got. `succeededAt` is when a backup (or a reset) last
+succeeded, kept through later failures. `unsyncedCommits` is `git rev-list --count <pushed>..<main>`
+in the bare, counted on each failure: 0 after a success, null when no backup succeeded, the pushed
+sha is gone or there is no twin. A backup runs after every push, so the count stays current
+without counting on a read. A writer's `lastBackup` (the follow, `PUT`) of `SUCCEEDED` sets
+`succeededAt` to its `at` and the count to 0, with no sha to count from later; any other outcome
+keeps both; none clears both.
+
 **The forge credential** is one git `store` file on the data volume,
 `<QITS_GITHOST_DATA_DIR>/credentials/git-credentials` (mode 0600, its directory 0700), written
 only by git itself during the sign-in terminal. Every git call to a forge (`internal/forge`) gets

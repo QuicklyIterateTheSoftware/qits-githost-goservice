@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -170,12 +171,12 @@ func (s *Service) BackupNow(ctx context.Context, id string) {
 		st.completed.Add(1)
 		st.running.Unlock()
 	}()
-	err := s.backup(ctx, id)
+	t, sha, err := s.backup(ctx, id)
 	switch {
 	case errors.Is(err, errNothing):
 		return
 	case err == nil:
-		s.record(ctx, id, forge.Succeeded, nil)
+		s.succeeded(ctx, id, sha)
 	default:
 		text := err.Error()
 		outcome := forge.Classify(text)
@@ -185,20 +186,56 @@ func (s *Service) BackupNow(ctx context.Context, id string) {
 		} else {
 			s.Log.Warn("a backup failed", "repository", id, "outcome", outcome, "detail", forge.ShortDetail(text))
 		}
-		detail := forge.ShortDetail(text)
-		s.record(ctx, id, outcome, &detail)
+		s.failed(ctx, id, outcome, forge.ShortDetail(text), s.unsynced(ctx, id, t))
 	}
 }
 
-// backup pushes main and every tag to the twin.
-func (s *Service) backup(ctx context.Context, id string) error {
-	t, err := s.target(ctx, id)
-	if err != nil {
-		return err
+// backup pushes main and every tag to the twin. sha is the main it pushed:
+// main is read first and pushed by sha, so the record names exactly what
+// the twin got.
+func (s *Service) backup(ctx context.Context, id string) (t target, sha string, err error) {
+	if t, err = s.target(ctx, id); err != nil {
+		return t, "", err
 	}
-	_, err = s.Git.Run(ctx, t.repo.Dir, "push", "--end-of-options", t.url,
-		"refs/heads/"+t.branch+":refs/heads/"+t.branch, "refs/tags/*:refs/tags/*")
-	return err
+	ref := "refs/heads/" + t.branch
+	if sha, err = t.repo.RefSHA(ctx, ref); err != nil {
+		return t, "", err
+	}
+	if sha == "" {
+		return t, "", fmt.Errorf("the git host holds no %s; there is nothing to back up", t.branch)
+	}
+	_, err = s.Git.Run(ctx, t.repo.Dir, "push", "--end-of-options", t.url, sha+":"+ref, "refs/tags/*:refs/tags/*")
+	return t, sha, err
+}
+
+// unsynced counts the commits of main after the sha the last successful
+// backup pushed. nil when it cannot tell: no bare, no main, no success
+// recorded, or a sha the bare no longer holds.
+func (s *Service) unsynced(ctx context.Context, id string, t target) *int32 {
+	if t.repo == nil || t.branch == "" {
+		return nil
+	}
+	last, err := store.New(s.Rows.DB).LastBackupSha(ctx, id)
+	if err != nil || !last.Valid {
+		return nil
+	}
+	if _, ok, err := t.repo.ResolveCommit(ctx, last.String); err != nil || !ok {
+		return nil
+	}
+	main, err := t.repo.RefSHA(ctx, "refs/heads/"+t.branch)
+	if err != nil || main == "" {
+		return nil
+	}
+	out, err := t.repo.Run(ctx, nil, "rev-list", "--count", last.String+".."+main)
+	if err != nil {
+		return nil
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 32)
+	if err != nil {
+		return nil
+	}
+	c := int32(n)
+	return &c
 }
 
 // target is what a push to a repository's twin needs.
@@ -254,17 +291,31 @@ func mainBranch(ctx context.Context, repo *gitrepo.Repo, row repositories.Reposi
 	return branch, nil
 }
 
-// record writes how a backup went on the row; a success clears the detail.
-func (s *Service) record(ctx context.Context, id, outcome string, detail *string) {
-	p := store.RecordBackupOutcomeParams{
+// succeeded records a backup that pushed main at sha.
+func (s *Service) succeeded(ctx context.Context, id, sha string) {
+	p := store.RecordBackupSuccessParams{
+		ID:            id,
+		LastBackupAt:  pgtype.Timestamptz{Time: time.Now(), Valid: true},
+		LastBackupSha: pgtype.Text{String: sha, Valid: true},
+	}
+	if _, err := store.New(s.Rows.DB).RecordBackupSuccess(ctx, p); err != nil {
+		s.Log.Warn("the backup outcome could not be recorded", "repository", id, "outcome", forge.Succeeded, "error", err)
+	}
+}
+
+// failed records a failed backup and the commits the twin misses (nil:
+// unknown). The last success stays.
+func (s *Service) failed(ctx context.Context, id, outcome, detail string, unsynced *int32) {
+	p := store.RecordBackupFailureParams{
 		ID:                id,
 		LastBackupAt:      pgtype.Timestamptz{Time: time.Now(), Valid: true},
 		LastBackupOutcome: pgtype.Text{String: outcome, Valid: true},
+		LastBackupDetail:  pgtype.Text{String: detail, Valid: true},
 	}
-	if detail != nil {
-		p.LastBackupDetail = pgtype.Text{String: *detail, Valid: true}
+	if unsynced != nil {
+		p.LastBackupUnsynced = pgtype.Int4{Int32: *unsynced, Valid: true}
 	}
-	if _, err := store.New(s.Rows.DB).RecordBackupOutcome(ctx, p); err != nil {
+	if _, err := store.New(s.Rows.DB).RecordBackupFailure(ctx, p); err != nil {
 		s.Log.Warn("the backup outcome could not be recorded", "repository", id, "outcome", outcome, "error", err)
 	}
 }

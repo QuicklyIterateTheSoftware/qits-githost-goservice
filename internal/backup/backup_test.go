@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -377,7 +378,7 @@ func TestBackupFailures(t *testing.T) {
 		f.svc.BackupNow(ctx, repoID)
 		f.db.broken.Store("")
 		f.wantOutcome(t, forge.Failed, "row could not be read")
-		f.db.broken.Store("last_backup_outcome = $3")
+		f.db.broken.Store("last_backup_succeeded_at = $2")
 		f.svc.BackupNow(ctx, repoID)
 		if !strings.Contains(f.log.String(), "could not be recorded") {
 			t.Fatalf("log: %s", f.log.String())
@@ -476,4 +477,130 @@ func TestExclusivelyHoldsTheBackupLock(t *testing.T) {
 	}
 	close(release)
 	<-finished
+}
+
+// commit puts n commits on main and answers its new tip.
+func (f *fx) commit(t *testing.T, n int) string {
+	t.Helper()
+	r := f.repository(t)
+	tip, err := r.RefSHA(context.Background(), "refs/heads/main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range n {
+		tip = testkit.Commit(t, r, tip, testkit.Text(map[string]string{"n.txt": strings.Repeat("x", i+1) + "\n"}), nil, "feat(qits-1): more\n")
+	}
+	testkit.SetRef(t, r, "refs/heads/main", tip)
+	return tip
+}
+
+func unsynced(b *repositories.LastBackup) string {
+	if b.UnsyncedCommits == nil {
+		return "null"
+	}
+	return strconv.Itoa(int(*b.UnsyncedCommits))
+}
+
+func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
+	ctx := context.Background()
+	t.Run("never succeeded", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		f.forge.Refuse(t, "org/qits-ci-service.git")
+		f.svc.BackupNow(ctx, repoID)
+		f.wantOutcome(t, forge.Failed, "git push failed")
+		if b := f.lastBackup(t); b.SucceededAt != nil || b.UnsyncedCommits != nil {
+			t.Fatalf("succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
+		}
+	})
+	t.Run("success, then a failure counts", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		f.svc.BackupNow(ctx, repoID)
+		f.wantOutcome(t, forge.Succeeded, "")
+		ok := f.lastBackup(t)
+		if ok.SucceededAt == nil || *ok.SucceededAt != *ok.At || unsynced(ok) != "0" {
+			t.Fatalf("after a success: %+v, unsynced %s", ok, unsynced(ok))
+		}
+		f.commit(t, 3)
+		f.forge.Refuse(t, "org/qits-ci-service.git")
+		f.svc.BackupNow(ctx, repoID)
+		f.wantOutcome(t, forge.Failed, "git push failed")
+		b := f.lastBackup(t)
+		if b.SucceededAt == nil || *b.SucceededAt != *ok.SucceededAt || unsynced(b) != "3" {
+			t.Fatalf("after a failure: succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
+		}
+		// Without a twin the count says nothing.
+		if _, err := f.db.Exec(ctx, "update repository set backup_url = null where id = $1", repoID); err != nil {
+			t.Fatal(err)
+		}
+		if b := f.lastBackup(t); b.SucceededAt == nil || b.UnsyncedCommits != nil {
+			t.Fatalf("without a twin: succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
+		}
+	})
+	t.Run("a failure that cannot count", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		f.svc.BackupNow(ctx, repoID)
+		// main is gone: the bare holds the sha, but there is nothing to count to.
+		if _, err := f.repository(t).Run(ctx, nil, "update-ref", "-d", "refs/heads/main"); err != nil {
+			t.Fatal(err)
+		}
+		f.svc.BackupNow(ctx, repoID)
+		f.wantOutcome(t, forge.Failed, "holds no main")
+		if b := f.lastBackup(t); b.SucceededAt == nil || b.UnsyncedCommits != nil {
+			t.Fatalf("succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
+		}
+	})
+	t.Run("a sha the bare no longer holds", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		f.svc.BackupNow(ctx, repoID)
+		if _, err := f.db.Exec(ctx, "update repository set last_backup_sha = $1 where id = $2",
+			strings.Repeat("ab", 20), repoID); err != nil {
+			t.Fatal(err)
+		}
+		f.commit(t, 1)
+		f.forge.Refuse(t, "org/qits-ci-service.git")
+		f.svc.BackupNow(ctx, repoID)
+		if b := f.lastBackup(t); b.Outcome != forge.Failed || b.UnsyncedCommits != nil {
+			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
+		}
+	})
+	t.Run("the sha cannot be read", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		f.svc.BackupNow(ctx, repoID)
+		f.commit(t, 1)
+		f.forge.Refuse(t, "org/qits-ci-service.git")
+		f.db.broken.Store("select last_backup_sha")
+		f.svc.BackupNow(ctx, repoID)
+		f.db.broken.Store("")
+		if b := f.lastBackup(t); b.Outcome != forge.Failed || b.UnsyncedCommits != nil {
+			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
+		}
+	})
+	t.Run("the reset records what it pushed", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		f.forge.Refuse(t, "org/qits-ci-service.git")
+		f.svc.BackupNow(ctx, repoID)
+		if err := os.Remove(filepath.Join(f.forge.Dir, "org", "qits-ci-service.git", "hooks", "pre-receive")); err != nil {
+			t.Fatal(err)
+		}
+		tip := f.commit(t, 2)
+		if _, err := f.svc.ResetTwin(ctx, repoID, "why", "me"); err != nil {
+			t.Fatal(err)
+		}
+		b := f.lastBackup(t)
+		if b.Outcome != forge.Succeeded || b.SucceededAt == nil || unsynced(b) != "0" || f.twinRef(t, "refs/heads/main") != tip {
+			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
+		}
+	})
 }

@@ -42,6 +42,18 @@ func (q *Queries) InsertBackupReset(ctx context.Context, arg InsertBackupResetPa
 	return err
 }
 
+const lastBackupSha = `-- name: LastBackupSha :one
+select last_backup_sha from repository where id = $1
+`
+
+// The main sha the last successful backup pushed; null when none is known.
+func (q *Queries) LastBackupSha(ctx context.Context, id string) (pgtype.Text, error) {
+	row := q.db.QueryRow(ctx, lastBackupSha, id)
+	var last_backup_sha pgtype.Text
+	err := row.Scan(&last_backup_sha)
+	return last_backup_sha, err
+}
+
 const listBackupResets = `-- name: ListBackupResets :many
 select id, repository_id, kind, twin_sha_before, pushed_sha, decided_by, decided_at, reason
 from repository_backup_reset where repository_id = $1
@@ -102,26 +114,51 @@ func (q *Queries) ProjectRepositoriesWithBackupTwin(ctx context.Context, project
 	return items, nil
 }
 
-const recordBackupOutcome = `-- name: RecordBackupOutcome :execrows
-update repository set last_backup_at = $2, last_backup_outcome = $3, last_backup_detail = $4, updated_at = now()
+const recordBackupFailure = `-- name: RecordBackupFailure :execrows
+update repository set last_backup_at = $2, last_backup_outcome = $3, last_backup_detail = $4,
+    last_backup_unsynced = $5, updated_at = now()
 where id = $1
 `
 
-type RecordBackupOutcomeParams struct {
-	ID                string
-	LastBackupAt      pgtype.Timestamptz
-	LastBackupOutcome pgtype.Text
-	LastBackupDetail  pgtype.Text
+type RecordBackupFailureParams struct {
+	ID                 string
+	LastBackupAt       pgtype.Timestamptz
+	LastBackupOutcome  pgtype.Text
+	LastBackupDetail   pgtype.Text
+	LastBackupUnsynced pgtype.Int4
 }
 
-// How the last backup of a repository went; a success clears the detail.
-func (q *Queries) RecordBackupOutcome(ctx context.Context, arg RecordBackupOutcomeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, recordBackupOutcome,
+// A backup failed. The last success and its sha stay; unsynced is what main
+// has after that sha, null when it cannot be counted.
+func (q *Queries) RecordBackupFailure(ctx context.Context, arg RecordBackupFailureParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordBackupFailure,
 		arg.ID,
 		arg.LastBackupAt,
 		arg.LastBackupOutcome,
 		arg.LastBackupDetail,
+		arg.LastBackupUnsynced,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const recordBackupSuccess = `-- name: RecordBackupSuccess :execrows
+update repository set last_backup_at = $2, last_backup_outcome = 'SUCCEEDED', last_backup_detail = null,
+    last_backup_succeeded_at = $2, last_backup_sha = $3, last_backup_unsynced = 0, updated_at = now()
+where id = $1
+`
+
+type RecordBackupSuccessParams struct {
+	ID            string
+	LastBackupAt  pgtype.Timestamptz
+	LastBackupSha pgtype.Text
+}
+
+// A backup pushed main at sha: it misses nothing, and the detail clears.
+func (q *Queries) RecordBackupSuccess(ctx context.Context, arg RecordBackupSuccessParams) (int64, error) {
+	result, err := q.db.Exec(ctx, recordBackupSuccess, arg.ID, arg.LastBackupAt, arg.LastBackupSha)
 	if err != nil {
 		return 0, err
 	}

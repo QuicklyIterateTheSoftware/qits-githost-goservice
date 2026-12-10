@@ -103,7 +103,7 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 	if kind == UnrelatedReset {
 		args = append(args, "--force-with-lease="+mainRef+":"+twin)
 	}
-	args = append(args, "--end-of-options", t.url, mainRef+":"+mainRef, "refs/tags/*:refs/tags/*")
+	args = append(args, "--end-of-options", t.url, ours+":"+mainRef, "refs/tags/*:refs/tags/*")
 	if _, err := s.Git.Run(ctx, t.repo.Dir, args...); err != nil {
 		text := err.Error()
 		if strings.Contains(text, "stale info") || strings.Contains(text, "non-fast-forward") || strings.Contains(text, "fetch first") {
@@ -112,7 +112,7 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 		}
 		return Reset{}, refuse(http.StatusBadGateway, "push-failed", "The push to the twin failed: "+forge.ShortDetail(text))
 	}
-	s.record(ctx, id, forge.Succeeded, nil)
+	s.succeeded(ctx, id, ours)
 	at := time.Now().UTC()
 	r := Reset{RepositoryID: id, Kind: kind, PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),
 		Reason: strings.TrimSpace(reason)}

@@ -30,6 +30,33 @@
       ]
     },
     {
+      "name": "a project whose components back up to twins",
+      "slug": "a-project-whose-components-back-up-to-twins",
+      "params": {
+        "failedRepositoryId": "00000000-0000-4000-8000-000000000001",
+        "projectId": "00000000-0000-4000-8000-000000000002",
+        "projectSlug": "contract",
+        "repositoryId": "00000000-0000-4000-8000-000000000003",
+        "wrapperRepositoryId": "00000000-0000-4000-8000-000000000004"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listProjectRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectId}/repositories",
+          "status": 200,
+          "file": "a-project-whose-components-back-up-to-twins/listProjectRepositoryRecords.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a project with a wrapper repository",
       "slug": "a-project-with-a-wrapper-repository",
       "params": {
