@@ -102,7 +102,7 @@ update repository set main_branch = $2, updated_at = now() where id = $1;
 
 -- name: SetRepositoryCatalog :execrows
 -- What a reconcile of the wrapper's catalog writes on a row.
-update repository set component = $2, archetype = $3, archived = $4, backup_url = $5, config_warning = $6,
+update repository set component = $2, archetype = $3, backup_url = $4, config_warning = $5,
     updated_at = now()
 where id = $1;
 

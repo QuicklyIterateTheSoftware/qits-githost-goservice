@@ -12,8 +12,8 @@
 // or a project (the listener), and shortly after qits-projects creates,
 // renames or deletes a repository on this host (Nudge).
 //
-// What this host owns, the follow never writes: the short slug once set,
-// the archived flag and the configuration warning.
+// What this host owns, the follow never writes: the short slug once set
+// and the configuration warning.
 package follow
 
 import (
@@ -41,17 +41,23 @@ import (
 const ListenerID = "qits-githost-goservice.repository-follow"
 
 // The qits-projects events that change repository rows. qits-projects
-// publishes no event for a repository's create or delete: Nudge and the
-// interval cover those.
+// publishes no event for a repository's create: Nudge and the
+// interval cover that.
 const (
-	RepositoryRenamed = "RepositoryRenamed"
-	ProjectCreated    = "ProjectCreated"
-	ProjectChanged    = "ProjectChanged"
-	ProjectDeleted    = "ProjectDeleted"
+	RepositoryRenamed    = "RepositoryRenamed"
+	RepositoryArchived   = "RepositoryArchived"
+	RepositoryUnarchived = "RepositoryUnarchived"
+	RepositoryDeleted    = "RepositoryDeleted"
+	ProjectCreated       = "ProjectCreated"
+	ProjectChanged       = "ProjectChanged"
+	ProjectDeleted       = "ProjectDeleted"
 )
 
 // Events are the event names the listener takes.
-var Events = []string{RepositoryRenamed, ProjectCreated, ProjectChanged, ProjectDeleted}
+var Events = []string{
+	RepositoryRenamed, RepositoryArchived, RepositoryUnarchived, RepositoryDeleted,
+	ProjectCreated, ProjectChanged, ProjectDeleted,
+}
 
 // Follower keeps the repository rows equal to qits-projects'.
 type Follower struct {
@@ -236,7 +242,7 @@ func (f *Follower) Reconcile(ctx context.Context) (c Counts, err error) {
 		in := w.input
 		if ok {
 			// What this host owns stays as it is.
-			in.Archived, in.ConfigWarning = old.Archived, text(old.ConfigWarning)
+			in.ConfigWarning = text(old.ConfigWarning)
 			if same(old, in) {
 				c.Unchanged++
 				continue
@@ -332,7 +338,7 @@ func (f *Follower) read(ctx context.Context) (wanted, error) {
 			}
 			in := repositories.Input{
 				ProjectID: p.ID, ProjectSlug: p.Slug, Name: r.Name, MainBranch: r.MainBranch,
-				Archetype: r.Archetype, Component: r.Component, BackupURL: r.BackupURL,
+				Archetype: r.Archetype, Component: r.Component, BackupURL: r.BackupURL, Archived: r.Archived,
 			}
 			if in.Archetype != nil && !repositories.ValidArchetype(*in.Archetype) {
 				f.log().Warn("repository follow: an unknown archetype is stored as none", "id", r.ID, "archetype", *in.Archetype)
@@ -377,7 +383,7 @@ func same(old store.ListRepositoriesRow, in repositories.Input) bool {
 	}
 	return old.ProjectID == in.ProjectID && eq(old.ProjectSlug, &in.ProjectSlug) && eq(old.Name, in.Name) &&
 		eq(old.MainBranch, in.MainBranch) && eq(old.Archetype, in.Archetype) && eq(old.Component, in.Component) &&
-		eq(old.BackupUrl, in.BackupURL) && backup
+		eq(old.BackupUrl, in.BackupURL) && old.Archived == in.Archived && backup
 }
 
 // assignShortSlugs gives each row without a short slug one. A project's

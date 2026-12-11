@@ -166,10 +166,10 @@ func (q *Queries) RecordBackupSuccess(ctx context.Context, arg RecordBackupSucce
 }
 
 const repositoriesWithBackupTwin = `-- name: RepositoriesWithBackupTwin :many
-select id from repository where backup_url is not null and backup_url <> '' order by id
+select id from repository where backup_url is not null and backup_url <> '' and not archived order by id
 `
 
-// Every repository with a backup url, the sweep's worklist.
+// Every active (non-archived) repository with a backup url, the sweep's worklist.
 func (q *Queries) RepositoriesWithBackupTwin(ctx context.Context) ([]string, error) {
 	rows, err := q.db.Query(ctx, repositoriesWithBackupTwin)
 	if err != nil {

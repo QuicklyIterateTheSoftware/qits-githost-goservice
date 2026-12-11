@@ -432,10 +432,25 @@ func TestSweepBacksUpEveryRepositoryWithATwin(t *testing.T) {
 	if _, err := f.rows.Upsert(context.Background(), other, repositories.Input{ProjectID: project, ProjectSlug: "qits"}); err != nil {
 		t.Fatal(err)
 	}
+	archivedID := "0190a5b0-0000-7000-8000-0000000000c3"
+	archivedTwin := f.forge.Create(t, "org/qits-foo-service.git")
+	f.bare(t, archivedID)
+	if _, err := f.rows.Upsert(context.Background(), archivedID, repositories.Input{
+		ProjectID: project, ProjectSlug: "qits", Name: ptr("archived_qits-foo-service"),
+		MainBranch: ptr("main"), BackupURL: &archivedTwin, Archived: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if n := f.svc.Sweep(context.Background()); n != 1 {
 		t.Fatalf("swept %d", n)
 	}
 	f.wantOutcome(t, forge.Succeeded, "")
+	if rep, err := f.rows.Get(context.Background(), archivedID); err != nil || rep.LastBackup != nil {
+		t.Fatalf("archived repo was swept: %+v %v", rep.LastBackup, err)
+	}
+	if sha, err := f.forge.Repo(t, "org/qits-foo-service.git").RefSHA(context.Background(), "refs/heads/main"); err != nil || sha != "" {
+		t.Fatalf("archived twin received a push: %q %v", sha, err)
+	}
 	f.db.broken.Store("backup_url is not null")
 	if n := f.svc.Sweep(context.Background()); n != 0 || !strings.Contains(f.log.String(), "could not list") {
 		t.Fatalf("swept %d on a fault", n)

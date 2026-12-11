@@ -170,6 +170,17 @@ func TestApplyStatesAndMovesNames(t *testing.T) {
 	if _, ok, err := x.Resolve(ctx, "nobody", "x"); err != nil || ok {
 		t.Fatalf("unknown name: %v %v", ok, err)
 	}
+	// Archived names carrying an underscore are valid and resolve cleanly.
+	const archived = "archived_qits-foo-service"
+	if !names.Valid(archived) {
+		t.Fatalf("names.Valid(%q) = false", archived)
+	}
+	if _, applied, err := x.Apply(ctx, "r6", "p6", "six", []string{archived}, 1); err != nil || !applied {
+		t.Fatalf("apply archived name: %v %v", applied, err)
+	}
+	if id, ok, err := x.Resolve(ctx, "six", archived); err != nil || !ok || id != "r6" {
+		t.Fatalf("resolve archived name: %s %v %v", id, ok, err)
+	}
 }
 
 func TestPurgeForgetsARepository(t *testing.T) {

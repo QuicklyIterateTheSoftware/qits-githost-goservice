@@ -94,7 +94,7 @@
           }
         }
       },
-      "description": "eventstream.Bus.CatchUp(qits-githost-goservice.repository-follow): listEvents (4 names)",
+      "description": "eventstream.Bus.CatchUp(qits-githost-goservice.repository-follow): listEvents (7 names)",
       "pending": false,
       "providerStates": [
         {
@@ -109,7 +109,7 @@
             "200"
           ],
           "name": [
-            "ProjectChanged,ProjectCreated,ProjectDeleted,RepositoryRenamed"
+            "ProjectChanged,ProjectCreated,ProjectDeleted,RepositoryArchived,RepositoryDeleted,RepositoryRenamed,RepositoryUnarchived"
           ],
           "order": [
             "stored"
@@ -385,7 +385,7 @@
           }
         }
       },
-      "description": "eventstream.Bus.initialize(qits-githost-goservice.repository-follow): listEvents (4 names)",
+      "description": "eventstream.Bus.initialize(qits-githost-goservice.repository-follow): listEvents (7 names)",
       "pending": false,
       "providerStates": [
         {
@@ -400,7 +400,7 @@
             "1"
           ],
           "name": [
-            "ProjectChanged,ProjectCreated,ProjectDeleted,RepositoryRenamed"
+            "ProjectChanged,ProjectCreated,ProjectDeleted,RepositoryArchived,RepositoryDeleted,RepositoryRenamed,RepositoryUnarchived"
           ]
         }
       },

@@ -199,14 +199,9 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	if err != nil {
 		return x.failed(e, p, err)
 	}
-	c := repositories.Catalog{Component: &p.Component, Archetype: row.Archetype, Archived: row.Archived, BackupURL: row.BackupURL, ConfigWarning: configWarning}
+	c := repositories.Catalog{Component: &p.Component, Archetype: row.Archetype, BackupURL: row.BackupURL, ConfigWarning: configWarning}
 	var notes []string
 	if cfg.Found {
-		c.Archived = cfg.Archived
-		if c.Archived != row.Archived {
-			notes = append(notes, map[bool]string{true: "The committed repository config archives the repository.",
-				false: "The committed repository config no longer archives the repository."}[c.Archived])
-		}
 		if cfg.Archetype != nil && !same(row.Archetype, cfg.Archetype) && !same(row.Archetype, ptr(repositories.WrapperArchetype)) {
 			notes = append(notes, "The committed repository config declares archetype "+*cfg.Archetype+"; the row carried "+
 				show(row.Archetype)+" and now carries "+*cfg.Archetype+".")
@@ -247,7 +242,7 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 		return x.failed(e, p, err)
 	}
 	in := repositories.Input{ProjectID: x.project.ID, ProjectSlug: x.project.Slug, Name: &p.Name, MainBranch: &head,
-		Archetype: cfg.Archetype, Component: &p.Component, Archived: cfg.Archived, ConfigWarning: configWarning}
+		Archetype: cfg.Archetype, Component: &p.Component, ConfigWarning: configWarning}
 	if target != "" {
 		if refused := x.admit(ctx, e, p, target); refused != nil {
 			return *refused

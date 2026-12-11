@@ -118,8 +118,8 @@ func (s *Service) Schedule(id string) bool {
 	return true
 }
 
-// Sweep backs up every repository with a twin, one after the other. It
-// returns how many it tried.
+// Sweep backs up every active (non-archived) repository with a twin, one
+// after the other. It returns how many it tried.
 func (s *Service) Sweep(ctx context.Context) int {
 	if s.Idle() {
 		return 0

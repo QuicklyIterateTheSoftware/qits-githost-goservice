@@ -246,8 +246,8 @@ func TestAnEmptyListDeletesNothing(t *testing.T) {
 	}
 }
 
-// What this host owns stays: a short slug set by the admin API, the
-// archived flag and the configuration warning.
+// What this host owns stays: a short slug set by the admin API and the
+// configuration warning. Archived comes from qits-projects.
 func TestTheFollowKeepsWhatTheHostOwns(t *testing.T) {
 	k := start(t)
 	src := estate()
@@ -263,7 +263,10 @@ func TestTheFollowKeepsWhatTheHostOwns(t *testing.T) {
 	if _, err := k.rows.Upsert(ctx, repo2, in); err != nil {
 		t.Fatal(err)
 	}
-	src.set(func(f *fake) { f.repos[projectA][1].Repository.MainBranch = ptr("trunk") })
+	src.set(func(f *fake) {
+		f.repos[projectA][1].Repository.MainBranch = ptr("trunk")
+		f.repos[projectA][1].Repository.Archived = true
+	})
 	k.reconcile(t, f, follow.Counts{Changed: 1, Unchanged: 1})
 	if s := str(k.get(t, repo1).ShortSlug); s != "qcisx" {
 		t.Fatalf("the admin's slug: %s", s)
@@ -271,6 +274,43 @@ func TestTheFollowKeepsWhatTheHostOwns(t *testing.T) {
 	r = k.get(t, repo2)
 	if !r.Archived || str(r.ConfigWarning) != "bad yaml" || str(r.MainBranch) != "trunk" || str(r.ShortSlug) != "qcif" {
 		t.Fatalf("%+v", r)
+	}
+	// Toggling archived in qits-projects updates the row and keeps the warning.
+	src.set(func(f *fake) { f.repos[projectA][1].Repository.Archived = false })
+	k.reconcile(t, f, follow.Counts{Changed: 1, Unchanged: 1})
+	r = k.get(t, repo2)
+	if r.Archived || str(r.ConfigWarning) != "bad yaml" {
+		t.Fatalf("unarchived: %+v", r)
+	}
+	k.reconcile(t, f, follow.Counts{Unchanged: 2})
+}
+
+// Archived is synced from qits-projects, and omitting it in JSON (an older
+// qits-projects during rolling deploy) defaults to false.
+func TestProjectsClientReadsArchived(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/projects/api/projects":
+			fmt.Fprintf(w, `{"entries":[{"project":{"id":%q,"slug":"qits"}}]}`, projectA)
+		case "/projects/api/projects/" + projectA + "/repositories":
+			fmt.Fprintf(w, `{"entries":[`+
+				`{"declared":true,"repository":{"id":%q,"name":"archived_qits-ci-service","mainBranch":"main","archetype":"SERVICE","component":"qits-ci","projectId":%q,"archived":true}},`+
+				`{"declared":true,"repository":{"id":%q,"name":"qits-ci-frontend","mainBranch":"main","archetype":"FRONTEND","component":"qits-ci","projectId":%q}}`+
+				`]}`, repo1, projectA, repo2, projectA)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	k := start(t)
+	f := k.follower(&follow.ProjectsClient{URL: srv.URL})
+	k.reconcile(t, f, follow.Counts{Created: 2, ShortSlugs: 2})
+	if r := k.get(t, repo1); !r.Archived || str(r.Name) != "archived_qits-ci-service" {
+		t.Fatalf("archived row: %+v", r)
+	}
+	if r := k.get(t, repo2); r.Archived {
+		t.Fatalf("omitted archived defaulted to true: %+v", r)
 	}
 }
 
@@ -379,17 +419,55 @@ func TestTheListenerReconciles(t *testing.T) {
 	src := estate()
 	f := k.follower(src)
 	l := f.Listener()
-	if l.ConsumerID != follow.ListenerID || strings.Join(l.Names, ",") != "RepositoryRenamed,ProjectCreated,ProjectChanged,ProjectDeleted" {
+	wantNames := "RepositoryRenamed,RepositoryArchived,RepositoryUnarchived,RepositoryDeleted,ProjectCreated,ProjectChanged,ProjectDeleted"
+	if l.ConsumerID != follow.ListenerID || strings.Join(l.Names, ",") != wantNames {
 		t.Fatalf("%+v", l)
 	}
 	run(t, f)
 	eventually(t, "the first copy", func() bool { _, err := k.rows.Get(context.Background(), repo1); return err == nil })
+
 	src.set(func(f *fake) { f.repos[projectA][0].Repository.Name = ptr("qits-ci-goservice") })
 	frame := eventstream.Frame{ID: "e1", Name: follow.RepositoryRenamed, Payload: `{"repositoryId":"` + repo1 + `"}`}
 	if err := l.Handle(context.Background(), nil, frame); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the rename", func() bool { return str(k.get(t, repo1).Name) == "qits-ci-goservice" })
+
+	src.set(func(f *fake) {
+		f.repos[projectA][0].Repository.Name = ptr("archived_qits-ci-goservice")
+		f.repos[projectA][0].Repository.Archived = true
+	})
+	frame = eventstream.Frame{ID: "e2", Name: follow.RepositoryArchived, Payload: `{"repositoryId":"` + repo1 + `"}`}
+	if err := l.Handle(context.Background(), nil, frame); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the archive", func() bool {
+		r := k.get(t, repo1)
+		return r.Archived && str(r.Name) == "archived_qits-ci-goservice"
+	})
+
+	src.set(func(f *fake) {
+		f.repos[projectA][0].Repository.Name = ptr("qits-ci-goservice")
+		f.repos[projectA][0].Repository.Archived = false
+	})
+	frame = eventstream.Frame{ID: "e3", Name: follow.RepositoryUnarchived, Payload: `{"repositoryId":"` + repo1 + `"}`}
+	if err := l.Handle(context.Background(), nil, frame); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the unarchive", func() bool {
+		r := k.get(t, repo1)
+		return !r.Archived && str(r.Name) == "qits-ci-goservice"
+	})
+
+	src.set(func(f *fake) { f.repos[projectA] = f.repos[projectA][1:] })
+	frame = eventstream.Frame{ID: "e4", Name: follow.RepositoryDeleted, Payload: `{"repositoryId":"` + repo1 + `"}`}
+	if err := l.Handle(context.Background(), nil, frame); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the delete", func() bool {
+		_, err := k.rows.Get(context.Background(), repo1)
+		return errors.Is(err, repositories.ErrNotFound)
+	})
 }
 
 // qits-projects' writes on the storage scheme nudge the follow: a create,

@@ -146,13 +146,13 @@ func TestRenameAndRestore(t *testing.T) {
 func TestMainBranchAndCatalog(t *testing.T) {
 	ctx := context.Background()
 	x, _ := rows(t)
-	if _, err := x.Upsert(ctx, "r1", repositories.Input{ProjectID: "p1", ProjectSlug: "qits", Name: ptr("a")}); err != nil {
+	if _, err := x.Upsert(ctx, "r1", repositories.Input{ProjectID: "p1", ProjectSlug: "qits", Name: ptr("a"), Archived: true}); err != nil {
 		t.Fatal(err)
 	}
 	if err := x.SetMainBranch(ctx, "r1", "trunk"); err != nil {
 		t.Fatal(err)
 	}
-	c := repositories.Catalog{Component: ptr("qits-a"), Archetype: ptr("DAEMON"), Archived: true, BackupURL: ptr("https://f/a.git"), ConfigWarning: ptr("w")}
+	c := repositories.Catalog{Component: ptr("qits-a"), Archetype: ptr("DAEMON"), BackupURL: ptr("https://f/a.git"), ConfigWarning: ptr("w")}
 	if err := x.SetCatalog(ctx, "r1", c); err != nil {
 		t.Fatal(err)
 	}

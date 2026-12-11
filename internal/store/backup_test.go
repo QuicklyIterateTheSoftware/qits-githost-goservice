@@ -16,8 +16,16 @@ func TestBackupQueries(t *testing.T) {
 	ctx := context.Background()
 	pool := testkit.Database(t)
 	q := store.New(pool)
-	for _, r := range []struct{ id, project, twin string }{{"r1", "p1", "https://b/1"}, {"r2", "p2", "https://b/2"}, {"r3", "p1", ""}} {
-		if _, err := q.UpsertRepository(ctx, store.UpsertRepositoryParams{ID: r.id, ProjectID: r.project}); err != nil {
+	for _, r := range []struct {
+		id, project, twin string
+		archived          bool
+	}{
+		{"r1", "p1", "https://b/1", false},
+		{"r2", "p2", "https://b/2", false},
+		{"r3", "p1", "", false},
+		{"r4", "p1", "https://b/4", true},
+	} {
+		if _, err := q.UpsertRepository(ctx, store.UpsertRepositoryParams{ID: r.id, ProjectID: r.project, Archived: r.archived}); err != nil {
 			t.Fatal(err)
 		}
 		if r.twin != "" {
@@ -29,7 +37,7 @@ func TestBackupQueries(t *testing.T) {
 	if ids, err := q.RepositoriesWithBackupTwin(ctx); err != nil || !slices.Equal(ids, []string{"r1", "r2"}) {
 		t.Fatalf("%v %v", ids, err)
 	}
-	if ids, err := q.ProjectRepositoriesWithBackupTwin(ctx, "p1"); err != nil || !slices.Equal(ids, []string{"r1"}) {
+	if ids, err := q.ProjectRepositoriesWithBackupTwin(ctx, "p1"); err != nil || !slices.Equal(ids, []string{"r1", "r4"}) {
 		t.Fatalf("%v %v", ids, err)
 	}
 	at := pgtype.Timestamptz{Time: time.Now(), Valid: true}

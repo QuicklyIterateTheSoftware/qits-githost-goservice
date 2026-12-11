@@ -202,7 +202,6 @@ func (x *Rows) SetMainBranch(ctx context.Context, id, branch string) error {
 type Catalog struct {
 	Component     *string
 	Archetype     *string
-	Archived      bool
 	BackupURL     *string
 	ConfigWarning *string
 }
@@ -210,7 +209,7 @@ type Catalog struct {
 // SetCatalog writes c on row id.
 func (x *Rows) SetCatalog(ctx context.Context, id string, c Catalog) error {
 	n, err := store.New(x.DB).SetRepositoryCatalog(ctx, store.SetRepositoryCatalogParams{
-		ID: id, Component: pgText(c.Component), Archetype: pgText(c.Archetype), Archived: c.Archived,
+		ID: id, Component: pgText(c.Component), Archetype: pgText(c.Archetype),
 		BackupUrl: pgText(c.BackupURL), ConfigWarning: pgText(c.ConfigWarning),
 	})
 	if err == nil && n == 0 {

@@ -16,8 +16,8 @@ where id = $1;
 select last_backup_sha from repository where id = $1;
 
 -- name: RepositoriesWithBackupTwin :many
--- Every repository with a backup url, the sweep's worklist.
-select id from repository where backup_url is not null and backup_url <> '' order by id;
+-- Every active (non-archived) repository with a backup url, the sweep's worklist.
+select id from repository where backup_url is not null and backup_url <> '' and not archived order by id;
 
 -- name: ProjectRepositoriesWithBackupTwin :many
 select id from repository where project_id = $1 and backup_url is not null and backup_url <> '' order by id;

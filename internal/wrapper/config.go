@@ -20,13 +20,12 @@ var ErrConfig = errors.New("wrapper: the repository configuration is not valid")
 
 // Config is what a repository states about itself in ConfigPath. Found is
 // false when the branch or the file is not there; then nothing is stated.
+// Any legacy repository.archived key in the file is ignored.
 type Config struct {
 	Found bool
 	// Archetype is repository.archetype, upper-cased with - read as _, as
 	// qits-projects' QitsConfigParser reads it; nil when not stated.
 	Archetype *string
-	// Archived is repository.archived; false when not stated.
-	Archived bool
 }
 
 // ReadConfig reads ConfigPath at branch. A file that does not parse, or
@@ -43,7 +42,6 @@ func ReadConfig(ctx context.Context, repo *gitrepo.Repo, branch string) (Config,
 	var doc struct {
 		Repository struct {
 			Archetype *string `yaml:"archetype"`
-			Archived  *bool   `yaml:"archived"`
 		} `yaml:"repository"`
 	}
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
@@ -61,9 +59,6 @@ func ReadConfig(ctx context.Context, repo *gitrepo.Repo, branch string) (Config,
 			return Config{}, fmt.Errorf("%w: repository.archetype AGENT_CONFIG is the project's qits-agent-config's alone", ErrConfig)
 		}
 		out.Archetype = &name
-	}
-	if a := doc.Repository.Archived; a != nil {
-		out.Archived = *a
 	}
 	return out, nil
 }

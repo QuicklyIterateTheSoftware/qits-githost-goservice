@@ -408,3 +408,36 @@ func TestNoStorageClientRefusesTheStorageScheme(t *testing.T) {
 		}
 	}
 }
+
+func TestArchivedUnderscoreNameResolvesAndServesGit(t *testing.T) {
+	f := start(t, nil)
+	const archivedName = "archived_qits-foo-service"
+	if res, body := f.Request(t, "PUT", "/git/"+repoID, f.storage, `{"defaultBranch":"main"}`); res.StatusCode != 201 {
+		t.Fatalf("create: %d %s", res.StatusCode, body)
+	}
+	if res, body := f.Request(t, "PUT", "/git/"+repoID+"/names", f.storage,
+		`{"projectId":"`+projectID+`","projectSlug":"contract","names":["`+archivedName+`"],"revision":1}`); res.StatusCode != 200 || !strings.Contains(body, `"applied":true`) {
+		t.Fatalf("names: %d %s", res.StatusCode, body)
+	}
+
+	dir := t.TempDir()
+	f.MustGit(t, dir, f.system, "init", "-q")
+	os.WriteFile(filepath.Join(dir, "README.md"), []byte("# Archived\n"), 0o644)
+	f.MustGit(t, dir, f.system, "add", ".")
+	f.MustGit(t, dir, f.system, "commit", "-q", "-m", "feat(contract-1): seed archived")
+	f.MustGit(t, dir, f.system, "push", "-q", f.url(archivedName), "HEAD:refs/heads/main")
+	sha := strings.TrimSpace(f.MustGit(t, dir, f.system, "rev-parse", "HEAD"))
+
+	for _, name := range []string{archivedName, archivedName + ".git"} {
+		clone := filepath.Join(t.TempDir(), "clone")
+		f.MustGit(t, "", f.system, "clone", "-q", f.url(name), clone)
+		if head := strings.TrimSpace(f.MustGit(t, clone, f.system, "rev-parse", "HEAD")); head != sha {
+			t.Fatalf("%s HEAD %s, want %s", name, head, sha)
+		}
+	}
+
+	res, body := f.Request(t, "GET", "/git/contract/"+archivedName+"/blob/main/README.md", f.system, "")
+	if res.StatusCode != 200 || body != "# Archived\n" {
+		t.Fatalf("blob: %d %q", res.StatusCode, body)
+	}
+}

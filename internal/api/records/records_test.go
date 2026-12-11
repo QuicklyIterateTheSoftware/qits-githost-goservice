@@ -114,6 +114,21 @@ func TestARowReadsBackEveryWay(t *testing.T) {
 	}
 	k.call(t, "GET", "/githost/api/projects/qits/repositories/nothing", k.agent, "", http.StatusNotFound)
 	k.call(t, "GET", base+repoB+"0", k.agent, "", http.StatusNotFound)
+
+	// An archived repository named archived_<name> resolves cleanly by name.
+	const archivedName = "archived_qits-foo-service"
+	k.call(t, "PUT", base+repoB, k.system,
+		`{"projectId":"`+project+`","projectSlug":"qits","name":"`+archivedName+`","archived":true,"names":["`+archivedName+`"],"namesRevision":1}`,
+		http.StatusOK)
+	for _, n := range []string{archivedName, archivedName + ".git"} {
+		raw := k.call(t, "GET", "/githost/api/projects/qits/repositories/"+n, k.system, "", http.StatusOK)
+		var v struct{ RepositoryID string }
+		_ = json.Unmarshal([]byte(raw), &v)
+		got := one(t, raw)
+		if v.RepositoryID != repoB || got.ID != repoB || !got.Archived || *got.Name != archivedName {
+			t.Fatalf("archived by name %s: %s", n, raw)
+		}
+	}
 }
 
 // A rename is a whole row with the new name and a newer names revision; an
