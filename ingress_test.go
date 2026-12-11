@@ -164,16 +164,35 @@ func basic(user, password string) string {
 	return "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+password))
 }
 
+// gitDeadline bounds one git command, far below the package timeout, so a
+// stalled transfer names itself (qits-3763).
+const gitDeadline = 2 * time.Minute
+
 // gitAs runs git in dir with an Authorization header, trusting the test
 // certificate. Over TLS git negotiates HTTP/2.
+//
+// http.postBuffer holds a push body up to 16 MiB in memory and sends it with
+// a Content-Length (qits-3763). A larger push streams it with no length, and
+// git before 2.44 with libcurl before 8.2.1 (the build images' 2.39 and 7.88)
+// can deadlock there over HTTP/2: curl asks for more body after git's EOF and
+// git blocks reading a pipe that never fills ("remote-curl: avoid hang if curl
+// asks for more data after eof"). The 3 MB push still crosses the gate.
 func gitAs(t *testing.T, dir, authorization string, args ...string) {
 	t.Helper()
 	full := append([]string{"-C", dir, "-c", "http.sslVerify=false", "-c", "http.version=HTTP/2",
+		"-c", "http.postBuffer=16777216",
 		"-c", "http.extraHeader=Authorization: " + authorization,
 		"-c", "user.name=t", "-c", "user.email=t@t"}, args...)
-	cmd := exec.Command("git", full...)
+	ctx, cancel := context.WithTimeout(context.Background(), gitDeadline)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", full...)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-	if out, err := cmd.CombinedOutput(); err != nil {
+	cmd.WaitDelay = 5 * time.Second
+	out, err := cmd.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("git %v: no answer within %s\n%s", args, gitDeadline, out)
+	}
+	if err != nil {
 		t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
 }
