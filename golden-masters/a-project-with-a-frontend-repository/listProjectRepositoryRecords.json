@@ -1,0 +1,102 @@
+{
+  "repositories": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "contract-frontend",
+      "backupUrl": null,
+      "mainBranch": "main",
+      "archetype": "FRONTEND",
+      "component": "contract",
+      "projectId": "00000000-0000-4000-8000-000000000001",
+      "lastBackup": null,
+      "cloneUrl": "https://githost.example.test/git/contract/contract-frontend",
+      "projectSlug": "contract",
+      "shortSlug": null,
+      "archived": false,
+      "configWarning": null,
+      "names": [
+        "contract-frontend"
+      ],
+      "namesRevision": 1
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "contract-qits",
+      "backupUrl": null,
+      "mainBranch": "main",
+      "archetype": "PROJECT",
+      "component": null,
+      "projectId": "00000000-0000-4000-8000-000000000001",
+      "lastBackup": null,
+      "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
+      "projectSlug": "contract",
+      "shortSlug": null,
+      "archived": false,
+      "configWarning": null,
+      "names": [
+        "contract-qits"
+      ],
+      "namesRevision": 1
+    }
+  ],
+  "entries": [
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000002",
+        "name": "contract-frontend",
+        "backupUrl": null,
+        "mainBranch": "main",
+        "archetype": "FRONTEND",
+        "component": "contract",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "lastBackup": null,
+        "cloneUrl": "https://githost.example.test/git/contract/contract-frontend",
+        "projectSlug": "contract",
+        "shortSlug": null,
+        "archived": false,
+        "configWarning": null,
+        "names": [
+          "contract-frontend"
+        ],
+        "namesRevision": 1
+      },
+      "declared": true
+    },
+    {
+      "repository": {
+        "id": "00000000-0000-4000-8000-000000000003",
+        "name": "contract-qits",
+        "backupUrl": null,
+        "mainBranch": "main",
+        "archetype": "PROJECT",
+        "component": null,
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "lastBackup": null,
+        "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
+        "projectSlug": "contract",
+        "shortSlug": null,
+        "archived": false,
+        "configWarning": null,
+        "names": [
+          "contract-qits"
+        ],
+        "namesRevision": 1
+      },
+      "declared": true
+    }
+  ],
+  "wrapper": {
+    "repositoryId": "00000000-0000-4000-8000-000000000003",
+    "branch": "main",
+    "entries": [
+      {
+        "path": "components/contract/contract-frontend",
+        "name": "contract-frontend",
+        "component": "contract",
+        "url": "../contract-frontend.git",
+        "branch": null,
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      }
+    ]
+  }
+}

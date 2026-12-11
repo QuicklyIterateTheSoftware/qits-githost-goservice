@@ -341,6 +341,38 @@ func (s *states) handlers() map[string]func() params {
 			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID,
 				"repositoryId": ciID, "undeclaredRepositoryId": oldID, "adoptRepositoryId": adoptID}
 		},
+		// Exists for qits-3753: the landing app's docs reader hands
+		// @routes/contract-frontend off to the project's contract-frontend
+		// repository, which the project's repository records must list.
+		"a project with a frontend repository": func() params {
+			project, wrapperID, frontendID := uuid(), uuid(), uuid()
+			s.create(frontendID)
+			fe := s.env.Deps.Repos.Open(frontendID)
+			c := testkit.Commit(s.t, fe, "", testkit.Text(map[string]string{"README.md": "# Frontend\n",
+				".config/qits/repository.yml": "repository:\n  archetype: FRONTEND\n"}), nil, "feat(contract-1): seed\n")
+			testkit.SetRef(s.t, fe, "refs/heads/main", c)
+			const frontendPath = "components/contract/contract-frontend"
+			modules := "[submodule \"contract-frontend\"]\n\tpath = " + frontendPath + "\n\turl = ../contract-frontend.git\n"
+			s.create(wrapperID)
+			w := s.env.Deps.Repos.Open(wrapperID)
+			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": modules}), map[string]string{frontendPath: c},
+				"feat(contract-1): pin the frontend\n")
+			testkit.SetRef(s.t, w, "refs/heads/main", wc)
+			for _, r := range []struct{ id, name, archetype, component string }{
+				{wrapperID, "contract-qits", "PROJECT", ""},
+				{frontendID, "contract-frontend", "FRONTEND", "contract"},
+			} {
+				in := repositories.Input{ProjectID: project, ProjectSlug: "contract", Name: ptr(r.name), MainBranch: ptr("main"),
+					Archetype: ptr(r.archetype), Names: []string{r.name}, NamesRevision: 1}
+				if r.component != "" {
+					in.Component = ptr(r.component)
+				}
+				if _, err := s.rows().Upsert(context.Background(), r.id, in); err != nil {
+					s.t.Fatal(err)
+				}
+			}
+			return params{"projectId": project, "projectSlug": "contract", "wrapperRepositoryId": wrapperID, "repositoryId": frontendID}
+		},
 		// A project this host holds nothing of yet (qits-3387): its wrapper
 		// is the first repository it gets.
 		"a new project": func() params {

@@ -57,6 +57,32 @@
       ]
     },
     {
+      "name": "a project with a frontend repository",
+      "slug": "a-project-with-a-frontend-repository",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "wrapperRepositoryId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listProjectRepositoryRecords",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectId}/repositories",
+          "status": 200,
+          "file": "a-project-with-a-frontend-repository/listProjectRepositoryRecords.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a project with a wrapper repository",
       "slug": "a-project-with-a-wrapper-repository",
       "params": {
