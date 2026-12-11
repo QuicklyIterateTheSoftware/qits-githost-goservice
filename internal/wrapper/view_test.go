@@ -31,23 +31,27 @@ func TestReadConfigReadsTheRepositorysOwnStatement(t *testing.T) {
 		t.Fatalf("no file: %+v %v", cfg, err)
 	}
 	commit("daemon", "version: 1\nrepository:\n  archetype: daemon\n  archived: true\n")
-	if cfg, err := ReadConfig(ctx, r, "daemon"); err != nil || !cfg.Found || *cfg.Archetype != "DAEMON" || !cfg.Archived {
+	if cfg, err := ReadConfig(ctx, r, "daemon"); err != nil || !cfg.Found || *cfg.Archetype != "DAEMON" {
 		t.Fatalf("daemon: %+v %v", cfg, err)
 	}
 	commit("template", string(Template(RepositoryTemplate).Files[ConfigPath]))
-	if cfg, err := ReadConfig(ctx, r, "template"); err != nil || !cfg.Found || cfg.Archetype != nil || cfg.Archived {
+	if cfg, err := ReadConfig(ctx, r, "template"); err != nil || !cfg.Found || cfg.Archetype != nil {
 		t.Fatalf("template: %+v %v", cfg, err)
 	}
 	commit("dashed", "repository:\n  archetype: service-template\n")
 	if cfg, _ := ReadConfig(ctx, r, "dashed"); *cfg.Archetype != "SERVICE_TEMPLATE" {
 		t.Fatalf("dashed: %+v", cfg)
 	}
+	// Legacy repository.archived keys (even non-boolean) are ignored without error.
+	commit("legacy-archived", "repository:\n  archetype: service\n  archived: maybe\n")
+	if cfg, err := ReadConfig(ctx, r, "legacy-archived"); err != nil || !cfg.Found || *cfg.Archetype != "SERVICE" {
+		t.Fatalf("legacy-archived: %+v %v", cfg, err)
+	}
 	for branch, content := range map[string]string{
 		"broken":  "repository: [\n",
 		"unknown": "repository:\n  archetype: WIDGET\n",
 		"wrapper": "repository:\n  archetype: project\n",
 		"agents":  "repository:\n  archetype: agent_config\n",
-		"typed":   "repository:\n  archived: maybe\n",
 	} {
 		commit(branch, content)
 		if _, err := ReadConfig(ctx, r, branch); !errors.Is(err, ErrConfig) {

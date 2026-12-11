@@ -309,7 +309,7 @@ func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (string, err
 }
 
 const setRepositoryCatalog = `-- name: SetRepositoryCatalog :execrows
-update repository set component = $2, archetype = $3, archived = $4, backup_url = $5, config_warning = $6,
+update repository set component = $2, archetype = $3, backup_url = $4, config_warning = $5,
     updated_at = now()
 where id = $1
 `
@@ -318,7 +318,6 @@ type SetRepositoryCatalogParams struct {
 	ID            string
 	Component     pgtype.Text
 	Archetype     pgtype.Text
-	Archived      bool
 	BackupUrl     pgtype.Text
 	ConfigWarning pgtype.Text
 }
@@ -329,7 +328,6 @@ func (q *Queries) SetRepositoryCatalog(ctx context.Context, arg SetRepositoryCat
 		arg.ID,
 		arg.Component,
 		arg.Archetype,
-		arg.Archived,
 		arg.BackupUrl,
 		arg.ConfigWarning,
 	)

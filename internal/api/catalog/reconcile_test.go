@@ -106,11 +106,11 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 	lines := byPath(t, r)
 	ci := lines[ciPath]
 	if ci.Outcome != "COMPONENT_UPDATED" || val(ci.Archetype) != "DAEMON" || val(ci.Component) != "qits-ci" ||
-		!strings.Contains(val(ci.Warning), "declares archetype DAEMON; the row carried SERVICE") || !strings.Contains(val(ci.Warning), "archives") {
+		!strings.Contains(val(ci.Warning), "declares archetype DAEMON; the row carried SERVICE") || strings.Contains(val(ci.Warning), "archives") {
 		t.Fatalf("ci %+v %s", ci, val(ci.Warning))
 	}
 	row := k.get(t, ciID)
-	if *row.Archetype != "DAEMON" || *row.Component != "qits-ci" || !row.Archived || *row.BackupURL != "https://forge.test/org/qits-ci-service.git" {
+	if *row.Archetype != "DAEMON" || *row.Component != "qits-ci" || row.Archived || row.ConfigWarning != nil || *row.BackupURL != "https://forge.test/org/qits-ci-service.git" {
 		t.Fatalf("ci row %+v", row)
 	}
 	if _, err := k.rows().Get(ctx, "qits-x-service"); err == nil {
@@ -140,21 +140,22 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 		t.Fatalf("undeclared %+v", u)
 	}
 
-	// The second pass keeps what the first one wrote; a changed backup url
-	// and a repository that no longer archives itself are applied.
-	if _, err := k.env.Deps.DB.Exec(ctx, "update repository set backup_url = 'https://old/x.git' where id = $1", ciID); err != nil {
+	// The second pass keeps what the first one wrote; a changed backup url is
+	// applied, and the catalog's archived flag stays untouched regardless of
+	// .config/qits/repository.yml.
+	if _, err := k.env.Deps.DB.Exec(ctx, "update repository set backup_url = 'https://old/x.git', archived = true where id = $1", ciID); err != nil {
 		t.Fatal(err)
 	}
-	k.commitOn(t, ciID, map[string]string{wrapper.ConfigPath: "repository:\n  archetype: DAEMON\n"}, nil)
+	k.commitOn(t, ciID, map[string]string{wrapper.ConfigPath: "repository:\n  archetype: DAEMON\n  archived: false\n"}, nil)
 	lines = byPath(t, k.reconcile(t))
-	if l := lines[ciPath]; l.Outcome != "SYNC_TARGET_UPDATED" || !strings.Contains(val(l.Warning), "no longer archives") {
+	if l := lines[ciPath]; l.Outcome != "SYNC_TARGET_UPDATED" || l.Warning != nil {
 		t.Fatalf("ci again %+v %s", l, val(l.Warning))
 	}
 	if l := lines["components/qits-x/qits-x-service"]; l.Outcome != "SKIPPED" {
 		t.Fatalf("x again %+v", l)
 	}
-	if l := lines[ciPath]; k.get(t, ciID).Archived || l.Archetype == nil {
-		t.Fatal("archived stayed")
+	if l := lines[ciPath]; !k.get(t, ciID).Archived || l.Archetype == nil {
+		t.Fatal("reconcile overwrote archived")
 	}
 	if l := byPath(t, k.reconcile(t))[ciPath]; l.Outcome != "KEPT" || l.Warning != nil {
 		t.Fatalf("ci third %+v", l)

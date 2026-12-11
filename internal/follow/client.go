@@ -33,6 +33,7 @@ type Repository struct {
 	Archetype  *string     `json:"archetype"`
 	Component  *string     `json:"component"`
 	ProjectID  string      `json:"projectId"`
+	Archived   bool        `json:"archived"`
 	LastBackup *LastBackup `json:"lastBackup"`
 }
 

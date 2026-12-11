@@ -39,11 +39,11 @@ func TestRepositoryWriteQueries(t *testing.T) {
 	n, err = q.SetRepositoryMainBranch(ctx, store.SetRepositoryMainBranchParams{ID: "r1", MainBranch: txt("trunk")})
 	count("main branch", n, err)
 	n, err = q.SetRepositoryCatalog(ctx, store.SetRepositoryCatalogParams{ID: "r1", Component: txt("c"), Archetype: txt("DAEMON"),
-		Archived: true, BackupUrl: txt("https://b"), ConfigWarning: txt("w")})
+		BackupUrl: txt("https://b"), ConfigWarning: txt("w")})
 	count("catalog", n, err)
 	r, _ := q.GetRepository(ctx, "r1")
 	if r.Name.String != "a" || r.MainBranch.String != "trunk" || r.Component.String != "c" || r.Archetype.String != "DAEMON" ||
-		!r.Archived || r.BackupUrl.String != "https://b" || r.ConfigWarning.String != "w" {
+		r.Archived || r.BackupUrl.String != "https://b" || r.ConfigWarning.String != "w" {
 		t.Fatalf("%+v", r)
 	}
 	for _, s := range []struct{ id, slug string }{{"r1", "qzzz"}, {"r2", "qaaa"}} {
