@@ -44,6 +44,10 @@ func Register(mux app.Mux, d *app.Deps) {
 	if d.Egress != nil {
 		resolveEgress = d.Egress.Resolve
 	}
+	var egressToken func(context.Context) (string, error)
+	if d.Forge != nil && d.Forge.Egress != nil {
+		egressToken = d.Forge.Egress.Token
+	}
 	peers := archive.Peers{
 		Deployments: &archive.DeploymentsClient{URL: d.Config.DeploymentsURL, HTTP: d.PeerHTTP},
 		Releases:    &archive.ReleaseClient{URL: d.Config.ReleaseURL, HTTP: d.PeerHTTP},
@@ -52,6 +56,7 @@ func Register(mux app.Mux, d *app.Deps) {
 		BackupRenamer: &archive.GitHubTwinRenamer{
 			Credentials:   creds,
 			PeerHTTP:      d.PeerHTTP,
+			EgressToken:   egressToken,
 			ResolveEgress: resolveEgress,
 			Log:           d.Log,
 		},

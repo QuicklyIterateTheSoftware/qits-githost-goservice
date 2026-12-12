@@ -213,17 +213,6 @@ func TestGitHubTwinRenamer(t *testing.T) {
 	}
 }
 
-type bearerTransport struct {
-	base  http.RoundTripper
-	token string
-}
-
-func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	clone := req.Clone(req.Context())
-	clone.Header.Set("Authorization", "Bearer "+b.token)
-	return b.base.RoundTrip(clone)
-}
-
 func TestGitHubTwinRenamerViaEgressAndFallback(t *testing.T) {
 	ctx := context.Background()
 	const (
@@ -253,12 +242,12 @@ func TestGitHubTwinRenamerViaEgressAndFallback(t *testing.T) {
 	}))
 	defer egressSrv.Close()
 
-	peerClient := &http.Client{Transport: bearerTransport{base: egressSrv.Client().Transport, token: serviceToken}}
-
-	// No git-credentials file on disk; egress route handles rename & idempotent probe.
+	// No git-credentials file on disk; egress route handles rename & idempotent probe
+	// using EgressToken over plain HTTP (matching http://<env>-qits-egress-goservice:8081).
 	renamer := &archive.GitHubTwinRenamer{
 		Credentials: filepath.Join(t.TempDir(), "does-not-exist"),
-		PeerHTTP:    peerClient,
+		HTTP:        egressSrv.Client(),
+		EgressToken: func(context.Context) (string, error) { return serviceToken, nil },
 		ResolveEgress: func(_ context.Context, pid, targetURL string) (string, bool) {
 			if pid == projectID && strings.HasPrefix(targetURL, "https://api.github.com/") {
 				return egressSrv.URL + "/project-" + pid + "-github-api" + strings.TrimPrefix(targetURL, "https://api.github.com"), true
@@ -303,7 +292,7 @@ func TestGitHubTwinRenamerViaEgressAndFallback(t *testing.T) {
 		Credentials: credFile,
 		APIBase:     directSrv.URL,
 		HTTP:        directSrv.Client(),
-		PeerHTTP:    peerClient,
+		EgressToken: func(context.Context) (string, error) { return serviceToken, nil },
 		ResolveEgress: func(context.Context, string, string) (string, bool) {
 			return "", false
 		},

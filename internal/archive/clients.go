@@ -393,10 +393,14 @@ type GitHubTwinRenamer struct {
 	Credentials string
 	// APIBase overrides https://api.github.com in tests.
 	APIBase string
-	// HTTP overrides the HTTP client used for direct GitHub calls in tests.
+	// HTTP overrides the HTTP client used for direct GitHub calls and plain-HTTP
+	// qits-egress-goservice gateway calls.
 	HTTP *http.Client
-	// PeerHTTP sends authenticated service-to-service requests to qits-egress-goservice.
+	// PeerHTTP is used as a fallback when EgressToken is nil.
 	PeerHTTP *http.Client
+	// EgressToken mints the service's OIDC bearer for plain-HTTP qits-egress-goservice
+	// gateway calls (httpx.NewClient strips Authorization on http:// origins).
+	EgressToken func(context.Context) (string, error)
 	// ResolveEgress maps (projectID, targetURL) to a qits-egress-goservice gateway URL.
 	ResolveEgress func(ctx context.Context, projectID, targetURL string) (string, bool)
 	Log           *slog.Logger
@@ -446,7 +450,16 @@ func (r *GitHubTwinRenamer) Rename(ctx context.Context, projectID, currentBackup
 	var token string
 	var client *http.Client
 	if useEgress {
-		client = httpClient(r.PeerHTTP, 15*time.Second)
+		if r.EgressToken != nil {
+			var err error
+			token, err = r.EgressToken(ctx)
+			if err != nil {
+				return "", fmt.Errorf("could not obtain service token for egress rename: %w", err)
+			}
+			client = httpClient(r.HTTP, 15*time.Second)
+		} else {
+			client = httpClient(r.PeerHTTP, 15*time.Second)
+		}
 	} else {
 		var err error
 		token, err = readGitHubToken(r.Credentials)
