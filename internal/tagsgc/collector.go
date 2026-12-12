@@ -354,7 +354,7 @@ func (c *Collector) deleteOnHost(ctx context.Context, x row, tags []string, obje
 
 // twinTags lists the twin's tags.
 func (c *Collector) twinTags(ctx context.Context, x row) ([]TwinTag, error) {
-	refs, err := c.Git.LsRemote(ctx, x.bare.Dir, x.twin, "refs/tags/*")
+	refs, err := c.Git.LsRemoteForProject(ctx, x.repo.ProjectID, x.bare.Dir, x.twin, "refs/tags/*")
 	if errors.Is(err, forge.ErrTarget) {
 		return nil, errors.New("the stored backup url is not one this host pushes to")
 	}
@@ -387,15 +387,16 @@ func (c *Collector) deleteOnTwin(ctx context.Context, x row, tags map[string]str
 	gone := map[string]bool{}
 	for start := 0; start < len(names); start += batch {
 		part := names[start:min(start+batch, len(names))]
-		args := []string{"push", "--porcelain"}
+		before := []string{"push", "--porcelain"}
 		for _, t := range part {
-			args = append(args, "--force-with-lease=refs/tags/"+t+":"+tags[t])
+			before = append(before, "--force-with-lease=refs/tags/"+t+":"+tags[t])
 		}
-		args = append(args, "--end-of-options", x.twin)
+		before = append(before, "--end-of-options")
+		after := make([]string, 0, len(part))
 		for _, t := range part {
-			args = append(args, ":refs/tags/"+t)
+			after = append(after, ":refs/tags/"+t)
 		}
-		out, err := c.Git.Run(ctx, x.bare.Dir, args...)
+		out, err := c.Git.RunRemote(ctx, x.repo.ProjectID, x.bare.Dir, x.twin, before, after...)
 		confirmed := confirmedDeletions(out)
 		for t := range confirmed {
 			gone[t] = true

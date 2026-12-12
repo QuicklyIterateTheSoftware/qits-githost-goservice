@@ -78,7 +78,7 @@ type fakeRenamer struct {
 	calls []string
 }
 
-func (f *fakeRenamer) Rename(_ context.Context, currentURL, newName string) (string, error) {
+func (f *fakeRenamer) Rename(_ context.Context, _, currentURL, newName string) (string, error) {
 	f.calls = append(f.calls, currentURL+"->"+newName)
 	if f.err != nil {
 		return "", f.err

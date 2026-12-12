@@ -171,7 +171,9 @@ func TestClassify(t *testing.T) {
 		"fatal: could not read Username for 'https://x': terminal prompts disabled":     forge.AuthRequired,
 		"fatal: Authentication failed for 'https://x/'":                                 forge.AuthRequired,
 		"remote: HTTP Basic: Access denied":                                             forge.AuthRequired,
+		"The requested URL returned error: 401":                                         forge.AuthRequired,
 		"The requested URL returned error: 403":                                         forge.AuthRequired,
+		"The requested URL returned error: 502":                                         forge.Failed,
 		"remote: Repository not found.\nfatal: repository 'https://x/a.git/' not found": forge.AuthRequired,
 		"fatal: unable to access 'x': Could not resolve host: x":                        forge.Unreachable,
 		"Failed to connect to x port 443: Connection refused":                           forge.Unreachable,
@@ -232,25 +234,25 @@ func TestTwinCheck(t *testing.T) {
 	store(t, g, f)
 	ctx := context.Background()
 	check := &forge.TwinCheck{Git: g, Enabled: true}
-	if err := check.Admit(ctx, twin, "a"); err != nil {
+	if err := check.Admit(ctx, "", twin, "a"); err != nil {
 		t.Fatalf("an existing twin: %v", err)
 	}
-	if err := check.Admit(ctx, "", "a"); err != nil {
+	if err := check.Admit(ctx, "", "", "a"); err != nil {
 		t.Fatalf("no twin: %v", err)
 	}
-	err := check.Admit(ctx, f.URL+"/org/missing.git", "missing")
+	err := check.Admit(ctx, "", f.URL+"/org/missing.git", "missing")
 	if err == nil || !strings.Contains(err.Error(), "does not answer") || !strings.Contains(err.Error(), "../missing.git") ||
 		strings.Contains(err.Error(), secret) {
 		t.Fatalf("a missing twin: %v", err)
 	}
-	if err := check.Admit(ctx, "https://user:pw@forge.test/a.git", "a"); err == nil || !strings.Contains(err.Error(), "not one this host pushes to") {
+	if err := check.Admit(ctx, "", "https://user:pw@forge.test/a.git", "a"); err == nil || !strings.Contains(err.Error(), "not one this host pushes to") {
 		t.Fatalf("a url with credentials: %v", err)
 	}
-	if err := (&forge.TwinCheck{Git: g}).Admit(ctx, f.URL+"/org/missing.git", "missing"); err != nil {
+	if err := (&forge.TwinCheck{Git: g}).Admit(ctx, "", f.URL+"/org/missing.git", "missing"); err != nil {
 		t.Fatalf("backups off: %v", err)
 	}
 	f.Close()
-	if err := (&forge.TwinCheck{Git: g, Enabled: true, Timeout: time.Second}).Admit(ctx, twin, "a"); err == nil {
+	if err := (&forge.TwinCheck{Git: g, Enabled: true, Timeout: time.Second}).Admit(ctx, "", twin, "a"); err == nil {
 		t.Fatal("a forge that is down admitted the twin")
 	}
 }

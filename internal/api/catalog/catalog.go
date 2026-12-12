@@ -48,7 +48,7 @@ const maxBody = 64 << 10
 type Twins interface {
 	// Admit returns nil when url may be stored; its error is the refusal
 	// a person reads.
-	Admit(ctx context.Context, url, name string) error
+	Admit(ctx context.Context, projectID, url, name string) error
 }
 
 type api struct {

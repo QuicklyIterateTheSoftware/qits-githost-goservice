@@ -177,38 +177,139 @@ func TestGitHubTwinRenamer(t *testing.T) {
 	renamer := &archive.GitHubTwinRenamer{Credentials: credFile, APIBase: srv.URL, HTTP: srv.Client()}
 
 	// Non-GitHub URL untouched.
-	u, err := renamer.Rename(ctx, "https://gitlab.example.com/org/repo.git", "archived_repo")
+	u, err := renamer.Rename(ctx, "", "https://gitlab.example.com/org/repo.git", "archived_repo")
 	if err != nil || u != "https://gitlab.example.com/org/repo.git" || len(calls) != 0 {
 		t.Fatalf("non-github: %q %v %v", u, err, calls)
 	}
 
 	// GitHub URL with .git suffix preserved.
-	u, err = renamer.Rename(ctx, "https://github.com/org/old-repo.git", "archived_old-repo")
+	u, err = renamer.Rename(ctx, "", "https://github.com/org/old-repo.git", "archived_old-repo")
 	if err != nil || u != "https://github.com/org/archived_old-repo.git" {
 		t.Fatalf("with .git: %q %v", u, err)
 	}
 
 	// GitHub URL without .git suffix preserved.
-	u, err = renamer.Rename(ctx, "https://github.com/org/old-repo", "archived_old-repo")
+	u, err = renamer.Rename(ctx, "", "https://github.com/org/old-repo", "archived_old-repo")
 	if err != nil || u != "https://github.com/org/archived_old-repo" {
 		t.Fatalf("without .git: %q %v", u, err)
 	}
 
 	// 404 on PATCH + 200 on probe -> idempotent success.
-	u, err = renamer.Rename(ctx, "https://github.com/org/already-done.git", "archived_already-done")
+	u, err = renamer.Rename(ctx, "", "https://github.com/org/already-done.git", "archived_already-done")
 	if err != nil || u != "https://github.com/org/archived_already-done.git" {
 		t.Fatalf("idempotent probe: %q %v", u, err)
 	}
 
 	// 404 on PATCH + 404 on probe -> error (and never leaks token).
-	_, err = renamer.Rename(ctx, "https://github.com/org/missing.git", "archived_missing")
+	_, err = renamer.Rename(ctx, "", "https://github.com/org/missing.git", "archived_missing")
 	if err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatalf("missing repo error: %v", err)
 	}
 
 	// Missing credential file -> error.
 	noCreds := &archive.GitHubTwinRenamer{Credentials: filepath.Join(t.TempDir(), "absent"), APIBase: srv.URL, HTTP: srv.Client()}
-	if _, err := noCreds.Rename(ctx, "https://github.com/org/old-repo.git", "archived_old-repo"); err == nil {
+	if _, err := noCreds.Rename(ctx, "", "https://github.com/org/old-repo.git", "archived_old-repo"); err == nil {
 		t.Fatal("expected error when credential missing")
+	}
+}
+
+type bearerTransport struct {
+	base  http.RoundTripper
+	token string
+}
+
+func (b bearerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Header.Set("Authorization", "Bearer "+b.token)
+	return b.base.RoundTrip(clone)
+}
+
+func TestGitHubTwinRenamerViaEgressAndFallback(t *testing.T) {
+	ctx := context.Background()
+	const (
+		projectID    = "0190a5b0-0000-7000-8000-0000000000aa"
+		serviceToken = "service-oidc-token-for-egress"
+		githubPAT    = "ghp_fallback_pat_token"
+	)
+
+	var egressCalls []string
+	egressSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+serviceToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		egressCalls = append(egressCalls, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/project-"+projectID+"-github-api/repos/org/old-repo":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"name":"archived_old-repo"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/project-"+projectID+"-github-api/repos/org/already-done":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/project-"+projectID+"-github-api/repos/org/archived_already-done":
+			w.WriteHeader(http.StatusOK)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer egressSrv.Close()
+
+	peerClient := &http.Client{Transport: bearerTransport{base: egressSrv.Client().Transport, token: serviceToken}}
+
+	// No git-credentials file on disk; egress route handles rename & idempotent probe.
+	renamer := &archive.GitHubTwinRenamer{
+		Credentials: filepath.Join(t.TempDir(), "does-not-exist"),
+		PeerHTTP:    peerClient,
+		ResolveEgress: func(_ context.Context, pid, targetURL string) (string, bool) {
+			if pid == projectID && strings.HasPrefix(targetURL, "https://api.github.com/") {
+				return egressSrv.URL + "/project-" + pid + "-github-api" + strings.TrimPrefix(targetURL, "https://api.github.com"), true
+			}
+			return "", false
+		},
+	}
+
+	u, err := renamer.Rename(ctx, projectID, "https://github.com/org/old-repo.git", "archived_old-repo")
+	if err != nil || u != "https://github.com/org/archived_old-repo.git" {
+		t.Fatalf("egress rename: %q %v", u, err)
+	}
+	u, err = renamer.Rename(ctx, projectID, "https://github.com/org/already-done.git", "archived_already-done")
+	if err != nil || u != "https://github.com/org/archived_already-done.git" {
+		t.Fatalf("egress idempotent probe: %q %v", u, err)
+	}
+	if len(egressCalls) != 3 {
+		t.Fatalf("unexpected egress calls: %v", egressCalls)
+	}
+
+	// Fallback to git-credentials when ResolveEgress returns false.
+	credFile := filepath.Join(t.TempDir(), "git-credentials")
+	if err := os.WriteFile(credFile, []byte("https://x-access-token:"+githubPAT+"@github.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	directHit := false
+	directSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+githubPAT {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPatch && r.URL.Path == "/repos/org/fallback-repo" {
+			directHit = true
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer directSrv.Close()
+
+	fallbackRenamer := &archive.GitHubTwinRenamer{
+		Credentials: credFile,
+		APIBase:     directSrv.URL,
+		HTTP:        directSrv.Client(),
+		PeerHTTP:    peerClient,
+		ResolveEgress: func(context.Context, string, string) (string, bool) {
+			return "", false
+		},
+	}
+	u, err = fallbackRenamer.Rename(ctx, projectID, "https://github.com/org/fallback-repo.git", "archived_fallback-repo")
+	if err != nil || u != "https://github.com/org/archived_fallback-repo.git" || !directHit {
+		t.Fatalf("fallback rename: u=%q err=%v directHit=%v", u, err, directHit)
 	}
 }

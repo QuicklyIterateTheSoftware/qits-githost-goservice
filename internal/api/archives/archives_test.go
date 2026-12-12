@@ -100,7 +100,7 @@ func (f *fakeArtifacts) Purge(_ context.Context, app, repo string) (int, error) 
 
 type noopRenamer struct{}
 
-func (noopRenamer) Rename(_ context.Context, u, _ string) (string, error) { return u, nil }
+func (noopRenamer) Rename(_ context.Context, _, u, _ string) (string, error) { return u, nil }
 
 type kit struct {
 	env       *testkit.Env

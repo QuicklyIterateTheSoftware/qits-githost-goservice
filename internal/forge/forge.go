@@ -29,6 +29,14 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
+// EgressConfig routes forge git calls through qits-egress-goservice when a
+// project wrapper declares a matching egress route.
+type EgressConfig struct {
+	BaseURL string                                                        // e.g. http://dev-qits-egress-goservice:8081
+	Token   func(context.Context) (string, error)                         // service OIDC bearer
+	Resolve func(ctx context.Context, projectID, targetURL string) (string, bool)
+}
+
 // Git runs git verbs against a forge.
 type Git struct {
 	// Bin is the git binary.
@@ -40,6 +48,8 @@ type Git struct {
 	Protocols string
 	// Timeout bounds one call; zero is two minutes.
 	Timeout time.Duration
+	// Egress optionally routes project-scoped git calls through qits-egress-goservice.
+	Egress *EgressConfig
 }
 
 // ErrTarget is a url git is not handed: not a plain url on an allowed
@@ -150,6 +160,81 @@ func (g *Git) Command(ctx context.Context, gitDir string, interactive bool, args
 // gitDir "" runs it outside any repository, in an empty scratch directory.
 // A non-zero exit is a *Failure.
 func (g *Git) Run(ctx context.Context, gitDir string, args ...string) (string, error) {
+	return g.runWithEnv(ctx, gitDir, g.Env(false), "", args...)
+}
+
+// RunRemote validates rawURL with Check and runs git in gitDir with beforeURL,
+// the target remote URL, and afterURL. When Egress is configured, projectID is
+// non-empty, and a project egress route matches rawURL, git connects to the
+// egress gateway URL with the service OIDC bearer instead of git-credentials,
+// and the bearer is scrubbed from any captured output or error.
+func (g *Git) RunRemote(ctx context.Context, projectID, gitDir, rawURL string, beforeURL []string, afterURL ...string) (string, error) {
+	if err := g.Check(rawURL); err != nil {
+		return "", err
+	}
+	if g.Egress != nil && g.Egress.Resolve != nil && strings.TrimSpace(projectID) != "" {
+		if gatewayURL, ok := g.Egress.Resolve(ctx, projectID, rawURL); ok {
+			return g.runViaEgress(ctx, gitDir, gatewayURL, beforeURL, afterURL...)
+		}
+	}
+	args := make([]string, 0, len(beforeURL)+1+len(afterURL))
+	args = append(args, beforeURL...)
+	args = append(args, rawURL)
+	args = append(args, afterURL...)
+	return g.Run(ctx, gitDir, args...)
+}
+
+func (g *Git) runViaEgress(ctx context.Context, gitDir, gatewayURL string, beforeURL []string, afterURL ...string) (string, error) {
+	u, err := url.Parse(gatewayURL)
+	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
+		(!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) {
+		return "", errors.New("forge: invalid egress gateway url")
+	}
+	if g.Egress == nil || g.Egress.Token == nil {
+		return "", errors.New("forge: egress token source is not configured")
+	}
+	bearer, err := g.Egress.Token(ctx)
+	if err != nil {
+		return "", fmt.Errorf("forge: could not acquire egress bearer token: %w", err)
+	}
+	if strings.TrimSpace(bearer) == "" {
+		return "", errors.New("forge: egress token source returned an empty bearer token")
+	}
+	if strings.ContainsAny(bearer, "\r\n\x00") {
+		return "", errors.New("forge: egress bearer token contains invalid characters")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	origin := scheme + "://" + u.Host
+	args := make([]string, 0, len(beforeURL)+1+len(afterURL))
+	args = append(args, beforeURL...)
+	args = append(args, gatewayURL)
+	args = append(args, afterURL...)
+	return g.runWithEnv(ctx, gitDir, g.egressEnv(origin, scheme, bearer), bearer, args...)
+}
+
+func (g *Git) egressEnv(origin, protocol, bearer string) []string {
+	var env []string
+	for _, kv := range gitrepo.BaseEnv() {
+		if strings.HasPrefix(kv, "SSH_ASKPASS=") ||
+			strings.HasPrefix(kv, "LC_ALL=") || strings.HasPrefix(kv, "LANG=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	config := [][2]string{
+		{"credential.helper", ""},
+		{"http.followRedirects", "false"},
+		{"http." + origin + ".extraHeader", "Authorization: Bearer " + bearer},
+	}
+	env = append(env, "LC_ALL=C", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL="+protocol,
+		"GIT_CONFIG_COUNT="+strconv.Itoa(len(config)))
+	for i, kv := range config {
+		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
+	}
+	return env
+}
+
+func (g *Git) runWithEnv(ctx context.Context, gitDir string, env []string, secret string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, g.timeout())
 	defer cancel()
 	var cmd *exec.Cmd
@@ -161,36 +246,49 @@ func (g *Git) Run(ctx context.Context, gitDir string, args ...string) (string, e
 		defer os.RemoveAll(scratch)
 		cmd = exec.CommandContext(ctx, g.Bin, args...)
 		cmd.Dir = scratch
-		cmd.Env = append(g.Env(false), "GIT_CEILING_DIRECTORIES="+filepath.Dir(scratch))
+		cmd.Env = append(env, "GIT_CEILING_DIRECTORIES="+filepath.Dir(scratch))
 	} else {
-		cmd = g.Command(ctx, gitDir, false, args...)
+		cmd = exec.CommandContext(ctx, g.Bin, args...)
+		cmd.Dir = gitDir
+		cmd.Env = append(env, "GIT_DIR="+gitDir)
 	}
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	err := cmd.Run()
+	captured := scrubSecret(out.String(), secret)
 	if err == nil {
-		return out.String(), nil
+		return captured, nil
 	}
 	code := -1
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		code = exit.ExitCode()
 	}
-	text := out.String()
+	text := captured
 	if ctx.Err() != nil {
 		text = strings.TrimSpace(text + "\nfatal: the forge did not answer within " + g.timeout().String())
 	}
-	return out.String(), &Failure{Verb: args[0], Code: code, Output: text}
+	return captured, &Failure{Verb: args[0], Code: code, Output: text}
+}
+
+func scrubSecret(s, secret string) string {
+	if secret == "" {
+		return s
+	}
+	return strings.ReplaceAll(s, secret, "[redacted]")
 }
 
 // LsRemote lists the twin's refs matching refs (every ref when none), from
 // the repository gitDir ("" for none).
 func (g *Git) LsRemote(ctx context.Context, gitDir, twin string, refs ...string) (map[string]string, error) {
-	if err := g.Check(twin); err != nil {
-		return nil, err
-	}
-	out, err := g.Run(ctx, gitDir, append([]string{"ls-remote", "--end-of-options", twin}, refs...)...)
+	return g.LsRemoteForProject(ctx, "", gitDir, twin, refs...)
+}
+
+// LsRemoteForProject lists the twin's refs matching refs (every ref when none),
+// routing through projectID's egress gateway route when declared.
+func (g *Git) LsRemoteForProject(ctx context.Context, projectID, gitDir, twin string, refs ...string) (map[string]string, error) {
+	out, err := g.RunRemote(ctx, projectID, gitDir, twin, []string{"ls-remote", "--end-of-options"}, refs...)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +321,7 @@ var authSignatures = []string{
 	"could not read Username",
 	"Authentication failed for",
 	"HTTP Basic: Access denied",
+	"The requested URL returned error: 401",
 	"The requested URL returned error: 403",
 }
 

@@ -80,6 +80,10 @@ type Config struct {
 	ReleaseURL     string
 	MaintenanceURL string
 	ArtifactsURL   string
+	// EgressURL is qits-egress-goservice's origin for project-scoped egress routes
+	// (QITS_GITHOST_EGRESS_URL, default http://<QITS_ENVIRONMENT>-qits-egress-goservice:8081
+	// when QITS_ENVIRONMENT is non-empty, else "").
+	EgressURL string
 }
 
 // TagGC configures the collection of release tags (qits-projects'
@@ -167,7 +171,8 @@ func (c Config) StateDir() string { return filepath.Join(c.DataDir, "state") }
 
 // Load reads the configuration from the environment.
 func Load() (Config, error) {
-	env := os.Getenv("QITS_ENVIRONMENT")
+	rawEnv := strings.TrimSpace(os.Getenv("QITS_ENVIRONMENT"))
+	env := rawEnv
 	if env == "" {
 		env = "dev"
 	}
@@ -233,6 +238,11 @@ func Load() (Config, error) {
 	c.ReleaseURL = origin(os.Getenv("QITS_RELEASE_URL"), "release", domain)
 	c.MaintenanceURL = origin(os.Getenv("QITS_MAINTENANCE_URL"), "maintenance", domain)
 	c.ArtifactsURL = origin(os.Getenv("QITS_ARTIFACTS_URL"), "artifacts", domain)
+	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_GITHOST_EGRESS_URL")), "/"); v != "" {
+		c.EgressURL = v
+	} else if rawEnv != "" {
+		c.EgressURL = fmt.Sprintf("http://%s-qits-egress-goservice:8081", rawEnv)
+	}
 	if c.Backup.Enabled, err = boolean("QITS_GITHOST_BACKUP_ENABLED", true); err != nil {
 		return c, err
 	}

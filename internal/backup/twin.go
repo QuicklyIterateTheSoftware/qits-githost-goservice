@@ -88,7 +88,7 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 	if ours == "" {
 		return Reset{}, refuse(http.StatusConflict, "no-main", "The git host holds no "+t.branch+"; there is nothing to back up.")
 	}
-	refs, err := s.Git.LsRemote(ctx, t.repo.Dir, t.url, mainRef)
+	refs, err := s.Git.LsRemoteForProject(ctx, t.row.ProjectID, t.repo.Dir, t.url, mainRef)
 	if err != nil {
 		return Reset{}, refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be read: "+forge.ShortDetail(err.Error()))
 	}
@@ -99,12 +99,12 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 			return Reset{}, err
 		}
 	}
-	args := []string{"push", "--atomic"}
+	before := []string{"push", "--atomic"}
 	if kind == UnrelatedReset {
-		args = append(args, "--force-with-lease="+mainRef+":"+twin)
+		before = append(before, "--force-with-lease="+mainRef+":"+twin)
 	}
-	args = append(args, "--end-of-options", t.url, ours+":"+mainRef, "refs/tags/*:refs/tags/*")
-	if _, err := s.Git.Run(ctx, t.repo.Dir, args...); err != nil {
+	before = append(before, "--end-of-options")
+	if _, err := s.Git.RunRemote(ctx, t.row.ProjectID, t.repo.Dir, t.url, before, ours+":"+mainRef, "refs/tags/*:refs/tags/*"); err != nil {
 		text := err.Error()
 		if strings.Contains(text, "stale info") || strings.Contains(text, "non-fast-forward") || strings.Contains(text, "fetch first") {
 			return Reset{}, refuse(http.StatusConflict, "twin-moved", "The twin moved since it was read at "+orNone(twin)+
@@ -146,7 +146,7 @@ func (s *Service) classify(ctx context.Context, t target, ours, twin string) (st
 		return "", err
 	}
 	defer sc.discard()
-	if _, err := s.Git.Run(ctx, sc.dir, "fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options", t.url,
+	if _, err := s.Git.RunRemote(ctx, t.row.ProjectID, sc.dir, t.url, []string{"fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options"},
 		"+refs/heads/"+t.branch+":refs/qits-probe/twin"); err != nil {
 		return "", refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be fetched: "+forge.ShortDetail(err.Error()))
 	}
@@ -289,7 +289,7 @@ func (s *Service) SyncStatus(ctx context.Context, id string) (Status, error) {
 	if local == "" {
 		return st, nil
 	}
-	refs, err := s.Git.LsRemote(ctx, t.repo.Dir, t.url, mainRef)
+	refs, err := s.Git.LsRemoteForProject(ctx, t.row.ProjectID, t.repo.Dir, t.url, mainRef)
 	if err != nil {
 		st.RemoteReachable = false
 		return st, nil
@@ -316,7 +316,7 @@ func (s *Service) count(ctx context.Context, t target, remote, local string) (ah
 		return nil, nil
 	}
 	defer sc.discard()
-	if _, err := s.Git.Run(ctx, sc.dir, "fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options", t.url,
+	if _, err := s.Git.RunRemote(ctx, t.row.ProjectID, sc.dir, t.url, []string{"fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options"},
 		"+refs/heads/"+t.branch+":refs/qits-probe/twin"); err != nil {
 		return nil, nil
 	}

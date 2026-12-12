@@ -109,7 +109,7 @@ type ArtifactsPurge interface {
 
 // BackupTwinRenamer renames an external backup twin repository when archiving/unarchiving.
 type BackupTwinRenamer interface {
-	Rename(ctx context.Context, currentBackupURL, newRepoName string) (string, error)
+	Rename(ctx context.Context, projectID, currentBackupURL, newRepoName string) (string, error)
 }
 
 // DeploymentsClient calls GET /deployments/api/repositories/{name}/active on qits-deployments.
@@ -384,23 +384,28 @@ func ParseGitHubHTTPS(rawURL string) (owner, repo string, hasGitSuffix, ok bool)
 	return m[1], m[2], hasGit, true
 }
 
-// GitHubTwinRenamer renames a GitHub HTTPS backup twin via the GitHub REST API
-// using the github.com token stored in git-credentials. Non-GitHub URLs are
-// returned untouched. The token is never logged.
+// GitHubTwinRenamer renames a GitHub HTTPS backup twin via the GitHub REST API,
+// routing through qits-egress-goservice when the project declares a matching
+// egress route, or falling back to the github.com token stored in git-credentials.
+// Non-GitHub URLs are returned untouched. Tokens are never logged.
 type GitHubTwinRenamer struct {
 	// Credentials is the path to <data dir>/credentials/git-credentials.
 	Credentials string
 	// APIBase overrides https://api.github.com in tests.
 	APIBase string
-	// HTTP overrides the HTTP client in tests.
+	// HTTP overrides the HTTP client used for direct GitHub calls in tests.
 	HTTP *http.Client
-	Log  *slog.Logger
+	// PeerHTTP sends authenticated service-to-service requests to qits-egress-goservice.
+	PeerHTTP *http.Client
+	// ResolveEgress maps (projectID, targetURL) to a qits-egress-goservice gateway URL.
+	ResolveEgress func(ctx context.Context, projectID, targetURL string) (string, bool)
+	Log           *slog.Logger
 }
 
 // Rename renames a GitHub HTTPS backup twin to newRepoName, preserving any .git suffix.
 // If GitHub answers 404 for the old name and 200 for the target name, the rename is
 // treated as already completed (idempotent).
-func (r *GitHubTwinRenamer) Rename(ctx context.Context, currentBackupURL, newRepoName string) (string, error) {
+func (r *GitHubTwinRenamer) Rename(ctx context.Context, projectID, currentBackupURL, newRepoName string) (string, error) {
 	if strings.TrimSpace(currentBackupURL) == "" {
 		return currentBackupURL, nil
 	}
@@ -416,23 +421,47 @@ func (r *GitHubTwinRenamer) Rename(ctx context.Context, currentBackupURL, newRep
 	if currentRepo == newRepoName {
 		return updatedURL, nil
 	}
-	token, err := readGitHubToken(r.Credentials)
-	if err != nil {
-		return "", fmt.Errorf("could not read GitHub credential from %s: %w", r.Credentials, err)
-	}
-	if token == "" {
-		return "", fmt.Errorf("no GitHub credential found for github.com in %s", r.Credentials)
-	}
 	apiBase := strings.TrimRight(strings.TrimSpace(r.APIBase), "/")
 	if apiBase == "" {
 		apiBase = defaultGitHubAPI
+	}
+	apiTarget := fmt.Sprintf("%s/repos/%s/%s", apiBase, url.PathEscape(owner), url.PathEscape(currentRepo))
+	probeTarget := fmt.Sprintf("%s/repos/%s/%s", apiBase, url.PathEscape(owner), url.PathEscape(newRepoName))
+
+	useEgress := false
+	patchURL := apiTarget
+	probeURL := probeTarget
+	if r.ResolveEgress != nil && strings.TrimSpace(projectID) != "" {
+		if gatewayURL, ok := r.ResolveEgress(ctx, projectID, apiTarget); ok {
+			useEgress = true
+			patchURL = gatewayURL
+			if probeGateway, ok := r.ResolveEgress(ctx, projectID, probeTarget); ok {
+				probeURL = probeGateway
+			} else {
+				probeURL = ""
+			}
+		}
+	}
+
+	var token string
+	var client *http.Client
+	if useEgress {
+		client = httpClient(r.PeerHTTP, 15*time.Second)
+	} else {
+		var err error
+		token, err = readGitHubToken(r.Credentials)
+		if err != nil {
+			return "", fmt.Errorf("could not read GitHub credential from %s: %w", r.Credentials, err)
+		}
+		if token == "" {
+			return "", fmt.Errorf("no GitHub credential found for github.com in %s", r.Credentials)
+		}
+		client = httpClient(r.HTTP, 15*time.Second)
 	}
 	payload, err := json.Marshal(map[string]string{"name": newRepoName})
 	if err != nil {
 		return "", err
 	}
-	client := httpClient(r.HTTP, 15*time.Second)
-	patchURL := apiBase + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(currentRepo)
 	patchReq, err := http.NewRequestWithContext(ctx, http.MethodPatch, patchURL, bytes.NewReader(payload))
 	if err != nil {
 		return "", err
@@ -451,7 +480,9 @@ func (r *GitHubTwinRenamer) Rename(ctx context.Context, currentBackupURL, newRep
 		return updatedURL, nil
 	}
 	if res.StatusCode == http.StatusNotFound {
-		probeURL := apiBase + "/repos/" + url.PathEscape(owner) + "/" + url.PathEscape(newRepoName)
+		if probeURL == "" {
+			return "", fmt.Errorf("GitHub answered 404 for %s/%s", owner, currentRepo)
+		}
 		probeReq, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
 		if err != nil {
 			return "", err
@@ -475,7 +506,9 @@ func (r *GitHubTwinRenamer) Rename(ctx context.Context, currentBackupURL, newRep
 }
 
 func setGitHubHeaders(req *http.Request, token string, jsonBody bool) {
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", githubAPIVersion)
 	req.Header.Set("User-Agent", githubUserAgent)

@@ -10,6 +10,7 @@ package archives
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,12 +40,21 @@ func Register(mux app.Mux, d *app.Deps) {
 	if d.Forge != nil {
 		creds = d.Forge.Credentials
 	}
+	var resolveEgress func(context.Context, string, string) (string, bool)
+	if d.Egress != nil {
+		resolveEgress = d.Egress.Resolve
+	}
 	peers := archive.Peers{
-		Deployments:   &archive.DeploymentsClient{URL: d.Config.DeploymentsURL, HTTP: d.PeerHTTP},
-		Releases:      &archive.ReleaseClient{URL: d.Config.ReleaseURL, HTTP: d.PeerHTTP},
-		Blockers:      &archive.MaintenanceClient{URL: d.Config.MaintenanceURL, HTTP: d.PeerHTTP},
-		Artifacts:     &archive.ArtifactsClient{URL: d.Config.ArtifactsURL, HTTP: d.PeerHTTP},
-		BackupRenamer: &archive.GitHubTwinRenamer{Credentials: creds, Log: d.Log},
+		Deployments: &archive.DeploymentsClient{URL: d.Config.DeploymentsURL, HTTP: d.PeerHTTP},
+		Releases:    &archive.ReleaseClient{URL: d.Config.ReleaseURL, HTTP: d.PeerHTTP},
+		Blockers:    &archive.MaintenanceClient{URL: d.Config.MaintenanceURL, HTTP: d.PeerHTTP},
+		Artifacts:   &archive.ArtifactsClient{URL: d.Config.ArtifactsURL, HTTP: d.PeerHTTP},
+		BackupRenamer: &archive.GitHubTwinRenamer{
+			Credentials:   creds,
+			PeerHTTP:      d.PeerHTTP,
+			ResolveEgress: resolveEgress,
+			Log:           d.Log,
+		},
 	}
 	RegisterWith(peers)(mux, d)
 }

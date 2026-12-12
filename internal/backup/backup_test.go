@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -618,4 +621,95 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
 		}
 	})
+}
+
+func TestBackupViaProjectEgressWithoutCredentials(t *testing.T) {
+	ctx := context.Background()
+	f := setup(t)
+	main := f.bare(t, repoID)
+	// Clear git-credentials so fallback cannot succeed.
+	if err := os.WriteFile(f.git.Credentials, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed the project wrapper repository with .config/qits/egress.yml on refs/heads/main.
+	const (
+		wrapperID    = "0190a5b0-0000-7000-8000-00000000000w"
+		serviceToken = "svc-egress-backup-bearer"
+		routePrefix  = "/project-" + project + "-github-backup"
+	)
+	wr, err := f.repos.Create(ctx, wrapperID, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	egressYML := "version: 1\nroutes:\n  - name: github-backup\n    target: https://github.com/org\n    for: application:qits-githost-goservice\n    methods: [GET, POST]\n"
+	wCommit := testkit.Commit(t, wr, "", testkit.Text(map[string]string{forge.EgressConfigPath: egressYML}), nil, "chore: egress\n")
+	testkit.SetRef(t, wr, "refs/heads/main", wCommit)
+	if _, err := f.rows.Upsert(ctx, wrapperID, repositories.Input{
+		ProjectID: project, ProjectSlug: "qits", Name: ptr("qits-qits"), MainBranch: ptr("main"),
+		Archetype: ptr(repositories.WrapperArchetype), Names: []string{"qits-qits"}, NamesRevision: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var proxyHits atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+serviceToken {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="qits-egress"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if !strings.HasPrefix(r.URL.Path, routePrefix+"/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		proxyHits.Add(1)
+		target := f.forge.URL + "/org" + strings.TrimPrefix(r.URL.Path, routePrefix)
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		body, _ := io.ReadAll(r.Body)
+		req, err := http.NewRequestWithContext(r.Context(), r.Method, target, bytes.NewReader(body))
+		if err != nil {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		req.Header = r.Header.Clone()
+		req.Header.Del("Authorization")
+		req.Header.Del("Accept-Encoding")
+		req.SetBasicAuth(f.forge.User, f.forge.Password)
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer resp.Body.Close()
+		for k, vals := range resp.Header {
+			for _, v := range vals {
+				w.Header().Add(k, v)
+			}
+		}
+		w.WriteHeader(resp.StatusCode)
+		_, _ = io.Copy(w, resp.Body)
+	}))
+	defer proxy.Close()
+
+	// Default Protocols ("https") + EgressResolver reading the wrapper repo from disk.
+	resolver := &forge.EgressResolver{BaseURL: proxy.URL, DB: f.db, Repos: f.repos}
+	f.git.Protocols = ""
+	f.git.Egress = &forge.EgressConfig{
+		BaseURL: proxy.URL,
+		Token:   func(context.Context) (string, error) { return serviceToken, nil },
+		Resolve: resolver.Resolve,
+	}
+
+	f.row(t, repoID, "https://github.com/org/qits-ci-service.git", "main")
+	f.svc.BackupNow(ctx, repoID)
+	f.wantOutcome(t, forge.Succeeded, "")
+	if proxyHits.Load() == 0 {
+		t.Fatal("backup did not route through egress proxy")
+	}
+	if f.twinRef(t, "refs/heads/main") != main || f.twinRef(t, "refs/tags/"+tag) != main {
+		t.Fatal("twin did not receive main and tag via egress")
+	}
 }

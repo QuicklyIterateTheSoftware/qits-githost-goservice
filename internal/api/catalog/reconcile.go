@@ -266,7 +266,7 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 // admit asks the backup twin check before a new backup url is stored; a
 // refusal is the entry's SKIPPED line, and nothing is written.
 func (x *reconcileRun) admit(ctx context.Context, e wrapper.Entry, p wrapper.Path, target string) *outcome {
-	if err := x.a.twins.Admit(ctx, target, p.Name); err != nil {
+	if err := x.a.twins.Admit(ctx, x.project.ID, target, p.Name); err != nil {
 		o := skipped(e, &p.Component, "The backup target this entry implies ("+target+") was refused, so the entry was not applied: "+err.Error())
 		return &o
 	}

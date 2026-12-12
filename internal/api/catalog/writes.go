@@ -127,7 +127,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		twin, _, _ = wrapper.BackupTarget(*c.wrapperRow.BackupURL, "../"+name+".git")
 	}
 	if twin != "" {
-		if err := a.twins.Admit(ctx, twin, name); err != nil {
+		if err := a.twins.Admit(ctx, p.ID, twin, name); err != nil {
 			fail(w, http.StatusBadRequest, "backup-twin-refused", err.Error())
 			return
 		}
@@ -251,7 +251,7 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if backupURL != "" {
-		if err := a.twins.Admit(ctx, backupURL, *body.Name); err != nil {
+		if err := a.twins.Admit(ctx, p.ID, backupURL, *body.Name); err != nil {
 			fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
 			return
 		}

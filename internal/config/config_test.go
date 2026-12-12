@@ -58,6 +58,7 @@ func clean(t *testing.T) {
 		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "QITS_GITHOST_GC_TAGS_MIN_AGE",
 		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
 		"QITS_DEPLOYMENTS_URL", "QITS_RELEASE_URL", "QITS_MAINTENANCE_URL", "QITS_ARTIFACTS_URL",
+		"QITS_GITHOST_EGRESS_URL",
 	} {
 		t.Setenv(name, "")
 	}
@@ -75,7 +76,8 @@ func TestLoadDefaults(t *testing.T) {
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
 		c.ContentReaders != nil || c.PushToken != "" || c.TLSAddr != ":443" ||
 		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) || c.PublicURL != "" ||
-		c.Follow.Enabled || c.Follow.Interval != time.Minute || c.Follow.ProjectsURL != "" {
+		c.Follow.Enabled || c.Follow.Interval != time.Minute || c.Follow.ProjectsURL != "" ||
+		c.EgressURL != "" {
 		t.Fatalf("%+v", c)
 	}
 	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
@@ -195,6 +197,29 @@ func TestArchivePeerURLSettings(t *testing.T) {
 		c.MaintenanceURL != "http://mnt:8080" ||
 		c.ArtifactsURL != "http://art:8080" {
 		t.Fatalf("explicit overrides: %+v %v", c, err)
+	}
+}
+
+func TestEgressURLSettings(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil || c.EgressURL != "" {
+		t.Fatalf("empty default: %q %v", c.EgressURL, err)
+	}
+	t.Setenv("QITS_ENVIRONMENT", "dev")
+	c, err = Load()
+	if err != nil || c.EgressURL != "http://dev-qits-egress-goservice:8081" {
+		t.Fatalf("env default: %q %v", c.EgressURL, err)
+	}
+	t.Setenv("QITS_GITHOST_EGRESS_URL", "http://custom-egress:8081///")
+	c, err = Load()
+	if err != nil || c.EgressURL != "http://custom-egress:8081" {
+		t.Fatalf("explicit override: %q %v", c.EgressURL, err)
+	}
+	t.Setenv("QITS_ENVIRONMENT", "")
+	c, err = Load()
+	if err != nil || c.EgressURL != "http://custom-egress:8081" {
+		t.Fatalf("override without env: %q %v", c.EgressURL, err)
 	}
 }
 

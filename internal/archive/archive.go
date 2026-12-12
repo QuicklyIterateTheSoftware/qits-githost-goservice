@@ -300,7 +300,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 	newBackupURL := row.BackupURL
 	if row.BackupURL != nil && strings.TrimSpace(*row.BackupURL) != "" {
 		if s.BackupRenamer != nil {
-			renamedURL, err := s.BackupRenamer.Rename(ctx, *row.BackupURL, archivedName)
+			renamedURL, err := s.BackupRenamer.Rename(ctx, row.ProjectID, *row.BackupURL, archivedName)
 			if err != nil {
 				return Answer{}, upstreamFailure("backup-twin-rename-failed",
 					fmt.Sprintf("Failed to rename backup twin for %s to %s", oldName, archivedName), err)
@@ -410,7 +410,7 @@ func (s *Service) Unarchive(ctx context.Context, row repositories.Repository) (A
 	restoredBackupURL := row.BackupURL
 	if row.BackupURL != nil && strings.TrimSpace(*row.BackupURL) != "" {
 		if s.BackupRenamer != nil {
-			renamedURL, err := s.BackupRenamer.Rename(ctx, *row.BackupURL, restoredName)
+			renamedURL, err := s.BackupRenamer.Rename(ctx, row.ProjectID, *row.BackupURL, restoredName)
 			if err != nil {
 				return Answer{}, upstreamFailure("backup-twin-rename-failed",
 					fmt.Sprintf("Failed to rename backup twin for %s back to %s", archivedName, restoredName), err)

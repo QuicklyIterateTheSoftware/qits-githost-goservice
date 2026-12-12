@@ -50,6 +50,9 @@ type Deps struct {
 	Follow *follow.Follower
 	// Forge runs git against the outside forge with the stored credential.
 	Forge *forge.Git
+	// Egress resolves external URLs to qits-egress-goservice gateway routes declared
+	// in each project wrapper's .config/qits/egress.yml. Nil when egress is not configured.
+	Egress *forge.EgressResolver
 	// Backups push repositories to their backup twins.
 	Backups *backup.Service
 	// SignIn runs the remote sign-in terminals.

@@ -170,7 +170,24 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 
 	// The backups to the twins on the outside forge (qits-3386), idle
 	// while the follow runs: qits-projects backs up until the cutover.
-	fg := &forge.Git{Bin: cfg.Git, Credentials: cfg.CredentialsFile()}
+	var egressResolver *forge.EgressResolver
+	var egressConfig *forge.EgressConfig
+	if cfg.EgressURL != "" {
+		egressResolver = &forge.EgressResolver{
+			BaseURL: cfg.EgressURL,
+			DB:      pool,
+			Repos:   repos,
+			Log:     log,
+		}
+		if tokens != nil {
+			egressConfig = &forge.EgressConfig{
+				BaseURL: cfg.EgressURL,
+				Token:   tokens.Token,
+				Resolve: egressResolver.Resolve,
+			}
+		}
+	}
+	fg := &forge.Git{Bin: cfg.Git, Credentials: cfg.CredentialsFile(), Egress: egressConfig}
 	if err := fg.Prepare(); err != nil {
 		return err
 	}
@@ -193,6 +210,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Announcer: &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{repacker, backups}},
 		Follow:    follower,
 		Forge:     fg,
+		Egress:    egressResolver,
 		Backups:   backups,
 		SignIn:    sessions,
 		PeerHTTP:  peerHTTP,

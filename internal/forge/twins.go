@@ -22,11 +22,11 @@ type TwinCheck struct {
 
 // Admit returns nil when twin answers, or when there is nothing to check
 // (no twin, backups off); else the refusal a person reads.
-func (c *TwinCheck) Admit(ctx context.Context, twin, name string) error {
+func (c *TwinCheck) Admit(ctx context.Context, projectID, twin, name string) error {
 	if twin == "" || !c.Enabled {
 		return nil
 	}
-	failure := c.probe(ctx, twin)
+	failure := c.probe(ctx, projectID, twin)
 	if failure == "" {
 		return nil
 	}
@@ -37,14 +37,14 @@ func (c *TwinCheck) Admit(ctx context.Context, twin, name string) error {
 }
 
 // probe is "" when the twin answered, else the line saying why not.
-func (c *TwinCheck) probe(ctx context.Context, twin string) string {
+func (c *TwinCheck) probe(ctx context.Context, projectID, twin string) string {
 	timeout := c.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 	git := *c.Git
 	git.Timeout = timeout
-	_, err := git.LsRemote(ctx, "", twin)
+	_, err := git.LsRemoteForProject(ctx, projectID, "", twin)
 	var f *Failure
 	switch {
 	case err == nil:

@@ -204,7 +204,7 @@ func (s *Service) backup(ctx context.Context, id string) (t target, sha string, 
 	if sha == "" {
 		return t, "", fmt.Errorf("the git host holds no %s; there is nothing to back up", t.branch)
 	}
-	_, err = s.Git.Run(ctx, t.repo.Dir, "push", "--end-of-options", t.url, sha+":"+ref, "refs/tags/*:refs/tags/*")
+	_, err = s.Git.RunRemote(ctx, t.row.ProjectID, t.repo.Dir, t.url, []string{"push", "--end-of-options"}, sha+":"+ref, "refs/tags/*:refs/tags/*")
 	return t, sha, err
 }
 

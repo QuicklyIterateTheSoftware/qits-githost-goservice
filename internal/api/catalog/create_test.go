@@ -143,7 +143,7 @@ func TestCreateNeedsAWrapper(t *testing.T) {
 
 type refuser struct{ asked []string }
 
-func (r *refuser) Admit(_ context.Context, url, name string) error {
+func (r *refuser) Admit(_ context.Context, _, url, name string) error {
 	r.asked = append(r.asked, url+" "+name)
 	return errors.New("the backup twin " + url + " does not answer")
 }
