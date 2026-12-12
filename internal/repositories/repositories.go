@@ -42,6 +42,7 @@ type Repository struct {
 	ProjectSlug   *string     `json:"projectSlug"`
 	ShortSlug     *string     `json:"shortSlug"`
 	Archived      bool        `json:"archived"`
+	ArchivedAt    *string     `json:"archivedAt"`
 	ConfigWarning *string     `json:"configWarning"`
 	// Names are every name the repository answers to, sorted.
 	Names []string `json:"names"`
@@ -209,6 +210,10 @@ func (x *Rows) answer(ctx context.Context, q *store.Queries, rows []row) ([]Repo
 			ConfigWarning: text(r.ConfigWarning),
 			Names:         held[r.ID],
 			NamesRevision: names.NoRevision,
+		}
+		if r.ArchivedAt.Valid {
+			at := events.JavaInstant(r.ArchivedAt.Time)
+			rep.ArchivedAt = &at
 		}
 		if rep.Names == nil {
 			rep.Names = []string{}

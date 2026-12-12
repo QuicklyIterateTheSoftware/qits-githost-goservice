@@ -19,6 +19,7 @@
       "projectSlug": "contract",
       "shortSlug": "ccons",
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [
         "contract-service"
@@ -38,6 +39,7 @@
       "projectSlug": "contract",
       "shortSlug": null,
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [],
       "namesRevision": -1
@@ -64,6 +66,7 @@
         "projectSlug": "contract",
         "shortSlug": "ccons",
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [
           "contract-service"
@@ -86,6 +89,7 @@
         "projectSlug": "contract",
         "shortSlug": null,
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [],
         "namesRevision": -1

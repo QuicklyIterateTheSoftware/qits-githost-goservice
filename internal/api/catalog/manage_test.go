@@ -233,8 +233,21 @@ func TestDelete(t *testing.T) {
 	}
 	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.desk, "", 403)
 	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.agent, "", 403)
+	k.env.Bus.Take()
 	if body := k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.admin, "", 200); body != `{"success":true}`+"\n" && body != `{"success":true}` {
 		t.Fatal(body)
+	}
+	evs := k.env.Bus.Take()
+	var deletedPayload map[string]any
+	for _, e := range evs {
+		if e.Name == catalog.DeletedEvent {
+			raw, _ := json.Marshal(e.Payload)
+			_ = json.Unmarshal(raw, &deletedPayload)
+		}
+	}
+	if deletedPayload["projectId"] != slug || deletedPayload["repositoryId"] != ciID ||
+		deletedPayload["name"] != "qits-ci-service" || !strings.HasSuffix(deletedPayload["deletedAt"].(string), "Z") || len(deletedPayload) != 4 {
+		t.Fatalf("RepositoryDeleted event: %+v (all: %+v)", deletedPayload, evs)
 	}
 	if k.env.Deps.Repos.Open(ciID) != nil || k.gitmodules(t) != "" || k.gitlink(t, ciPath) != "" ||
 		k.subject(t, wrapperID) != "chore(platform): remove "+ciPath+" from the project" {

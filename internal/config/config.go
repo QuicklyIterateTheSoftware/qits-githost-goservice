@@ -73,6 +73,13 @@ type Config struct {
 	Backup Backup
 	// TagGC is the collection of release tags nothing keeps (qits-3386).
 	TagGC TagGC
+	// Peer service origins used by repository archiving (epic qits-3743):
+	// QITS_DEPLOYMENTS_URL, QITS_RELEASE_URL, QITS_MAINTENANCE_URL, QITS_ARTIFACTS_URL,
+	// defaulting to https://<service>.qits.<QITS_DOMAIN> when QITS_DOMAIN is set.
+	DeploymentsURL string
+	ReleaseURL     string
+	MaintenanceURL string
+	ArtifactsURL   string
 }
 
 // TagGC configures the collection of release tags (qits-projects'
@@ -217,10 +224,15 @@ func Load() (Config, error) {
 	if c.Follow.Interval, err = duration("QITS_GITHOST_FOLLOW_INTERVAL", time.Minute); err != nil {
 		return c, err
 	}
-	c.Follow.ProjectsURL = origin(os.Getenv("QITS_PROJECTS_URL"), "projects", os.Getenv("QITS_DOMAIN"))
+	domain := os.Getenv("QITS_DOMAIN")
+	c.Follow.ProjectsURL = origin(os.Getenv("QITS_PROJECTS_URL"), "projects", domain)
 	if c.Follow.Enabled && c.Follow.ProjectsURL == "" {
 		return c, fmt.Errorf("QITS_GITHOST_FOLLOW_ENABLED is true, but there is no QITS_PROJECTS_URL or QITS_DOMAIN to reach qits-projects")
 	}
+	c.DeploymentsURL = origin(os.Getenv("QITS_DEPLOYMENTS_URL"), "deployments", domain)
+	c.ReleaseURL = origin(os.Getenv("QITS_RELEASE_URL"), "release", domain)
+	c.MaintenanceURL = origin(os.Getenv("QITS_MAINTENANCE_URL"), "maintenance", domain)
+	c.ArtifactsURL = origin(os.Getenv("QITS_ARTIFACTS_URL"), "artifacts", domain)
 	if c.Backup.Enabled, err = boolean("QITS_GITHOST_BACKUP_ENABLED", true); err != nil {
 		return c, err
 	}

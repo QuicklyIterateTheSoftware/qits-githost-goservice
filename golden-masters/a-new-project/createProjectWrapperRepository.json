@@ -11,6 +11,7 @@
   "projectSlug": "contract",
   "shortSlug": "cconc",
   "archived": false,
+  "archivedAt": null,
   "configWarning": null,
   "names": [
     "contract-contract"

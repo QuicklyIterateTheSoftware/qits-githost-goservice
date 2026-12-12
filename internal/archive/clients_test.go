@@ -1,0 +1,214 @@
+package archive_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
+)
+
+func TestDeploymentsClient(t *testing.T) {
+	ctx := context.Background()
+	if _, err := (&archive.DeploymentsClient{}).Check(ctx, "foo"); !errors.Is(err, archive.ErrUnconfigured) {
+		t.Fatalf("unconfigured: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/deployments/api/repositories/active-repo/active":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"active": true,
+				"applications": []map[string]string{
+					{"applicationName": "qits-app", "environmentName": "dev", "status": "ACTIVE"},
+				},
+				"pendingRequests": []map[string]string{},
+			})
+		case "/deployments/api/repositories/bad-json/active":
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+
+	c := &archive.DeploymentsClient{URL: srv.URL, HTTP: srv.Client()}
+	res, err := c.Check(ctx, "active-repo")
+	if err != nil || !res.Active || len(res.Applications) != 1 || res.Applications[0].ApplicationName != "qits-app" {
+		t.Fatalf("active: %+v %v", res, err)
+	}
+	if _, err := c.Check(ctx, "bad-json"); err == nil {
+		t.Fatal("expected error for missing active boolean")
+	}
+	if _, err := c.Check(ctx, "fail"); err == nil {
+		t.Fatal("expected error for 500")
+	}
+}
+
+func TestReleaseClient(t *testing.T) {
+	ctx := context.Background()
+	if _, err := (&archive.ReleaseClient{}).ListRequests(ctx, "r1"); !errors.Is(err, archive.ErrUnconfigured) {
+		t.Fatalf("unconfigured list: %v", err)
+	}
+	if _, err := (&archive.ReleaseClient{}).OpenRequest(ctx, "r1", "archive/a"); !errors.Is(err, archive.ErrUnconfigured) {
+		t.Fatalf("unconfigured open: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/release/api/repositories/r1/release-requests" && r.URL.RawQuery == "state=all":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"requests": []map[string]string{
+					{"id": "req-1", "qualifiedId": "qfoo-rr-1", "state": "PENDING"},
+				},
+			})
+		case r.Method == http.MethodPost && r.URL.Path == "/release/api/repositories/w1/release-requests":
+			var body map[string]string
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if body["branch"] != "archive/foo" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"request": map[string]string{"id": "rr-9", "qualifiedId": "qqit-rr-9"},
+			})
+		default:
+			w.WriteHeader(http.StatusBadGateway)
+		}
+	}))
+	defer srv.Close()
+
+	c := &archive.ReleaseClient{URL: srv.URL, HTTP: srv.Client()}
+	list, err := c.ListRequests(ctx, "r1")
+	if err != nil || len(list) != 1 || list[0].QualifiedID != "qfoo-rr-1" {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	opened, err := c.OpenRequest(ctx, "w1", "archive/foo")
+	if err != nil || opened.ID != "rr-9" || opened.QualifiedID != "qqit-rr-9" {
+		t.Fatalf("open: %+v %v", opened, err)
+	}
+}
+
+func TestMaintenanceAndArtifactsClients(t *testing.T) {
+	ctx := context.Background()
+	if _, err := (&archive.MaintenanceClient{}).Check(ctx, "foo"); !errors.Is(err, archive.ErrUnconfigured) {
+		t.Fatalf("unconfigured maintenance: %v", err)
+	}
+	if _, err := (&archive.ArtifactsClient{}).Purge(ctx, "app", "foo"); !errors.Is(err, archive.ErrUnconfigured) {
+		t.Fatalf("unconfigured artifacts: %v", err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/maintenance/api/repositories/foo/archive-blockers":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"blocked": true,
+				"blockers": []map[string]any{
+					{"repository": "consumer-a", "pacts": true, "pins": []string{"g:a"}},
+				},
+			})
+		case "/artifacts/api/applications/qits-foo/purge":
+			var body struct {
+				Repositories []string `json:"repositories"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Repositories) != 1 || body.Repositories[0] != "foo" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"application": "qits-foo",
+				"removed":     []map[string]string{{"name": "p1"}, {"name": "p2"}},
+			})
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	mc := &archive.MaintenanceClient{URL: srv.URL, HTTP: srv.Client()}
+	res, err := mc.Check(ctx, "foo")
+	if err != nil || !res.Blocked || len(res.Blockers) != 1 || res.Blockers[0].Repository != "consumer-a" {
+		t.Fatalf("maintenance: %+v %v", res, err)
+	}
+
+	ac := &archive.ArtifactsClient{URL: srv.URL, HTTP: srv.Client()}
+	n, err := ac.Purge(ctx, "qits-foo", "foo")
+	if err != nil || n != 2 {
+		t.Fatalf("purge: %d %v", n, err)
+	}
+}
+
+func TestGitHubTwinRenamer(t *testing.T) {
+	ctx := context.Background()
+	const secret = "ghp_superSecretToken123"
+	credFile := filepath.Join(t.TempDir(), "git-credentials")
+	if err := os.WriteFile(credFile, []byte("# comment\nhttps://x-access-token:"+secret+"@github.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+secret {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/org/old-repo":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"name":"archived_old-repo"}`))
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/org/already-done":
+			w.WriteHeader(http.StatusNotFound)
+		case r.Method == http.MethodGet && r.URL.Path == "/repos/org/archived_already-done":
+			w.WriteHeader(http.StatusOK)
+		case r.Method == http.MethodPatch && r.URL.Path == "/repos/org/missing":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	renamer := &archive.GitHubTwinRenamer{Credentials: credFile, APIBase: srv.URL, HTTP: srv.Client()}
+
+	// Non-GitHub URL untouched.
+	u, err := renamer.Rename(ctx, "https://gitlab.example.com/org/repo.git", "archived_repo")
+	if err != nil || u != "https://gitlab.example.com/org/repo.git" || len(calls) != 0 {
+		t.Fatalf("non-github: %q %v %v", u, err, calls)
+	}
+
+	// GitHub URL with .git suffix preserved.
+	u, err = renamer.Rename(ctx, "https://github.com/org/old-repo.git", "archived_old-repo")
+	if err != nil || u != "https://github.com/org/archived_old-repo.git" {
+		t.Fatalf("with .git: %q %v", u, err)
+	}
+
+	// GitHub URL without .git suffix preserved.
+	u, err = renamer.Rename(ctx, "https://github.com/org/old-repo", "archived_old-repo")
+	if err != nil || u != "https://github.com/org/archived_old-repo" {
+		t.Fatalf("without .git: %q %v", u, err)
+	}
+
+	// 404 on PATCH + 200 on probe -> idempotent success.
+	u, err = renamer.Rename(ctx, "https://github.com/org/already-done.git", "archived_already-done")
+	if err != nil || u != "https://github.com/org/archived_already-done.git" {
+		t.Fatalf("idempotent probe: %q %v", u, err)
+	}
+
+	// 404 on PATCH + 404 on probe -> error (and never leaks token).
+	_, err = renamer.Rename(ctx, "https://github.com/org/missing.git", "archived_missing")
+	if err == nil || strings.Contains(err.Error(), secret) {
+		t.Fatalf("missing repo error: %v", err)
+	}
+
+	// Missing credential file -> error.
+	noCreds := &archive.GitHubTwinRenamer{Credentials: filepath.Join(t.TempDir(), "absent"), APIBase: srv.URL, HTTP: srv.Client()}
+	if _, err := noCreds.Rename(ctx, "https://github.com/org/old-repo.git", "archived_old-repo"); err == nil {
+		t.Fatal("expected error when credential missing")
+	}
+}

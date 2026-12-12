@@ -32,6 +32,7 @@ type Repository struct {
 	LastBackupSucceededAt pgtype.Timestamptz
 	LastBackupSha         pgtype.Text
 	LastBackupUnsynced    pgtype.Int4
+	ArchivedAt            pgtype.Timestamptz
 }
 
 type RepositoryBackupReset struct {

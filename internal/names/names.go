@@ -7,6 +7,8 @@ package names
 import (
 	"context"
 	"errors"
+	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -16,6 +18,46 @@ import (
 
 // MaxNameLength bounds a name.
 const MaxNameLength = 255
+
+// ArchivedPrefix is applied to a repository's addressable name when archived
+// (epic qits-3743). Ordinary creation and rename reject underscores via
+// Adoptable / wrapper.Segment, so only the archive flow assigns this prefix.
+const ArchivedPrefix = "archived_"
+
+var adoptablePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
+
+// Adoptable reports whether name fits the ordinary addressable repository
+// name grammar: 1 to 64 letters, digits and dashes, starting with a letter
+// or digit (no underscore).
+func Adoptable(name string) bool { return adoptablePattern.MatchString(name) }
+
+// ArchivedNameFor derives and validates archived_<current> for an active
+// repository name.
+func ArchivedNameFor(current string) (string, error) {
+	if strings.TrimSpace(current) == "" {
+		return "", errors.New("repository has no registered name and cannot be archived")
+	}
+	if strings.HasPrefix(current, ArchivedPrefix) {
+		return "", fmt.Errorf("repository name '%s' already starts with '%s'", current, ArchivedPrefix)
+	}
+	if !Adoptable(current) {
+		return "", fmt.Errorf("repository name '%s' is not a valid addressable name to archive", current)
+	}
+	return ArchivedPrefix + current, nil
+}
+
+// RestoredNameFrom strips ArchivedPrefix from an archived repository's name
+// and validates that the resulting name fits the ordinary addressable grammar.
+func RestoredNameFrom(archived string) (string, error) {
+	if !strings.HasPrefix(archived, ArchivedPrefix) {
+		return "", fmt.Errorf("archived repository name '%s' does not start with '%s', so its original name cannot be derived", archived, ArchivedPrefix)
+	}
+	restored := strings.TrimPrefix(archived, ArchivedPrefix)
+	if !Adoptable(restored) {
+		return "", fmt.Errorf("restored repository name '%s' derived from '%s' is not a valid repository name", restored, archived)
+	}
+	return restored, nil
+}
 
 // Valid reports whether the index takes name: not blank, at most
 // MaxNameLength characters, no '/', no whitespace, no .git suffix.

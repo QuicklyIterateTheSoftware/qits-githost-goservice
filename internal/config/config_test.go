@@ -57,6 +57,7 @@ func clean(t *testing.T) {
 		"QITS_GITHOST_BACKUP_ENABLED", "QITS_GITHOST_BACKUP_INTERVAL", "QITS_GITHOST_BACKUP_DEBOUNCE",
 		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "QITS_GITHOST_GC_TAGS_MIN_AGE",
 		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
+		"QITS_DEPLOYMENTS_URL", "QITS_RELEASE_URL", "QITS_MAINTENANCE_URL", "QITS_ARTIFACTS_URL",
 	} {
 		t.Setenv(name, "")
 	}
@@ -165,6 +166,35 @@ func TestTheFollowSettings(t *testing.T) {
 	t.Setenv("QITS_PROJECTS_URL", "http://projects:8080/")
 	if c, err = Load(); err != nil || c.Follow.ProjectsURL != "http://projects:8080" {
 		t.Fatalf("%+v %v", c.Follow, err)
+	}
+}
+
+func TestArchivePeerURLSettings(t *testing.T) {
+	clean(t)
+	c, err := Load()
+	if err != nil || c.DeploymentsURL != "" || c.ReleaseURL != "" || c.MaintenanceURL != "" || c.ArtifactsURL != "" {
+		t.Fatalf("empty defaults: %+v %v", c, err)
+	}
+	t.Setenv("QITS_DOMAIN", "example.test")
+	c, err = Load()
+	if err != nil ||
+		c.DeploymentsURL != "https://deployments.qits.example.test" ||
+		c.ReleaseURL != "https://release.qits.example.test" ||
+		c.MaintenanceURL != "https://maintenance.qits.example.test" ||
+		c.ArtifactsURL != "https://artifacts.qits.example.test" {
+		t.Fatalf("domain defaults: %+v %v", c, err)
+	}
+	t.Setenv("QITS_DEPLOYMENTS_URL", "http://dep:8080/")
+	t.Setenv("QITS_RELEASE_URL", "http://rel:8080/")
+	t.Setenv("QITS_MAINTENANCE_URL", "http://mnt:8080/")
+	t.Setenv("QITS_ARTIFACTS_URL", "http://art:8080/")
+	c, err = Load()
+	if err != nil ||
+		c.DeploymentsURL != "http://dep:8080" ||
+		c.ReleaseURL != "http://rel:8080" ||
+		c.MaintenanceURL != "http://mnt:8080" ||
+		c.ArtifactsURL != "http://art:8080" {
+		t.Fatalf("explicit overrides: %+v %v", c, err)
 	}
 }
 

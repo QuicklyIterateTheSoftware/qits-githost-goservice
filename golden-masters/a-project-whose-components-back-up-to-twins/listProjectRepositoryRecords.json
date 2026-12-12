@@ -13,6 +13,7 @@
       "projectSlug": "contract",
       "shortSlug": null,
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [
         "contract-qits"
@@ -38,6 +39,7 @@
       "projectSlug": "contract",
       "shortSlug": null,
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [
         "qits-ci-service"
@@ -63,6 +65,7 @@
       "projectSlug": "contract",
       "shortSlug": null,
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [
         "qits-release-service"
@@ -85,6 +88,7 @@
         "projectSlug": "contract",
         "shortSlug": null,
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [
           "contract-qits"
@@ -113,6 +117,7 @@
         "projectSlug": "contract",
         "shortSlug": null,
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [
           "qits-ci-service"
@@ -141,6 +146,7 @@
         "projectSlug": "contract",
         "shortSlug": null,
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [
           "qits-release-service"

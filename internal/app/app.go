@@ -57,7 +57,10 @@ type Deps struct {
 	// Workspaces answers what qits-workspaces holds on a branch; nil is
 	// workspaces.Unknown, which tells nothing.
 	Workspaces workspaces.Lookup
-	Log        *slog.Logger
+	// PeerHTTP sends authenticated machine-to-machine requests to peer platform
+	// services (httpx.NewClient(tokens) in main).
+	PeerHTTP *http.Client
+	Log      *slog.Logger
 }
 
 // Queries returns the sqlc queries on the database.

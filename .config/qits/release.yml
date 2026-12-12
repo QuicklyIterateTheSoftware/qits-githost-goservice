@@ -45,3 +45,5 @@ contracts:
     qits-projects-service: { packages: [maven] }
     # The public certificate held in memory (qits-3258).
     qits-certificates-service: { packages: [maven] }
+    # Artifact purge when archiving a repository with purge=true (epic qits-3743).
+    qits-artifacts-goservice: { packages: [maven] }

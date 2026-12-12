@@ -436,23 +436,26 @@ func (s *states) handlers() map[string]func() params {
 			}
 			return params{"projectId": project, "repositoryId": id}
 		},
-		// One repository whose configuration says archived: true and one
-		// whose does not: asked for what it already is, each answers
-		// unchanged without a release request.
+		// One repository archived in the catalog and one active: asked for
+		// what it already is, each answers 200 unchanged without calling peer
+		// services.
 		"an archived repository and an active one": func() params {
 			project := uuid()
 			ids := map[string]string{}
-			for _, r := range []struct{ key, name, config string }{
-				{"archivedRepositoryId", "contract-archived", "repository:\n  archived: true\n  archetype: SERVICE\n"},
-				{"activeRepositoryId", "contract-active", "repository:\n  archetype: SERVICE\n"},
+			for _, r := range []struct {
+				key, name string
+				archived  bool
+			}{
+				{"archivedRepositoryId", "archived_contract-archived", true},
+				{"activeRepositoryId", "contract-active", false},
 			} {
 				id := uuid()
 				s.create(id)
 				repo := s.env.Deps.Repos.Open(id)
-				testkit.SetRef(s.t, repo, "refs/heads/main", testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{".config/qits/repository.yml": r.config}),
+				testkit.SetRef(s.t, repo, "refs/heads/main", testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{".config/qits/repository.yml": "repository:\n  archetype: SERVICE\n"}),
 					nil, "feat(contract-1): seed\n"))
 				if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
-					Name: ptr(r.name), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{r.name}, NamesRevision: 1}); err != nil {
+					Name: ptr(r.name), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Archived: r.archived, Names: []string{r.name}, NamesRevision: 1}); err != nil {
 					s.t.Fatal(err)
 				}
 				ids[r.key] = id

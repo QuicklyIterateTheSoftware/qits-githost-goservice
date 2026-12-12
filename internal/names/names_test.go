@@ -183,6 +183,27 @@ func TestApplyStatesAndMovesNames(t *testing.T) {
 	}
 }
 
+func TestArchivedAndRestoredNames(t *testing.T) {
+	got, err := names.ArchivedNameFor("qits-foo-service")
+	if err != nil || got != "archived_qits-foo-service" {
+		t.Fatalf("ArchivedNameFor: %q %v", got, err)
+	}
+	for _, bad := range []string{"", "   ", "archived_already", "has_underscore", "-leading-dash", "a/b", string(make([]byte, 65))} {
+		if _, err := names.ArchivedNameFor(bad); err == nil {
+			t.Errorf("ArchivedNameFor(%q) succeeded, want error", bad)
+		}
+	}
+	restored, err := names.RestoredNameFrom("archived_qits-foo-service")
+	if err != nil || restored != "qits-foo-service" {
+		t.Fatalf("RestoredNameFrom: %q %v", restored, err)
+	}
+	for _, bad := range []string{"", "qits-foo-service", "archived_", "archived_-dash", "archived_has_under", "archived_a/b"} {
+		if _, err := names.RestoredNameFrom(bad); err == nil {
+			t.Errorf("RestoredNameFrom(%q) succeeded, want error", bad)
+		}
+	}
+}
+
 func TestPurgeForgetsARepository(t *testing.T) {
 	ctx := context.Background()
 	pool := testkit.Database(t)

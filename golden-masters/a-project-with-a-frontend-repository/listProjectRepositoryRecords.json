@@ -13,6 +13,7 @@
       "projectSlug": "contract",
       "shortSlug": null,
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [
         "contract-frontend"
@@ -32,6 +33,7 @@
       "projectSlug": "contract",
       "shortSlug": null,
       "archived": false,
+      "archivedAt": null,
       "configWarning": null,
       "names": [
         "contract-qits"
@@ -54,6 +56,7 @@
         "projectSlug": "contract",
         "shortSlug": null,
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [
           "contract-frontend"
@@ -76,6 +79,7 @@
         "projectSlug": "contract",
         "shortSlug": null,
         "archived": false,
+        "archivedAt": null,
         "configWarning": null,
         "names": [
           "contract-qits"

@@ -4,7 +4,9 @@ import (
 	"context"
 	"slices"
 	"testing"
+	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
@@ -43,8 +45,19 @@ func TestRepositoryWriteQueries(t *testing.T) {
 	count("catalog", n, err)
 	r, _ := q.GetRepository(ctx, "r1")
 	if r.Name.String != "a" || r.MainBranch.String != "trunk" || r.Component.String != "c" || r.Archetype.String != "DAEMON" ||
-		r.Archived || r.BackupUrl.String != "https://b" || r.ConfigWarning.String != "w" {
+		r.Archived || r.ArchivedAt.Valid || r.BackupUrl.String != "https://b" || r.ConfigWarning.String != "w" {
 		t.Fatalf("%+v", r)
+	}
+	at := time.Date(2026, 12, 12, 8, 0, 0, 0, time.UTC)
+	n, err = q.SetRepositoryArchiveState(ctx, store.SetRepositoryArchiveStateParams{
+		ID: "r1", Archived: true, ArchivedAt: pgtype.Timestamptz{Time: at, Valid: true},
+		Name: txt("archived_a"), BackupUrl: txt("https://github.com/org/archived_a.git"),
+	})
+	count("archive state", n, err)
+	r, _ = q.GetRepository(ctx, "r1")
+	if !r.Archived || !r.ArchivedAt.Valid || !r.ArchivedAt.Time.Equal(at) || r.Name.String != "archived_a" ||
+		r.BackupUrl.String != "https://github.com/org/archived_a.git" {
+		t.Fatalf("after archive state: %+v", r)
 	}
 	for _, s := range []struct{ id, slug string }{{"r1", "qzzz"}, {"r2", "qaaa"}} {
 		if _, err := q.SetShortSlug(ctx, store.SetShortSlugParams{ID: s.id, ShortSlug: txt(s.slug)}); err != nil {

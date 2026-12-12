@@ -13,12 +13,14 @@ import (
 
 	"github.com/pact-foundation/pact-go/v2/models"
 	"github.com/pact-foundation/pact-go/v2/provider"
+	artifactsgoldenmasters "qits.wohlben.eu/qits-artifacts-goservice-golden-masters"
 	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -113,9 +115,31 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			},
 		}),
 		projectsPact(t),
+		artifactsPact(t),
 		// The certificate held in memory (qits-3258).
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{Fetch: tlscert.PactFetch}),
 	}
+}
+
+// artifactsPact covers artifact purge when archiving with purge=true (epic qits-3743).
+func artifactsPact(t *testing.T) contracts.ConsumerPact {
+	artifacts := contracts.MustReadGoldenMasters(t, artifactsgoldenmasters.FS, "qits-artifacts-goservice")
+	return artifacts.Pact(t, "qits-githost-goservice", nil,
+		contracts.GoldenRow{
+			Trigger:     contracts.OnOperation("archiveRepository"),
+			State:       "an application with published artifacts",
+			OperationID: "purgeApplication",
+			Client:      "internal/archive.ArtifactsClient.Purge",
+			Consumes:    []string{"removed[].name"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				n, err := (&archive.ArtifactsClient{URL: base}).Purge(ctx, op.Params["application"], op.Params["repository"])
+				if err == nil && n == 0 {
+					err = errors.New("expected removed packages")
+				}
+				return err
+			},
+		},
+	)
 }
 
 // projectsPact is the follow's reads of qits-projects (qits-3384): every
@@ -165,5 +189,14 @@ func TestOwnPacts(t *testing.T) {
 
 // TestEveryCallHasAPact fails when the code makes a call no pact covers.
 func TestEveryCallHasAPact(t *testing.T) {
-	contracts.Guard(t, contracts.GuardOptions{Pacts: ownPacts(t)})
+	contracts.Guard(t, contracts.GuardOptions{
+		Pacts: ownPacts(t),
+		Excluded: map[string]string{
+			"internal/archive.DeploymentsClient.Check": "qits-deployments-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.ReleaseClient.ListRequests": "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.ReleaseClient.OpenRequest": "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.MaintenanceClient.Check": "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.GitHubTwinRenamer.Rename": "calls external GitHub REST API (api.github.com), not a qits platform service",
+		},
+	})
 }

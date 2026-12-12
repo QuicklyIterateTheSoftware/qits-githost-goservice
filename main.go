@@ -118,6 +118,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	}
 	// The follow of qits-projects' repository rows (qits-3384), off unless
 	// QITS_GITHOST_FOLLOW_ENABLED=true. Its listener exists only when it runs.
+	peerHTTP := httpx.NewClient(tokens)
 	var follower *follow.Follower
 	var listeners []eventstream.Listener
 	if certificate != nil {
@@ -125,7 +126,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	}
 	if cfg.Follow.Enabled {
 		follower = &follow.Follower{
-			Source:   &follow.ProjectsClient{URL: cfg.Follow.ProjectsURL, HTTP: httpx.NewClient(tokens)},
+			Source:   &follow.ProjectsClient{URL: cfg.Follow.ProjectsURL, HTTP: peerHTTP},
 			Rows:     &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL},
 			Interval: cfg.Follow.Interval,
 			Log:      log,
@@ -194,6 +195,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Forge:     fg,
 		Backups:   backups,
 		SignIn:    sessions,
+		PeerHTTP:  peerHTTP,
 		Log:       log,
 	}
 	d.Auth.Reach = d.Reaches

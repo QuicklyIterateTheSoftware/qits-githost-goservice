@@ -343,6 +343,9 @@ type renameResponse struct {
 // RenamedEvent is qits-projects' event for a rename.
 const RenamedEvent = "RepositoryRenamed"
 
+// DeletedEvent is qits-projects' event for a repository delete (qits-3727).
+const DeletedEvent = "RepositoryDeleted"
+
 // renamedPayload is qits-projects' RepositoryRenamed, field for field; the
 // project is its slug when this host knows one.
 type renamedPayload struct {
@@ -351,6 +354,15 @@ type renamedPayload struct {
 	OldName      *string `json:"oldName,omitempty"`
 	NewName      string  `json:"newName"`
 	RenamedAt    string  `json:"renamedAt"`
+}
+
+// deletedPayload is qits-projects' RepositoryDeleted, field for field
+// (qits-3727); the project is its slug when this host knows one.
+type deletedPayload struct {
+	ProjectID    string  `json:"projectId"`
+	RepositoryID string  `json:"repositoryId"`
+	Name         *string `json:"name,omitempty"`
+	DeletedAt    string  `json:"deletedAt"`
 }
 
 // rename gives a repository a new name: it answers to that name alone, its
@@ -599,5 +611,25 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, "delete a repository row", err)
 		return
 	}
+	a.announceDeleted(ctx, rep)
 	app.JSON(w, http.StatusOK, deleteResponse{true})
+}
+
+// announceDeleted publishes RepositoryDeleted (qits-3727). A bus failure is
+// logged and never fails the delete.
+func (a *api) announceDeleted(ctx context.Context, rep repositories.Repository) {
+	if a.d.Announcer == nil || a.d.Announcer.Bus == nil {
+		return
+	}
+	project := rep.ProjectID
+	if rep.ProjectSlug != nil && *rep.ProjectSlug != "" {
+		project = *rep.ProjectSlug
+	}
+	at := time.Now().UTC()
+	e := eventstream.Event{Name: DeletedEvent, OccurredAt: at, Payload: deletedPayload{
+		ProjectID: project, RepositoryID: rep.ID, Name: rep.Name, DeletedAt: events.JavaInstant(at),
+	}}
+	if _, err := a.d.Announcer.Bus.Publish(ctx, e); err != nil {
+		a.d.Log.Error("could not publish", "event", DeletedEvent, "repository", rep.ID, "error", err)
+	}
 }

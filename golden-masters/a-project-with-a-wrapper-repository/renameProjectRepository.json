@@ -12,6 +12,7 @@
     "projectSlug": "contract",
     "shortSlug": null,
     "archived": false,
+    "archivedAt": null,
     "configWarning": null,
     "names": [
       "qits-ci-goservice"

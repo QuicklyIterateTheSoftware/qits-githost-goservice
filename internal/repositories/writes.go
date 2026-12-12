@@ -218,6 +218,53 @@ func (x *Rows) SetCatalog(ctx context.Context, id string, c Catalog) error {
 	return err
 }
 
+// Archive atomically marks row id archived at at, renames it to archivedName,
+// updates its backup URL, and restates its name index to archivedName alone
+// so the old alias is freed immediately (epic qits-3743).
+func (x *Rows) Archive(ctx context.Context, id, archivedName string, backupURL *string, at time.Time) error {
+	return x.setArchiveState(ctx, id, true, &at, archivedName, backupURL)
+}
+
+// Unarchive atomically clears archived and archived_at on row id, restores its
+// name to restoredName, updates its backup URL, and restates its name index to
+// restoredName alone (epic qits-3743).
+func (x *Rows) Unarchive(ctx context.Context, id, restoredName string, backupURL *string) error {
+	return x.setArchiveState(ctx, id, false, nil, restoredName, backupURL)
+}
+
+func (x *Rows) setArchiveState(ctx context.Context, id string, archived bool, at *time.Time, targetName string, backupURL *string) error {
+	r, err := x.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if r.ProjectSlug == nil {
+		return ErrNoProject
+	}
+	return x.inProject(ctx, r.ProjectID, func(q *store.Queries) error {
+		if err := free(ctx, q, r.ProjectID, targetName, id); err != nil {
+			return err
+		}
+		var archivedAt pgtype.Timestamptz
+		if at != nil {
+			archivedAt = pgtype.Timestamptz{Time: at.UTC(), Valid: true}
+		}
+		n, err := q.SetRepositoryArchiveState(ctx, store.SetRepositoryArchiveStateParams{
+			ID:         id,
+			Archived:   archived,
+			ArchivedAt: archivedAt,
+			Name:       pgtype.Text{String: targetName, Valid: true},
+			BackupUrl:  pgText(backupURL),
+		})
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return ErrNotFound
+		}
+		return restate(ctx, q, id, r.ProjectID, *r.ProjectSlug, []string{targetName})
+	})
+}
+
 // inProject runs fn in a transaction that holds the project's writes.
 func (x *Rows) inProject(ctx context.Context, projectID string, fn func(q *store.Queries) error) error {
 	tx, err := x.DB.Begin(ctx)

@@ -15,6 +15,7 @@ erDiagram
     varchar id PK "not null, length 64"
     varchar archetype "length 32"
     boolean archived "not null"
+    timestamptz archived_at
     varchar backup_url "length 1000"
     varchar component "length 255"
     varchar config_warning "length 4000"

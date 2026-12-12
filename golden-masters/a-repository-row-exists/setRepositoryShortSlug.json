@@ -18,6 +18,7 @@
     "projectSlug": "contract",
     "shortSlug": "ccons",
     "archived": false,
+    "archivedAt": null,
     "configWarning": null,
     "names": [
       "contract-service"

@@ -12,6 +12,7 @@
     "projectSlug": "contract",
     "shortSlug": "capia",
     "archived": false,
+    "archivedAt": null,
     "configWarning": null,
     "names": [
       "contract-api"

@@ -1,6 +1,6 @@
 -- name: GetRepository :one
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
-       r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
+       r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
        nr.revision as names_revision
 from repository r
@@ -11,7 +11,7 @@ where r.id = $1;
 -- name: ListRepositories :many
 -- Every row, by project, then name (a row with no name last), then id.
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
-       r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
+       r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
        nr.revision as names_revision
 from repository r
@@ -21,7 +21,7 @@ order by r.project_id, r.name nulls last, r.id;
 
 -- name: ListProjectRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
-       r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
+       r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
        nr.revision as names_revision
 from repository r
@@ -103,6 +103,12 @@ update repository set main_branch = $2, updated_at = now() where id = $1;
 -- name: SetRepositoryCatalog :execrows
 -- What a reconcile of the wrapper's catalog writes on a row.
 update repository set component = $2, archetype = $3, backup_url = $4, config_warning = $5,
+    updated_at = now()
+where id = $1;
+
+-- name: SetRepositoryArchiveState :execrows
+-- Atomically updates archive state, timestamp, name and backup URL (epic qits-3743).
+update repository set archived = $2, archived_at = $3, name = $4, backup_url = $5,
     updated_at = now()
 where id = $1;
 

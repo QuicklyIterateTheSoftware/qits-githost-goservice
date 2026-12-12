@@ -25,7 +25,7 @@ func (q *Queries) DeleteRepository(ctx context.Context, id string) (int64, error
 
 const getRepository = `-- name: GetRepository :one
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
-       r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
+       r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
        nr.revision as names_revision
 from repository r
@@ -44,6 +44,7 @@ type GetRepositoryRow struct {
 	Component             pgtype.Text
 	ShortSlug             pgtype.Text
 	Archived              bool
+	ArchivedAt            pgtype.Timestamptz
 	ConfigWarning         pgtype.Text
 	BackupUrl             pgtype.Text
 	LastBackupAt          pgtype.Timestamptz
@@ -67,6 +68,7 @@ func (q *Queries) GetRepository(ctx context.Context, id string) (GetRepositoryRo
 		&i.Component,
 		&i.ShortSlug,
 		&i.Archived,
+		&i.ArchivedAt,
 		&i.ConfigWarning,
 		&i.BackupUrl,
 		&i.LastBackupAt,
@@ -105,7 +107,7 @@ func (q *Queries) HeldShortSlugs(ctx context.Context) ([]string, error) {
 
 const listProjectRepositories = `-- name: ListProjectRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
-       r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
+       r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
        nr.revision as names_revision
 from repository r
@@ -125,6 +127,7 @@ type ListProjectRepositoriesRow struct {
 	Component             pgtype.Text
 	ShortSlug             pgtype.Text
 	Archived              bool
+	ArchivedAt            pgtype.Timestamptz
 	ConfigWarning         pgtype.Text
 	BackupUrl             pgtype.Text
 	LastBackupAt          pgtype.Timestamptz
@@ -154,6 +157,7 @@ func (q *Queries) ListProjectRepositories(ctx context.Context, projectID string)
 			&i.Component,
 			&i.ShortSlug,
 			&i.Archived,
+			&i.ArchivedAt,
 			&i.ConfigWarning,
 			&i.BackupUrl,
 			&i.LastBackupAt,
@@ -175,7 +179,7 @@ func (q *Queries) ListProjectRepositories(ctx context.Context, projectID string)
 
 const listRepositories = `-- name: ListRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
-       r.short_slug, r.archived, r.config_warning, r.backup_url, r.last_backup_at,
+       r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
        nr.revision as names_revision
 from repository r
@@ -194,6 +198,7 @@ type ListRepositoriesRow struct {
 	Component             pgtype.Text
 	ShortSlug             pgtype.Text
 	Archived              bool
+	ArchivedAt            pgtype.Timestamptz
 	ConfigWarning         pgtype.Text
 	BackupUrl             pgtype.Text
 	LastBackupAt          pgtype.Timestamptz
@@ -224,6 +229,7 @@ func (q *Queries) ListRepositories(ctx context.Context) ([]ListRepositoriesRow, 
 			&i.Component,
 			&i.ShortSlug,
 			&i.Archived,
+			&i.ArchivedAt,
 			&i.ConfigWarning,
 			&i.BackupUrl,
 			&i.LastBackupAt,
@@ -306,6 +312,35 @@ func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (string, err
 	var project_id string
 	err := row.Scan(&project_id)
 	return project_id, err
+}
+
+const setRepositoryArchiveState = `-- name: SetRepositoryArchiveState :execrows
+update repository set archived = $2, archived_at = $3, name = $4, backup_url = $5,
+    updated_at = now()
+where id = $1
+`
+
+type SetRepositoryArchiveStateParams struct {
+	ID         string
+	Archived   bool
+	ArchivedAt pgtype.Timestamptz
+	Name       pgtype.Text
+	BackupUrl  pgtype.Text
+}
+
+// Atomically updates archive state, timestamp, name and backup URL (epic qits-3743).
+func (q *Queries) SetRepositoryArchiveState(ctx context.Context, arg SetRepositoryArchiveStateParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setRepositoryArchiveState,
+		arg.ID,
+		arg.Archived,
+		arg.ArchivedAt,
+		arg.Name,
+		arg.BackupUrl,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const setRepositoryCatalog = `-- name: SetRepositoryCatalog :execrows

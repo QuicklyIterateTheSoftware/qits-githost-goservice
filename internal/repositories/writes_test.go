@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 )
@@ -226,5 +227,49 @@ func TestNewID(t *testing.T) {
 	a, b := repositories.NewID(), repositories.NewID()
 	if len(a) != 36 || a[14] != '7' || !strings.ContainsAny(a[19:20], "89ab") || a == b {
 		t.Fatalf("%s %s", a, b)
+	}
+}
+
+func TestArchiveAndUnarchiveRow(t *testing.T) {
+	ctx := context.Background()
+	x, _ := rows(t)
+	if _, err := x.Upsert(ctx, "r1", repositories.Input{
+		ProjectID: "p1", ProjectSlug: "qits", Name: ptr("svc-a"),
+		BackupURL: ptr("https://github.com/org/svc-a.git"), Names: []string{"svc-a"}, NamesRevision: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.Upsert(ctx, "r2", repositories.Input{
+		ProjectID: "p1", ProjectSlug: "qits", Name: ptr("archived_taken"),
+		Names: []string{"archived_taken"}, NamesRevision: 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
+	if err := x.Archive(ctx, "r1", "archived_taken", nil, at); !errors.Is(err, repositories.ErrNameTaken) {
+		t.Fatalf("expected ErrNameTaken, got %v", err)
+	}
+	if err := x.Archive(ctx, "r1", "archived_svc-a", ptr("https://github.com/org/archived_svc-a.git"), at); err != nil {
+		t.Fatal(err)
+	}
+	r, err := x.Get(ctx, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Archived || r.ArchivedAt == nil || *r.ArchivedAt != "2026-12-12T09:00:00Z" ||
+		*r.Name != "archived_svc-a" || !slices.Equal(r.Names, []string{"archived_svc-a"}) ||
+		*r.BackupURL != "https://github.com/org/archived_svc-a.git" {
+		t.Fatalf("archived row: %+v", r)
+	}
+	if err := x.Unarchive(ctx, "r1", "svc-a", ptr("https://github.com/org/svc-a.git")); err != nil {
+		t.Fatal(err)
+	}
+	r, err = x.Get(ctx, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Archived || r.ArchivedAt != nil || *r.Name != "svc-a" || !slices.Equal(r.Names, []string{"svc-a"}) ||
+		*r.BackupURL != "https://github.com/org/svc-a.git" {
+		t.Fatalf("unarchived row: %+v", r)
 	}
 }

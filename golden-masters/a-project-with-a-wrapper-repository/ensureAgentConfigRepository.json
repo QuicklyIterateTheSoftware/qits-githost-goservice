@@ -11,6 +11,7 @@
   "projectSlug": "contract",
   "shortSlug": "cqitc",
   "archived": false,
+  "archivedAt": null,
   "configWarning": null,
   "names": [
     "qits-agent-config"
