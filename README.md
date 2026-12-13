@@ -244,7 +244,8 @@ a refused url.
 **Tag collection** (`internal/tagsgc`, qits-projects' `TagKeepRule`) judges release tags only
 (`YYYY.MMDD.HHMMSS`); every other tag stays. A release tag on this host stays when it is among
 the newest `QITS_GITHOST_GC_TAGS_KEEP_NEWEST` (5) of its repository (`NEWEST`), a pin source names
-its version (`PINNED_VERSION`; every release version anywhere in the five answers), a kept tree
+its version (`PINNED_VERSION`; every release version anywhere in the four answers; a `ciDaemon` an older caller still
+sends is read too, and an absent one is empty, qits-3878), a kept tree
 pins its commit as a gitlink (`GITLINK`; followed across repositories until nothing new turns
 up, starting from every main), it is not merged into its main yet (`IN_FLIGHT`), or it is
 younger than `QITS_GITHOST_GC_TAGS_MIN_AGE` (1 day; an unknown age is young, `YOUNG`). On a twin,

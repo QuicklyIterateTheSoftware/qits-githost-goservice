@@ -76,7 +76,7 @@ func start(t *testing.T, follow bool) *kit {
 	return k
 }
 
-const pins = `{"deployments":[],"ciDaemon":{},"dependencies":[],"workspaceLaunches":[],"projectLaunches":[]}`
+const pins = `{"deployments":[],"dependencies":[],"workspaceLaunches":[],"projectLaunches":[]}`
 
 func (k *kit) call(t *testing.T, bearer, body string, want int, code string) tagsgc.Report {
 	t.Helper()
@@ -128,6 +128,23 @@ func TestCollectTags(t *testing.T) {
 	k.call(t, admin, `{"dryRun":false,"pins":`+pins+`}`, http.StatusInternalServerError, "database")
 }
 
+// ciDaemon is retired (qits-3878): absent or null it is empty; an older
+// caller's {} still answers, and a version in it is still pinned.
+func TestRetiredCIDaemon(t *testing.T) {
+	k := start(t, false)
+	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
+	for _, ci := range []string{`"ciDaemon":{},`, `"ciDaemon":null,`, `"ciDaemon":[],`} {
+		body := `{"pins":` + strings.Replace(pins, `{`, `{`+ci, 1) + `}`
+		if rep := k.call(t, admin, body, http.StatusOK, ""); len(rep.Deleted) != 1 {
+			t.Fatalf("%s: %+v", ci, rep)
+		}
+	}
+	pinned := strings.Replace(pins, `{`, `{"ciDaemon":{"image":"qits/ci:2026.101.1","version":"2026.101.1"},`, 1)
+	if rep := k.call(t, admin, `{"dryRun":false,"pins":`+pinned+`}`, http.StatusOK, ""); len(rep.Deleted) != 0 || rep.Kept.PinnedVersion != 1 {
+		t.Fatalf("%+v", rep)
+	}
+}
+
 // Every pin source must be there, as the source's answer.
 func TestBadBodies(t *testing.T) {
 	k := start(t, false)
@@ -140,6 +157,8 @@ func TestBadBodies(t *testing.T) {
 		text = strings.Replace(text, `"`+source+`":{}`, `"`+source+`":"2026.101.1"`, 1)
 		k.call(t, admin, `{"dryRun":false,"pins":`+text+`}`, http.StatusBadRequest, "bad-pins")
 	}
+	// The retired ciDaemon is optional, but when sent it is still an answer.
+	k.call(t, admin, `{"dryRun":false,"pins":`+strings.Replace(pins, `{`, `{"ciDaemon":"2026.101.1",`, 1)+`}`, http.StatusBadRequest, "bad-pins")
 	k.call(t, admin, `[]`, http.StatusBadRequest, "bad-request")
 	k.call(t, admin, `{"pins":`+pins+`,"x":"`+strings.Repeat("x", 4<<20)+`"}`, http.StatusRequestEntityTooLarge, "too-large")
 	if !k.tagged(t, "2026.101.1") {

@@ -723,7 +723,6 @@ components:
       description: "Each the whole answer of its source, an object or an array; every release version anywhere in it is pinned."
       required:
       - deployments
-      - ciDaemon
       - dependencies
       - workspaceLaunches
       - projectLaunches
@@ -731,7 +730,8 @@ components:
         deployments:
           description: GET /deployments/api/pins
         ciDaemon:
-          description: GET /ci/api/daemon
+          deprecated: true
+          description: "Retired with qits-ci (qits-3878): no longer required; when sent, an object or an array, still read for pins."
         dependencies:
           description: GET /maintenance/api/pins
         workspaceLaunches:

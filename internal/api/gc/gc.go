@@ -23,12 +23,18 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/tagsgc"
 )
 
-// maxBody caps a request body: the five pin sources' answers.
+// maxBody caps a request body: the pin sources' answers.
 const maxBody = 4 << 20
 
 // PinSources are the answers a collection must be handed, each the whole
 // answer of its source (qits-projects' GcController.PIN_SOURCES).
-var PinSources = []string{"deployments", "ciDaemon", "dependencies", "workspaceLaunches", "projectLaunches"}
+var PinSources = []string{"deployments", "dependencies", "workspaceLaunches", "projectLaunches"}
+
+// RetiredPinSources were pin sources once and are no longer required: qits-ci
+// and its daemon are retired (qits-3382, qits-3878). An absent one is empty;
+// one an older caller still sends must be an object or an array, and the
+// versions in it are still pinned.
+var RetiredPinSources = []string{"ciDaemon"}
 
 // FollowsDetail is the 409's detail while the follow runs.
 const FollowsDetail = "qits-projects still owns repositories; the githost follows it, so only a dry run may run"
@@ -99,24 +105,43 @@ func (a *api) tags(w http.ResponseWriter, r *http.Request) {
 	app.JSON(w, http.StatusOK, rep)
 }
 
-// pinnedVersions are the release versions the five pin sources name; the
-// detail says which source is missing or not an object or array.
+// pinnedVersions are the release versions the pin sources name; the detail
+// says which source is missing or not an object or array.
 func pinnedVersions(pins map[string]json.RawMessage) (map[string]bool, string) {
 	if pins == nil {
-		return nil, "pins is required: an object embedding the five pin sources [" + strings.Join(PinSources, ", ") + "]"
+		return nil, "pins is required: an object embedding the pin sources [" + strings.Join(PinSources, ", ") + "]"
 	}
 	sources := map[string]any{}
 	for _, name := range PinSources {
-		var v any
-		if err := json.Unmarshal(pins[name], &v); err != nil {
-			v = nil
-		}
-		switch v.(type) {
-		case map[string]any, []any:
-			sources[name] = v
-		default:
+		v, ok := answer(pins[name])
+		if !ok {
 			return nil, "pins." + name + " is required and must be the source's answer, an object or an array; nothing was judged"
 		}
+		sources[name] = v
+	}
+	for _, name := range RetiredPinSources {
+		raw, sent := pins[name]
+		if !sent || string(raw) == "null" {
+			continue
+		}
+		v, ok := answer(raw)
+		if !ok {
+			return nil, "pins." + name + " is no longer required, but when sent must be an object or an array; nothing was judged"
+		}
+		sources[name] = v
 	}
 	return tagsgc.PinnedVersions(sources), ""
+}
+
+// answer is a source's answer when it is an object or an array.
+func answer(raw json.RawMessage) (any, bool) {
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil, false
+	}
+	switch v.(type) {
+	case map[string]any, []any:
+		return v, true
+	}
+	return nil, false
 }
