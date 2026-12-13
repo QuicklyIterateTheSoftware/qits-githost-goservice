@@ -201,13 +201,17 @@ func tags(t *testing.T, r *gitrepo.Repo) []string {
 	return got
 }
 
-func objects(t *testing.T, r *gitrepo.Repo) string {
+// objects is every object the repository holds, by id, loose or packed.
+// Not `count-objects -v`: its sizes are disk usage, which the filesystem
+// settles after the write and so drifts between two reads of an unchanged
+// store (qits-3885).
+func objects(t *testing.T, r *gitrepo.Repo) []string {
 	t.Helper()
-	out, err := r.Run(context.Background(), nil, "count-objects", "-v")
+	out, err := r.Run(context.Background(), nil, "cat-file", "--batch-all-objects", "--batch-check=%(objectname)")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return string(out)
+	return strings.Fields(string(out))
 }
 
 // swept is in the rows' order (by name), each repository's oldest first.
@@ -256,8 +260,8 @@ func TestACollectionDeletesHereAndOnTheTwin(t *testing.T) {
 	if got := tags(t, f.twin); !reflect.DeepEqual(got, []string{"2026.102.1", "2026.103.1", "2026.104.1", "2026.105.1", "2026.106.1", "2026.107.1", "2026.902.1", "v1.0.0"}) {
 		t.Fatal(got)
 	}
-	if objects(t, f.lib) != before {
-		t.Fatal("the object store changed")
+	if got := objects(t, f.lib); len(before) == 0 || !reflect.DeepEqual(got, before) {
+		t.Fatalf("the object store changed: %d objects before, %d after", len(before), len(got))
 	}
 	var deleted []string
 	for _, e := range f.bus.Take() {
