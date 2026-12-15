@@ -93,7 +93,27 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A token bound to one repository reaches only that repository's git
 	// transport and content reads; the storage scheme's list, lifecycle and
 	// names are refused to it, as is every path that is no route.
-	_, bound := access.From(r.Context()).BoundRepository()
+	caller := access.From(r.Context())
+	_, bound := caller.BoundRepository()
+	// A read-only token (qits-idp's repo-read) fetches its one repository:
+	// no push, not even the advertisement of one, and nothing at all
+	// without a repository claim. Decided before any name is resolved, so
+	// the refusal tells nothing about the repository.
+	if caller.IsReadOnly() {
+		last := ""
+		if n > 0 {
+			last = segs[n-1]
+		}
+		switch {
+		case !bound:
+			g.refuse(w, r, "", "a read-only token with no repository claim")
+			return
+		case last == transport.ReceivePack || r.URL.Query().Get("service") == transport.ReceivePack ||
+			m != http.MethodGet && m != http.MethodHead && !(m == http.MethodPost && last == transport.UploadPack):
+			g.refuseWrite(w, r)
+			return
+		}
+	}
 	switch {
 	case bound && (n == 0 || n == 1 || n == 2 && segs[1] == "names"):
 		g.refuse(w, r, "", "the storage scheme's list, lifecycle and names")
@@ -165,6 +185,18 @@ func (g *gitHandler) refuse(w http.ResponseWriter, r *http.Request, reached, why
 		"subject", id.Subject(), "claimedRepository", claimed, "claimedProject", project,
 		"method", r.Method, "path", r.URL.Path, "repository", reached, "reason", why)
 	app.Text(w, http.StatusForbidden, access.ScopeRefusal)
+}
+
+// refuseWrite answers a read-only token's push (or any other write) with
+// 403, and logs who was refused, never the token itself.
+func (g *gitHandler) refuseWrite(w http.ResponseWriter, r *http.Request) {
+	id := access.From(r.Context())
+	claimed, _ := id.Payload[access.RepositoryClaim].(string)
+	project, _ := id.Payload[access.ProjectClaim].(string)
+	g.d.Log.Info("git write refused to a read-only token",
+		"subject", id.Subject(), "claimedRepository", claimed, "claimedProject", project,
+		"method", r.Method, "path", r.URL.Path)
+	app.Text(w, http.StatusForbidden, access.ReadOnlyRefusal)
 }
 
 // reach reports whether the caller may reach o, and answers the request

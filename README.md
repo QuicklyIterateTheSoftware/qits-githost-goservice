@@ -287,7 +287,8 @@ refused with 503 `workspaces-unavailable`.
 
 - **A caller proves itself with an idp bearer**: `Authorization: Bearer`, or a JWT as the HTTP Basic
   password (what git's credential helpers send). `/git/**` admits `qits:admin`, `qits:admin-agent`,
-  `qits:system`, `qits:git:external`, `qits:agent`, `qits:ci-run`. A 401 offers Basic and Bearer.
+  `qits:system`, `qits:git:external`, `qits:agent`, `qits:ci-run`, `qits:git:read`. A 401 offers
+  Basic and Bearer.
 - **`qits:system` may use every API**, the storage scheme included (owner ruling).
 - **The storage scheme `/git/<id>` belongs to the storage client**: besides `qits:system`, only the
   self-role `clients/<QITS_GITHOST_STORAGE_CLIENT>` opens it (the content reads also admit
@@ -321,6 +322,14 @@ refused with 503 `workspaces-unavailable`.
     this submodule is not read` (an empty patch for the diff), the same whether the repository
     exists or not.
   - A malformed claim (not a string, empty, `*`, not a UUID) reaches nothing.
+- **A read-only token** (qits-idp's `repo-read`, qits-3509: `qits:git:read` and no other role that
+  opens `/git`) fetches its one repository and does nothing else. Without a `repository` claim it
+  reaches nothing (the scope refusal). It is refused, before any name is resolved, the receive-pack
+  advertisement (`info/refs?service=git-receive-pack`), `git-receive-pack` and every other write
+  under `/git`, with 403 `the token may only read its repository`. Otherwise it is a bound token as
+  above: `info/refs` and `git-upload-pack` (and `blob`, `tree`) of its own repository in a project
+  its `project` claim covers. No `/githost/api` route admits its role. It ends at its `exp`, which
+  qits-idp never sets past the token's own expiry.
 - **Which refs a push may move** comes from the credential's scope, never its roles: `git_refs`,
   then `git_ref_pattern` / `qits:git:external` (only `refs/heads/external/*`), then a person's CLI
   token (only `refs/heads/external/*`), then a `qits:system` client (anything), else nothing.

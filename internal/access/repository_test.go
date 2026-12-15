@@ -5,9 +5,11 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-integrations-golib/auth"
 )
 
 const (
@@ -134,5 +136,28 @@ func TestRequireKeepsABoundTokenToItsRepository(t *testing.T) {
 	a.Reach = nil
 	if code, _ := serve("/r/"+ownRepo, bound); code != http.StatusForbidden {
 		t.Errorf("no reach configured: %d", code)
+	}
+}
+
+// A read-only token holds qits:git:read and no other role that opens /git
+// (qits-3509); a wider role beside it is not read-only.
+func TestIsReadOnly(t *testing.T) {
+	for name, c := range map[string]struct {
+		roles []string
+		want  bool
+	}{
+		"git:read":            {[]string{access.ReadRole, "clients/tok-repo-read-x"}, true},
+		"git:read and ci-run": {[]string{access.ReadRole, "qits:ci-run"}, false},
+		"git:read and system": {[]string{access.ReadRole, "qits:system"}, false},
+		"ci-run":              {[]string{"qits:ci-run"}, false},
+		"no roles":            {nil, false},
+	} {
+		id := &access.Identity{Claims: &auth.Claims{Groups: c.roles}}
+		if got := id.IsReadOnly(); got != c.want {
+			t.Errorf("%s: IsReadOnly = %v, want %v", name, got, c.want)
+		}
+	}
+	if !slices.Contains(access.GitRoles, access.ReadRole) {
+		t.Errorf("GitRoles %v does not open /git to %s", access.GitRoles, access.ReadRole)
 	}
 }

@@ -23,7 +23,7 @@ import (
 // application.properties does.
 var (
 	// GitRoles open /git and /git/*.
-	GitRoles = []string{"qits:admin", "qits:admin-agent", "qits:system", "qits:git:external", "qits:agent", "qits:ci-run"}
+	GitRoles = []string{"qits:admin", "qits:admin-agent", "qits:system", "qits:git:external", "qits:agent", "qits:ci-run", ReadRole}
 	// BrowseRoles open /githost/api/repositories/* and /githost/api/loc.
 	BrowseRoles = []string{"qits:admin", "qits:admin-agent", "qits:system", "qits:agent", "qits:desk-admin"}
 	// MachineRole opens the git primitives (merges, tags, commits, branch deletes).
@@ -39,6 +39,29 @@ var (
 	// claim (IsDesk, CoversProject).
 	DeskRole = "qits:desk"
 )
+
+// ReadRole is qits-idp's repo-read token (qits-3509): it may fetch the one
+// repository its project and repository claims name, and nothing else. /git
+// admits it (GitRoles) for info/refs and upload-pack only (IsReadOnly); no
+// other route names it.
+const ReadRole = "qits:git:read"
+
+// ReadOnlyRefusal is the 403 a read-only token gets for a push.
+const ReadOnlyRefusal = "the token may only read its repository"
+
+// IsReadOnly reports a read-only token: ReadRole and no other role that
+// opens /git. Such a token reaches one repository and pushes nothing.
+func (i *Identity) IsReadOnly() bool {
+	if !i.HasRole(ReadRole) {
+		return false
+	}
+	for _, r := range GitRoles {
+		if r != ReadRole && i.HasRole(r) {
+			return false
+		}
+	}
+	return true
+}
 
 // ProjectClaim is the claim naming the project a token may act in; "*"
 // covers every project.
