@@ -48,6 +48,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
 	"qits.wohlben.eu/qits-integrations-golib/pgtest"
+	"qits.wohlben.eu/qits-integrations-golib/publishes"
 )
 
 // Main runs a test binary that may also be invoked as a git hook, with the
@@ -217,10 +218,18 @@ type Bus struct {
 	// Fail, when set, is what every publish answers: the event is neither
 	// delivered nor stored.
 	Fail error
+	// Observe, when set, hears the name of every event the service asks to
+	// publish, first and even when Fail is set: the name as the service gives
+	// it, without the bus's NamePrefix, as Java's event.name(). The golden
+	// masters record each request's publishes with it (qits-3411).
+	Observe publishes.Observer
 }
 
 // Publish records e.
 func (b *Bus) Publish(ctx context.Context, e eventstream.Event) (string, error) {
+	if b.Observe != nil {
+		b.Observe(ctx, e.Name)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.Fail != nil {

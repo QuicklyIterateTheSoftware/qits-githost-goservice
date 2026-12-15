@@ -27,6 +27,7 @@ import (
 	idpgoldenmasters "qits.wohlben.eu/qits-idp-golden-masters"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
+	"qits.wohlben.eu/qits-integrations-golib/publishes"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	projectsgoldenmasters "qits.wohlben.eu/qits-projects-golden-masters"
 )
@@ -69,13 +70,17 @@ func TestConsumerPacts(t *testing.T) {
 }
 
 // TestGoldenMasters keeps golden-masters/ current: the set the Java githost
-// published, which the consumers write their pacts against.
+// published, which the consumers write their pacts against, with the events
+// each operation publishes (qits-3411), as the fake bus hears them.
 func TestGoldenMasters(t *testing.T) {
 	env, s, prepare := start(t)
 	handlers := s.handlers()
+	recorder := &publishes.Recorder{}
+	env.Bus.Observe = recorder.Observe
 	contracts.CheckGoldenMasters(t, contracts.GoldenOptions{
-		BaseURL: env.URL,
-		Prepare: prepare,
+		BaseURL:   env.URL,
+		Prepare:   prepare,
+		Publishes: recorder,
 		Setup: func(t *testing.T, state string) map[string]any {
 			setup, ok := handlers[state]
 			if !ok {
@@ -192,11 +197,11 @@ func TestEveryCallHasAPact(t *testing.T) {
 	contracts.Guard(t, contracts.GuardOptions{
 		Pacts: ownPacts(t),
 		Excluded: map[string]string{
-			"internal/archive.DeploymentsClient.Check": "qits-deployments-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.DeploymentsClient.Check":    "qits-deployments-service does not publish a Go golden-masters module yet (maven/npm only)",
 			"internal/archive.ReleaseClient.ListRequests": "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.ReleaseClient.OpenRequest": "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.MaintenanceClient.Check": "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.GitHubTwinRenamer.Rename": "calls external GitHub REST API (api.github.com), not a qits platform service",
+			"internal/archive.ReleaseClient.OpenRequest":  "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.MaintenanceClient.Check":    "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.GitHubTwinRenamer.Rename":   "calls external GitHub REST API (api.github.com), not a qits platform service",
 		},
 	})
 }

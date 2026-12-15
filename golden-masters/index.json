@@ -1,6 +1,7 @@
 {
   "formatVersion": 1,
   "provider": "qits-githost",
+  "publishesRecorded": true,
   "states": [
     {
       "name": "a new project",
@@ -25,7 +26,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMPublishCommit"
+          ]
         }
       ]
     },
@@ -128,7 +132,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMPublishCommit"
+          ]
         },
         {
           "operationId": "deleteProjectRepositories",
@@ -157,7 +164,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "RepositoryDeleted"
+          ]
         },
         {
           "operationId": "deleteRepositoryBranch",
@@ -186,7 +196,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMPublishCommit"
+          ]
         },
         {
           "operationId": "listProjectRepositoryRecords",
@@ -246,7 +259,11 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "RepositoryRenamed",
+            "SCMPublishCommit"
+          ]
         },
         {
           "operationId": "setProjectRepositoryMainBranch",
@@ -1219,7 +1236,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMDeleteBranch"
+          ]
         }
       ]
     },
@@ -1425,7 +1445,10 @@
               "$.parents[*]"
             ],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMPublishCommit"
+          ]
         }
       ]
     },
@@ -1455,7 +1478,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMDeleteBranch"
+          ]
         },
         {
           "operationId": "getBranch",
@@ -1617,7 +1643,10 @@
               "$.parent"
             ],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMPublishCommit"
+          ]
         },
         {
           "operationId": "createTag",
@@ -1645,7 +1674,10 @@
               "$.object"
             ],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "SCMPublishTag"
+          ]
         },
         {
           "operationId": "getBlob",
