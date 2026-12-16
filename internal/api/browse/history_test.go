@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -373,6 +374,31 @@ func TestTheCapsCutAndSaySo(t *testing.T) {
 	body := f.getJSON(t, api+id+"/commits/"+c+"/changes", 200)
 	if body["truncated"] != true || body["total"] != float64(browse.MaxChangedFiles+2) || len(list(body["files"])) != browse.MaxChangedFiles {
 		t.Fatalf("changes: truncated %v total %v files %d", body["truncated"], body["total"], len(list(body["files"])))
+	}
+	// qits-4002: the rest of the list, read from an offset, is the files past the first page.
+	first := list(body["files"])
+	body = f.getJSON(t, api+id+"/commits/"+c+"/changes?offset="+strconv.Itoa(browse.MaxChangedFiles), 200)
+	rest := list(body["files"])
+	if body["truncated"] != false || body["total"] != float64(browse.MaxChangedFiles+2) || len(rest) != 2 {
+		t.Fatalf("changes from the offset: truncated %v total %v files %d", body["truncated"], body["total"], len(rest))
+	}
+	seen := map[any]bool{}
+	for _, file := range append(first, rest...) {
+		path := file["path"]
+		if seen[path] {
+			t.Fatalf("changes: %v is on both pages", path)
+		}
+		seen[path] = true
+	}
+	if len(seen) != browse.MaxChangedFiles+2 {
+		t.Fatalf("changes: the two pages hold %d files", len(seen))
+	}
+	body = f.getJSON(t, api+id+"/commits/"+c+"/changes?offset="+strconv.Itoa(browse.MaxChangedFiles+5), 200)
+	if body["truncated"] != false || len(list(body["files"])) != 0 {
+		t.Fatalf("changes past the end: truncated %v files %d", body["truncated"], len(list(body["files"])))
+	}
+	for _, q := range []string{"-1", "x"} {
+		f.wantError(t, api+id+"/commits/"+c+"/changes?offset="+q, 400, "")
 	}
 	body = f.getJSON(t, api+id+"/commits/"+c+"/diff?path=big.txt", 200)
 	if body["truncated"] != true || body["diff"] != "" || body["changeType"] != "ADDED" {

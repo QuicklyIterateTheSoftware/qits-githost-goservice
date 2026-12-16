@@ -2457,7 +2457,7 @@ paths:
   /githost/api/repositories/{repoId}/commits/{commitHash}/changes:
     get:
       summary: "The files a commit changed against its base"
-      description: "Renames are found (-M). At most 2000 files; truncated says more were there and total counts them all."
+      description: "Renames are found (-M). At most 2000 files from offset; truncated says more follow and total counts them all."
       operationId: listCommitChanges
       parameters:
       - name: repoId
@@ -2476,6 +2476,12 @@ paths:
         description: "The base: a commit, or the empty tree 4b825dc642cb6eb9a060e54bf8d69288fbee4904. Without it, the commit's first parent; a root commit reads against the empty tree."
         schema:
           type: string
+      - name: offset
+        in: query
+        description: "How many files of the list to skip, so a list past 2000 files is read page by page (qits-4002). Default 0."
+        schema:
+          type: integer
+          minimum: 0
       responses:
         "200":
           description: OK

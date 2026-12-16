@@ -403,7 +403,8 @@ type changesResponse struct {
 	Parent    *string      `json:"parent"`
 	Files     []fileChange `json:"files"`
 	Truncated bool         `json:"truncated"`
-	// Total is how many files changed; more than len(Files) when truncated.
+	// Total is how many files changed; more than len(Files) when truncated
+	// or read from an offset.
 	Total int `json:"total"`
 }
 
@@ -491,9 +492,20 @@ func pathParam(w http.ResponseWriter, r *http.Request, name string) (string, boo
 }
 
 // changes answers the files a commit changed against its base, renames
-// found, at most MaxChangedFiles.
+// found, at most MaxChangedFiles. offset skips that many files of the list
+// (qits-4002), so a caller reads a list past the cap page by page: the
+// order is git's, the same for the same commit and base.
 func (a *api) changes(w http.ResponseWriter, r *http.Request) {
 	const what = "list the changes"
+	offset := 0
+	if v := r.URL.Query().Get("offset"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			badRequest(w, "offset must be a whole number, 0 or more")
+			return
+		}
+		offset = n
+	}
 	c := a.openChange(w, r, what)
 	if c == nil {
 		return
@@ -504,6 +516,7 @@ func (a *api) changes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := changesResponse{Commit: c.asked, Parent: c.parent, Total: len(files)}
+	files = files[min(offset, len(files)):]
 	out.Files, out.Truncated = capFiles(files)
 	if err := a.labelGitlinks(r.Context(), c, out.Files); err != nil {
 		a.d.Fail(w, what, err)
