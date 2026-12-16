@@ -599,6 +599,8 @@ func TestTheDeployersEnvironmentDecidesDirectIngress(t *testing.T) {
 			t.Setenv(k, "")
 		}
 		t.Setenv("QITS_GITHOST_STORAGE_CLIENT", "dev-qits-projects")
+		// The deployer always sets it; the holder fetches by it (qits-3607).
+		t.Setenv("QITS_DOMAIN", "wohlben.eu")
 		for k, v := range env {
 			t.Setenv(k, v)
 		}

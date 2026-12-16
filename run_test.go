@@ -75,6 +75,9 @@ func (o *otlp) got(path string) int {
 	return o.paths[path]
 }
 
+// certificatesAPI is where a test's holder would fetch from; nothing listens there.
+const certificatesAPI = "https://certificates.qits.example.test/certificates/api/public-certificate"
+
 // environment sets everything run reads for a working service.
 func environment(t *testing.T) (*testkit.Idp, *otlp) {
 	t.Helper()
@@ -293,11 +296,13 @@ func TestRunRefusesToStart(t *testing.T) {
 			return map[string]string{"QITS_GITHOST_GIT": notGit}
 		}, "cannot read git's version"},
 		// qits-3258: the deployer's certificate pair must load; no fallback.
+		// The certificates API is named, as QITS_DOMAIN names it in a
+		// deployment (qits-3607), so the pair is what refuses.
 		{"a certificate pair that does not load", func(t *testing.T) map[string]string {
-			return map[string]string{"QITS_TLS_CERT_FILE": file, "QITS_TLS_KEY_FILE": file}
+			return map[string]string{"QITS_TLS_CERT_FILE": file, "QITS_TLS_KEY_FILE": file, "QITS_CERTIFICATES_CLIENT_URL": certificatesAPI}
 		}, "not a usable certificate pair"},
 		{"a certificate file that cannot be read", func(t *testing.T) map[string]string {
-			return map[string]string{"QITS_TLS_CERT_FILE": filepath.Join(t.TempDir(), "none"), "QITS_TLS_KEY_FILE": file}
+			return map[string]string{"QITS_TLS_CERT_FILE": filepath.Join(t.TempDir(), "none"), "QITS_TLS_KEY_FILE": file, "QITS_CERTIFICATES_CLIENT_URL": certificatesAPI}
 		}, "QITS_TLS_CERT_FILE"},
 		{"an address that cannot be listened on", func(t *testing.T) map[string]string {
 			return map[string]string{"QITS_HTTP_ADDR": "127.0.0.1:not-a-port"}
