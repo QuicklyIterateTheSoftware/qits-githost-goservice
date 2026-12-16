@@ -548,3 +548,4 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
 
 Rewrite golden masters, pacts and entity docs with
 `QITS_GOLDEN_UPDATE=true go test ./internal/contracts/`, and review the diff.
+Release path verified 2026-12-16 (qits-3993).
