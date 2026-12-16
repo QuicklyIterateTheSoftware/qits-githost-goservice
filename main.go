@@ -34,6 +34,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/ingress"
 	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
+	"qits.wohlben.eu/qits-githost-goservice/internal/public"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
@@ -43,9 +44,11 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
+	"qits.wohlben.eu/qits-integrations-golib/publicclaim"
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
+	"qits.wohlben.eu/qits-integrations-golib/trust"
 )
 
 func main() { os.Exit(start(os.Args, os.Stdin, os.Stderr)) }
@@ -271,7 +274,69 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if listening != nil {
 		listening(plain.Addr(), secure)
 	}
-	return tlsserve.Serve(ctx, handler, opts)
+	// The claim of /githost/public on qits-public (qits-3758), beside the
+	// service's own server and never in its way. It releases and drains
+	// when ctx ends, alongside the server's own drain, or when the server
+	// fails.
+	claimCtx, stopClaim := context.WithCancel(ctx)
+	claimed := startPublicClaim(claimCtx, cfg, tokens, log)
+	err = tlsserve.Serve(ctx, handler, opts)
+	stopClaim()
+	awaitPublicClaim(claimed, publicClaimWait, log)
+	return err
+}
+
+// publicClaimWait bounds the wait for the claim's release and drain on
+// shutdown: publicclaim's ReleaseGrace (1 s) and DrainTimeout (20 s), and
+// some slack. The task's stop grace period (deployments.yml, default 30 s)
+// is longer.
+var publicClaimWait = 25 * time.Second
+
+// startPublicClaim claims public.Prefix on qits-public with the workload
+// certificate and serves public.Handler there until ctx ends (qits-3758).
+// It runs only with the switch on (QITS_PUBLIC_CLAIM_ENABLED, default true)
+// and a public address (QITS_DOMAIN); else it returns nil. Its failure only
+// logs: the git host serves without it. The channel closes when the claim
+// has released and drained.
+func startPublicClaim(ctx context.Context, cfg config.Config, tokens trust.TokenSource, log *slog.Logger) <-chan struct{} {
+	if !cfg.PublicClaim {
+		log.Info("the public claim is off (QITS_PUBLIC_CLAIM_ENABLED=false)")
+		return nil
+	}
+	if publicclaim.DefaultAddress() == "" {
+		log.Info("no public claim: no public address (QITS_DOMAIN)")
+		return nil
+	}
+	workload := &trust.Workload{URL: trust.WorkloadURL(), Tokens: tokens}
+	go workload.Run(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		err := publicclaim.Serve(ctx, publicclaim.Options{
+			Prefixes: []string{public.Prefix},
+			Handler:  public.Handler(),
+			Workload: workload,
+			Log:      log,
+		})
+		if err != nil {
+			log.Error("the public claim did not start; the git host serves without it", "error", err)
+		}
+	}()
+	return done
+}
+
+// awaitPublicClaim waits for the claim to release and drain, at most wait.
+func awaitPublicClaim(done <-chan struct{}, wait time.Duration, log *slog.Logger) {
+	if done == nil {
+		return
+	}
+	t := time.NewTimer(wait)
+	defer t.Stop()
+	select {
+	case <-done:
+	case <-t.C:
+		log.Warn("the public claim did not drain in time", "waited", wait)
+	}
 }
 
 // certificateFromEnv holds the certificate in memory (qits-3258): the one

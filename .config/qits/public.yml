@@ -1,0 +1,12 @@
+# What this application may claim on qits-public, the platform's public host
+# https://public.qits.<domain>/ (qits-3262; the pilot of public claims, qits-3758). qits-deployments
+# reads it at the release tag (PublicDeclarationParser) and grants the prefixes to this
+# application's tasks; the service claims them itself with qits-integrations-golib publicclaim,
+# over its workload certificate (main.go startPublicClaim). A refused file claims nothing and never
+# fails the deployment.
+#
+# /githost/public: anonymous, public routes only (internal/public): GET and HEAD
+# /githost/public/ping answer 204, everything else under the prefix 404. No cookies.
+version: 1
+claims:
+  - prefix: /githost/public
