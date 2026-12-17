@@ -29,8 +29,8 @@ type Config struct {
 	// StorageClient is the idp client whose self-role (clients/<value>)
 	// opens the id-addressed scheme /git/<repoId>. It is required: Load
 	// refuses an empty value (QITS_GITHOST_STORAGE_CLIENT, default
-	// <QITS_ENVIRONMENT or dev>-qits-projects, as the Java githost's prod
-	// profile).
+	// <QITS_ENVIRONMENT or dev>-qits-projects-goservice: the Go projects
+	// service's client, which replaced the Java qits-projects, qits-3398).
 	StorageClient string
 	// ContentReaders are the roles also admitted to the id-addressed blob
 	// and tree reads (QITS_GITHOST_CONTENT_READERS, comma-separated).
@@ -170,7 +170,7 @@ func Load() (Config, error) {
 		TLSAddr:              get("QITS_HTTPS_ADDR", ":443"),
 		DataDir:              get("QITS_GITHOST_DATA_DIR", "/data"),
 		Git:                  get("QITS_GITHOST_GIT", "git"),
-		StorageClient:        env + "-qits-projects",
+		StorageClient:        env + "-qits-projects-goservice",
 		ContentReaders:       list(os.Getenv("QITS_GITHOST_CONTENT_READERS")),
 		PushToken:            os.Getenv("QITS_REPOSITORIES_GIT_PUSH_TOKEN"),
 		AuthorName:           get("QITS_GIT_AUTHOR_NAME", "qits"),

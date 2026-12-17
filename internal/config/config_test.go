@@ -20,7 +20,7 @@ func TestAnEmptyStorageClientRefusesToStart(t *testing.T) {
 func TestTheStorageClientDefaultsToTheEnvironmentsProjects(t *testing.T) {
 	t.Setenv("QITS_ENVIRONMENT", "dev")
 	c, err := Load()
-	if err != nil || c.StorageClient != "dev-qits-projects" {
+	if err != nil || c.StorageClient != "dev-qits-projects-goservice" {
 		t.Fatalf("%+v %v", c, err)
 	}
 }

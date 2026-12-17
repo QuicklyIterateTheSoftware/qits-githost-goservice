@@ -432,7 +432,7 @@ takes once.
 | Variable | Meaning |
 |---|---|
 | `QITS_GITHOST_DATA_DIR` | The volume: `repositories/<id>.git` and `state/` (hooks, push scratch). Default `/data`. |
-| `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects`. |
+| `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects-goservice`, the Go projects service's client (qits-3398). |
 | `QITS_GITHOST_DB_RETRY_DEADLINE` | How long a database call waits out a database that is not there yet (the Java githost's `qits.githost.db-retry-deadline`). Default `15s`; `15S` and `PT15S` work too. |
 | `QITS_GITHOST_REPACK_DEBOUNCE` | How long a repository goes without a push before it is repacked. Default `1m`. |
 | `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |

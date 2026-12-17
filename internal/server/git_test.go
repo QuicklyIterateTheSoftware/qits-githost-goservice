@@ -19,7 +19,7 @@ func TestMain(m *testing.M) { testkit.Main(m) }
 const (
 	repoID    = "00000000-0000-4000-8000-000000000002"
 	projectID = "00000000-0000-4000-8000-000000000001"
-	storage   = "dev-qits-projects"
+	storage   = "dev-qits-projects-goservice"
 )
 
 type fixture struct {
