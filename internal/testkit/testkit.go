@@ -267,7 +267,7 @@ type Env struct {
 
 // StorageClient is the storage client a test service is configured with;
 // mint its self-role clients/<StorageClient> to reach /git/<repoId>.
-const StorageClient = "dev-qits-projects"
+const StorageClient = "dev-qits-projects-goservice"
 
 // PublicURL is the clone URL origin a test service is configured with.
 const PublicURL = "https://githost.example.test"
