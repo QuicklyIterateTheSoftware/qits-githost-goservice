@@ -57,7 +57,7 @@ func clean(t *testing.T) {
 		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "QITS_GITHOST_GC_TAGS_MIN_AGE",
 		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
 		"QITS_DEPLOYMENTS_URL", "QITS_RELEASE_URL", "QITS_MAINTENANCE_URL", "QITS_ARTIFACTS_URL",
-		"QITS_GITHOST_EGRESS_URL",
+		"QITS_GITHOST_EGRESS_URL", "QITS_PUBLIC_CLAIM_ENABLED",
 	} {
 		t.Setenv(name, "")
 	}
@@ -75,7 +75,7 @@ func TestLoadDefaults(t *testing.T) {
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
 		c.ContentReaders != nil || c.PushToken != "" || c.TLSAddr != ":443" ||
 		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) || c.PublicURL != "" ||
-		c.EgressURL != "" {
+		c.EgressURL != "" || !c.PublicClaim {
 		t.Fatalf("%+v", c)
 	}
 	if c.ReposDir() != "/data/repositories" || c.StateDir() != "/data/state" {
@@ -98,7 +98,7 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":  "2026-12-31T00:00:00Z",
 		"QITS_HTTPS_ADDR":                        ":9443",
 		"QITS_INGRESS_TLS_ENABLED":               "false", "QITS_INGRESS_AUTH_ENABLED": "false",
-		"QITS_INGRESS_CORS_ENABLED": "false",
+		"QITS_INGRESS_CORS_ENABLED": "false", "QITS_PUBLIC_CLAIM_ENABLED": "false",
 	} {
 		t.Setenv(k, v)
 	}
@@ -113,7 +113,7 @@ func TestLoadReadsEverySetting(t *testing.T) {
 		len(c.ContentReaders) != 2 || c.ContentReaders[0] != "qits:ci-run" || c.ContentReaders[1] != "qits:agent" ||
 		!b.Enabled || b.SecretHash != "hash" || b.Repository != "repo" || b.RefPattern != "refs/heads/*" ||
 		!b.ExpiresAt.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) ||
-		c.TLSAddr != ":9443" || c.Ingress != (Ingress{}) {
+		c.TLSAddr != ":9443" || c.Ingress != (Ingress{}) || c.PublicClaim {
 		t.Fatalf("%+v", c)
 	}
 }
@@ -258,6 +258,7 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_GITHOST_BACKUP_DEBOUNCE":                 "0s",
 		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT":       "-5s",
 		"QITS_GITHOST_SIGNIN_LINGER":                   "a while",
+		"QITS_PUBLIC_CLAIM_ENABLED":                    "perhaps",
 	} {
 		t.Run(name, func(t *testing.T) {
 			clean(t)

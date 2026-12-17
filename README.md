@@ -372,6 +372,32 @@ parts off without a release: `QITS_INGRESS_TLS_ENABLED=false` (all of it), `QITS
 form through the gate on both ports, and resolves the configuration from the deployer's
 environment as the binary does.
 
+## Public claim (qits-3758)
+
+The pilot of public claims: the service answers one path of the platform's public host,
+`https://public.qits.<domain>/`, through qits-public.
+
+- **What is claimed**: the prefix `/githost/public`, declared in `.config/qits/public.yml` (the
+  deployer grants it to this application's tasks). `GET` and `HEAD /githost/public/ping` answer
+  `204 No Content`; everything else under the prefix answers 404. The handler is its own
+  (`internal/public`), never the service's mux: nothing of `/git` or `/githost/api` is reachable
+  through qits-public, and the route is not served on the service's own ports (so it is not in
+  `docs/openapi.yml`). Every public request is anonymous: publicclaim drops every credential.
+- **How**: qits-integrations-golib `publicclaim` dials qits-public at
+  `public.qits.<QITS_DOMAIN>:443` and claims the prefix with the service's workload certificate
+  (`trust.Workload`, issued by qits-certificates with the service's bearer and renewed in the
+  process). A lost session or a refused claim is dialled again with backoff, so a claim a later
+  deploy grants is taken without a restart. On shutdown it releases the claim and drains running
+  public requests (1 s + at most 20 s) beside the server's own drain; the default stop grace period
+  (30 s) covers it.
+- **Never in git's way**: the claim runs beside the server, and its failure (no certificate, no
+  qits-public, a refused claim) only logs. It runs only with a public address (`QITS_DOMAIN`), and
+  `QITS_PUBLIC_CLAIM_ENABLED=false` (`qits deployments settings set`) turns it off without a
+  release.
+- **Verify**: `curl -i https://public.qits.<domain>/githost/public/ping` answers `204`;
+  `GET /deployments/api/public-claims` lists `/githost/public` for the application. The service
+  logs `no claim on qits-public` with the reason while it has none.
+
 ## Events
 
 After a push, and after every ref move of a REST primitive, the service publishes `SCMPublishCommit`,
@@ -425,6 +451,8 @@ takes once.
 | `QITS_HTTP_ADDR`, `QITS_HTTPS_ADDR` | The plain and TLS listen addresses. Default `:8080` and `:443`. |
 | `QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`, `QITS_SERVED_HOSTS` | Set by the deployer for `tls: wildcard`: see "Direct ingress". |
 | `QITS_INGRESS_TLS_ENABLED`, `QITS_INGRESS_AUTH_ENABLED`, `QITS_INGRESS_CORS_ENABLED` | Turn parts of direct ingress off. Default `true`. |
+| `QITS_PUBLIC_CLAIM_ENABLED` | The claim of `/githost/public` on qits-public (needs `QITS_DOMAIN`): see "Public claim". Default `true`. |
+| `QITS_WORKLOAD_CERTIFICATE_URL` | Where the workload certificate for the claim comes from. Default `https://certificates.qits.<QITS_DOMAIN>/certificates/api/workload-certificates`. |
 
 ## Memory
 
@@ -507,6 +535,11 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
 - **This service's own pacts.** The idp calls of `auth`, the publish and the catch-up reads of
   `eventstream`, the certificate fetch and the artifact purge of an archive. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
+  Not pacted: the public claim's workload certificate (`trust.Workload`, `POST
+  /certificates/api/workload-certificates`). qits-integrations-golib has no kit for it, the guard
+  does not list it, and its answer is a certificate for a key made in the process, which a recorded
+  answer cannot match; qits-egress-goservice holds its workload certificate the same way. The
+  claim's session with qits-public is no REST call (TLS, yamux, contract C3).
 - **The entity docs.** `docs/database/githost.md` (the ER diagram) and `docs/entities.json` (the
   entity exposure map), written from `migrations/` and the sqlc models by qits-integrations-golib
   `entitydocs`. `TestEntityDiagram` and `TestEntityExposure` hold them current; the release bundles
