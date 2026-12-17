@@ -22,14 +22,12 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/certificate"
-	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	idpgoldenmasters "qits.wohlben.eu/qits-idp-golden-masters"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 	"qits.wohlben.eu/qits-integrations-golib/publishes"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
-	projectsgoldenmasters "qits.wohlben.eu/qits-projects-golden-masters"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
@@ -104,8 +102,8 @@ func TestOpenAPI(t *testing.T) {
 
 // ownPacts are this service's calls to other services, built from the
 // providers' golden masters, from their golden-masters modules (go.mod): the
-// libraries' kits, with the follow's and the certificate's durable
-// listeners, the follow's reads of qits-projects and the certificate fetch.
+// libraries' kits, with the certificate's durable listener, and the
+// certificate fetch.
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	return []contracts.ConsumerPact{
 		contracts.IdpPact(t, idpgoldenmasters.FS, contracts.IdpCalls{Discover: auth.PactDiscover, JWKS: auth.PactJWKS, Mint: auth.PactMint,
@@ -115,11 +113,9 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			Publish: eventstream.PactPublish, Body: eventstream.PactEventBody,
 			Newest: eventstream.PactNewest, After: eventstream.PactAfter, PageSize: eventstream.PactPageSize,
 			Listeners: []contracts.CatchUpListener{
-				{ConsumerID: follow.ListenerID, Names: follow.Events},
 				{ConsumerID: certificate.ListenerID, Names: certificate.Events},
 			},
 		}),
-		projectsPact(t),
 		artifactsPact(t),
 		// The certificate held in memory (qits-3258).
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{Fetch: tlscert.PactFetch}),
@@ -140,45 +136,6 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 				n, err := (&archive.ArtifactsClient{URL: base}).Purge(ctx, op.Params["application"], op.Params["repository"])
 				if err == nil && n == 0 {
 					err = errors.New("expected removed packages")
-				}
-				return err
-			},
-		},
-	)
-}
-
-// projectsPact is the follow's reads of qits-projects (qits-3384): every
-// project, then each project's repositories.
-func projectsPact(t *testing.T) contracts.ConsumerPact {
-	projects := contracts.MustReadGoldenMasters(t, projectsgoldenmasters.FS, "qits-projects-service")
-	reconcile := contracts.OnSchedule("follow.Follower.Reconcile")
-	const client = "internal/follow.ProjectsClient.get"
-	return projects.Pact(t, "qits-githost-goservice", nil,
-		contracts.GoldenRow{
-			Trigger: reconcile, State: "a project exists", OperationID: "listProjects", Client: client,
-			Consumes: []string{"entries[].project.id", "entries[].project.slug"},
-			Call: func(ctx context.Context, base string, _ contracts.Operation) error {
-				list, err := (&follow.ProjectsClient{URL: base}).Projects(ctx)
-				if err == nil && len(list) == 0 {
-					err = errors.New("no project")
-				}
-				return err
-			},
-		},
-		contracts.GoldenRow{
-			// The follow also reads component, backupUrl and lastBackup. Each is null in some
-			// entries of every recorded list (the wrapper's row), which the Go kit cannot bind
-			// yet, so the pact holds the fields every entry fills.
-			Trigger: reconcile, State: "a project with one repository", OperationID: "listProjectRepositories",
-			Client: client,
-			Consumes: []string{
-				"entries[].repository.id", "entries[].repository.name", "entries[].repository.mainBranch",
-				"entries[].repository.archetype", "entries[].repository.projectId", "entries[].declared",
-			},
-			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				list, err := (&follow.ProjectsClient{URL: base}).Repositories(ctx, op.Params["projectId"])
-				if err == nil && len(list) == 0 {
-					err = errors.New("no repository")
 				}
 				return err
 			},

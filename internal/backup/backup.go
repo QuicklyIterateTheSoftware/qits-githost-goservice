@@ -10,9 +10,8 @@
 // or an expired credential. Runs of one repository are one at a time.
 //
 // Nothing here pushes anywhere but a row's stored backup url, which the
-// catalog holds to the wrapper's forge (wrapper.BackupTarget). While the
-// follow of qits-projects' rows runs, qits-projects makes the backups, and
-// both triggers stay idle.
+// catalog holds to the wrapper's forge (wrapper.BackupTarget). With backups
+// off (QITS_GITHOST_BACKUP_ENABLED=false) both triggers stay idle.
 package backup
 
 import (
@@ -42,9 +41,6 @@ type Service struct {
 	Git   *forge.Git
 	// Enabled is the backup switch (QITS_GITHOST_BACKUP_ENABLED).
 	Enabled bool
-	// Paused reports that the follow runs: qits-projects backs up, not this
-	// host. nil is never paused.
-	Paused func() bool
 	// Debounce is how long a scheduled backup waits for the rest of a push.
 	Debounce time.Duration
 	Log      *slog.Logger
@@ -75,8 +71,8 @@ func (s *Service) state(id string) *state {
 	return st
 }
 
-// Idle reports that no backup runs: backups are off, or the follow runs.
-func (s *Service) Idle() bool { return !s.Enabled || s.Paused != nil && s.Paused() }
+// Idle reports that no backup runs: backups are off.
+func (s *Service) Idle() bool { return !s.Enabled }
 
 // Completed is how many backup runs of id have finished.
 func (s *Service) Completed(id string) int64 { return s.state(id).completed.Load() }

@@ -21,9 +21,6 @@ import (
 // ref is removed as a compare-and-swap and announced like a push.
 func (a *api) deleteBranch(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	rep, ok := a.row(w, r)
 	if !ok || !a.member(w, r, rep) {
 		return

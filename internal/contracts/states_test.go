@@ -263,7 +263,6 @@ func (s *states) handlers() map[string]func() params {
 			return params{"projectId": project, "projectSlug": "contract", "repoName": repoName,
 				"repositoryId": first, "secondRepositoryId": second}
 		},
-		"the repository follow is off": func() params { return params{} },
 		// The backups (qits-3653): the wrapper declares two components, each
 		// with a backup twin. qits-ci-service's last backup succeeded;
 		// qits-release-service's failed after an earlier success, and the

@@ -1,7 +1,6 @@
 // Package repositories is the repository row (qits-3383, epic qits-3368):
-// what qits-projects keeps about a repository, moving to the githost. Until
-// the cutover qits-projects writes it and this host follows (qits-3384);
-// the row's names are the name index's (internal/names).
+// what qits-projects kept about a repository, moved to the githost, now its
+// only writer; the row's names are the name index's (internal/names).
 package repositories
 
 import (

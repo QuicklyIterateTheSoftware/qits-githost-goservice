@@ -112,7 +112,7 @@ func TestBackupQueries(t *testing.T) {
 	}
 }
 
-// A writer's statement of the last backup (the follow, PUT): a success says
+// A writer's statement of the last backup (PUT): a success says
 // when and that nothing is missed, a failure keeps what the backups know, no
 // backup clears it.
 func TestUpsertStatesTheLastSuccess(t *testing.T) {

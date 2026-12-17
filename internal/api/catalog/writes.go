@@ -65,9 +65,6 @@ type createResponse struct {
 // the wrapper commit fails, the bare and the row go again.
 func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	var body createBody
 	if !decode(w, r, &body) {
 		return
@@ -222,9 +219,6 @@ type adoptResponse struct {
 // entries.
 func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	var body adoptBody
 	if !decode(w, r, &body) {
 		return
@@ -370,9 +364,6 @@ type deletedPayload struct {
 // goes out. The wrapper repository itself is refused.
 func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	rep, ok := a.row(w, r)
 	if !ok || !desk(w, r, rep.ProjectID) {
 		return
@@ -506,9 +497,6 @@ type oneResponse struct {
 // setMainBranch sets the branch a repository's main is; it must exist.
 func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	rep, ok := a.row(w, r)
 	if !ok || !desk(w, r, rep.ProjectID) {
 		return
@@ -557,9 +545,6 @@ type deleteResponse struct {
 // wrapper first, in a commit of its own. The wrapper itself is refused.
 func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	rep, ok := a.row(w, r)
 	if !ok {
 		return

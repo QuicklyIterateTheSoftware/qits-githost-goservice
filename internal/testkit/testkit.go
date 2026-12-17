@@ -331,7 +331,7 @@ func Start(t testing.TB, opts Options) *Env {
 	}
 	rows := &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}
 	backups := &backup.Service{Rows: rows, Repos: repos, Git: fg, Enabled: cfg.Backup.Enabled,
-		Paused: func() bool { return cfg.Follow.Enabled }, Debounce: cfg.Backup.Debounce, Log: log}
+		Debounce: cfg.Backup.Debounce, Log: log}
 	t.Cleanup(backups.Wait)
 	sessions := &signin.Sessions{Rows: rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
 	t.Cleanup(sessions.Close)

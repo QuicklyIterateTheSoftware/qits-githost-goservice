@@ -107,7 +107,7 @@ func (b *lockedBuffer) String() string {
 	return b.buf.String()
 }
 
-func start(t *testing.T, follow bool) *kit {
+func start(t *testing.T) *kit {
 	t.Helper()
 	k := &kit{logs: &lockedBuffer{}}
 	register := func(mux app.Mux, d *app.Deps) {
@@ -118,7 +118,6 @@ func start(t *testing.T, follow bool) *kit {
 		backups.Register(mux, d)
 	}
 	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}, Config: func(c *config.Config) {
-		c.Follow.Enabled = follow
 		c.Backup.Enabled = true
 	}})
 	mint := func(roles []string, claims map[string]any) string { return k.env.Idp.Mint(t, roles, claims) }
@@ -197,7 +196,7 @@ func (k *kit) lastBackup(t *testing.T) *repositories.LastBackup {
 }
 
 func TestBackupSyncQueuesABackup(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	raw := k.call(t, "POST", base+"/backup-sync", k.admin, "", http.StatusAccepted)
 	if raw != `{"repositoryId":"`+repoID+`","scheduled":true}`+"\n" {
 		t.Fatal(raw)
@@ -219,7 +218,7 @@ func TestBackupSyncQueuesABackup(t *testing.T) {
 }
 
 func TestProjectBackupSyncQueuesEveryTwin(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	for _, p := range []string{project, slug} {
 		raw := k.call(t, "POST", "/githost/api/projects/"+p+"/repositories/backup-sync", k.admin, "", http.StatusAccepted)
 		if raw != `{"projectId":"`+project+`","scheduled":1}`+"\n" {
@@ -239,7 +238,7 @@ func TestProjectBackupSyncQueuesEveryTwin(t *testing.T) {
 }
 
 func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	body := `{"reason":"the forge seeded a README"}`
 	var r backup.Reset
 	if err := json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.person, body, 200)), &r); err != nil ||
@@ -270,7 +269,7 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 }
 
 func TestResetRefusals(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	k.refused(t, "POST", base+"/backup-reset", k.person, "", 400, "bad-request")
 	k.refused(t, "POST", base+"/backup-reset", k.person, "null", 400, "bad-request")
 	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":" "}`, 400, "bad-request")
@@ -290,7 +289,7 @@ func TestResetRefusals(t *testing.T) {
 }
 
 func TestReadsAnswer(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	var st backup.Status
 	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/sync-status", k.agent, "", 200)), &st); err != nil ||
 		st.Branch != "main" || !st.RemoteReachable || st.RemoteExists {
@@ -303,27 +302,6 @@ func TestReadsAnswer(t *testing.T) {
 	k.call(t, "GET", base+"/sync-status", k.env.Idp.Mint(t, []string{"qits:ci-run"}, nil), "", 403)
 	k.db.broken.Store("from repository_backup_reset")
 	k.call(t, "GET", base+"/backup-resets", k.agent, "", 500)
-}
-
-// While the follow runs qits-projects owns the repositories: every writing
-// API answers 409 and pushes nothing; the reads answer.
-func TestEveryWriteWaitsWhileTheFollowRuns(t *testing.T) {
-	k := start(t, true)
-	k.refused(t, "POST", base+"/backup-sync", k.admin, "", 409, "githost-follows")
-	k.refused(t, "POST", "/githost/api/projects/"+project+"/repositories/backup-sync", k.admin, "", 409, "githost-follows")
-	k.refused(t, "POST", base+"/backup-reset", k.person, `{"reason":"r"}`, 409, "githost-follows")
-	if k.env.Deps.Backups.Schedule(repoID) || k.env.Deps.Backups.Sweep(context.Background()) != 0 {
-		t.Fatal("a backup ran while the follow runs")
-	}
-	k.env.Deps.Backups.Wait()
-	if k.twinMain(t) != "" || k.lastBackup(t) != nil {
-		t.Fatal("something was pushed")
-	}
-	k.call(t, "GET", base+"/sync-status", k.agent, "", 200)
-	k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)
-	if !strings.Contains(backups.FollowsDetail, "qits-projects") {
-		t.Fatal(backups.FollowsDetail)
-	}
 }
 
 // terminal is a websocket client of the sign-in terminal.
@@ -401,7 +379,7 @@ func (c *terminal) closed(t *testing.T) websocket.StatusCode {
 // main is pushed, the credential is stored, and the server closes with
 // the exit code.
 func TestRemoteLoginSignsIn(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -431,9 +409,9 @@ func TestRemoteLoginSignsIn(t *testing.T) {
 }
 
 // Only a person or the system may open it; a refusal of the session is
-// said in the terminal; while the follow runs it is refused.
+// said in the terminal.
 func TestRemoteLoginRefusals(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	for _, bearer := range []string{k.admin, k.agent, k.desk, k.deskAdmin, k.env.Idp.Mint(t, []string{"qits:admin-agent"},
 		map[string]any{"credential_type": "cli", "context_kind": "agent-container"})} {
 		if _, res, err := k.dial(t, bearer); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
@@ -461,18 +439,11 @@ func TestRemoteLoginRefusals(t *testing.T) {
 	// A plain HTTP request is no websocket.
 	k.db.broken.Store("")
 	k.call(t, "GET", base+"/remote-login", k.system, "", http.StatusUpgradeRequired)
-	f := start(t, true)
-	if _, res, err := f.dial(t, f.person); err == nil || res.StatusCode != http.StatusConflict {
-		t.Fatalf("while the follow runs: %v", err)
-	}
-	if f.env.Deps.SignIn.Live(repoID) {
-		t.Fatal("a session started")
-	}
 }
 
 // A client that goes away only detaches: the next one gets the replay.
 func TestRemoteLoginReattaches(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -496,7 +467,7 @@ func TestRemoteLoginReattaches(t *testing.T) {
 // A token bound to the repository still never opens the sign-in terminal:
 // it replaces a credential every repository's backups share.
 func TestRemoteLoginRefusesABoundToken(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	bound := k.env.Idp.Mint(t, []string{"qits:system"}, map[string]any{"project": project, "repository": repoID})
 	if _, res, err := k.dial(t, bound); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
 		t.Fatalf("admitted: %v", err)
@@ -515,7 +486,7 @@ func TestRemoteLoginRefusesABoundToken(t *testing.T) {
 // Origin, the CLI, is admitted as before.
 func TestRemoteLoginOrigins(t *testing.T) {
 	t.Setenv("QITS_DOMAIN", "example.test")
-	k := start(t, false)
+	k := start(t)
 	own := "http://" + strings.TrimPrefix(k.env.URL, "http://")
 	for _, origin := range []string{"", own, "https://qits.example.test", "https://githost.qits.example.test",
 		"https://projects.qits.example.test", "http://localhost:4200", "http://127.0.0.1"} {
@@ -546,7 +517,7 @@ func TestRemoteLoginOrigins(t *testing.T) {
 // offer alone is no credential here.
 func TestRemoteLoginSelectsTheBearerMarker(t *testing.T) {
 	t.Setenv("QITS_DOMAIN", "example.test")
-	k := start(t, false)
+	k := start(t)
 	page := "https://qits.example.test"
 	c, res, err := k.dialFrom(t, k.person, page, "qits.bearer")
 	if err != nil {

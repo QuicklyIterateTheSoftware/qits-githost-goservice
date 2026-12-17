@@ -47,7 +47,7 @@ func TestTheAgentConfigRepositoryIsMadeOnce(t *testing.T) {
 }
 
 // The roles are qits-projects' create roles; a desk only in its own
-// project; an unknown project is 404; the follow refuses.
+// project; an unknown project is 404.
 func TestTheAgentConfigRepositoryRefuses(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
@@ -66,13 +66,6 @@ func TestTheAgentConfigRepositoryRefuses(t *testing.T) {
 	k.db.broken.Store("")
 	if after, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
 		t.Fatalf("%v -> %v", before, after)
-	}
-
-	f := start(t, options{follow: true})
-	f.fixture(t)
-	f.refused(t, "POST", agentConfig, f.system, "", http.StatusConflict, "githost-follows")
-	if list, _ := f.env.Deps.Repos.List(); len(list) != 2 {
-		t.Fatalf("the follow made a repository: %v", list)
 	}
 }
 

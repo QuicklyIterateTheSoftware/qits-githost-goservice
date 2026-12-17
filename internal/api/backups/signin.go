@@ -88,9 +88,6 @@ func note(text string) string { return "\r\n\x1b[33m" + text + "\x1b[0m\r\n" }
 // CLI's header does, and leaves qits.bearer offered, which the upgrade
 // selects: the token is never echoed.
 func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
-	if a.follows(w) {
-		return
-	}
 	if !originAdmitted(r) {
 		fail(w, http.StatusForbidden, "forbidden-origin", "The sign-in terminal opens from this host, a private platform page or a loopback page only.")
 		return

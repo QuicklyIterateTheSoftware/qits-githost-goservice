@@ -28,9 +28,6 @@ var errNameTaken = errors.New("catalog: the name is taken")
 // made (qits-projects answers any repository under the name).
 func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	p, ok := a.project(w, r)
 	if !ok || !desk(w, r, p.ID) {
 		return
@@ -130,9 +127,6 @@ type wrapperBody struct {
 // that wrapper, so a retry is safe. An upstream to clone is not taken.
 func (a *api) createWrapper(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	projectID := r.PathValue("project")
 	if !gitrepo.ValidID(projectID) {
 		badRequest(w, "project must be the project's id, matching "+gitrepo.IDPattern)
@@ -228,9 +222,6 @@ type deletedResponse struct {
 // projects are never touched.
 func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	p, ok := a.project(w, r)
 	if !ok {
 		return

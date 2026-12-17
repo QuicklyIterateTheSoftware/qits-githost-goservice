@@ -15,7 +15,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
-	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
@@ -46,8 +45,6 @@ type Deps struct {
 	Names     *names.Index
 	Auth      *access.Authenticator
 	Announcer *events.Announcer
-	// Follow copies qits-projects' repository rows; nil when it is off.
-	Follow *follow.Follower
 	// Forge runs git against the outside forge with the stored credential.
 	Forge *forge.Git
 	// Egress resolves external URLs to qits-egress-goservice gateway routes declared

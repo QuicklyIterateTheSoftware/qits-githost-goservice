@@ -8,10 +8,6 @@
 //	GET  /githost/api/repositories/{repoId}/backup-resets               the resets, newest first
 //	GET  /githost/api/repositories/{repoId}/sync-status                 main against the twin's
 //	GET  /githost/api/repositories/{repoId}/remote-login                the sign-in terminal (websocket)
-//
-// Until the cutover (qits-3388) qits-projects owns the repositories and
-// makes the backups; while the follow runs (QITS_GITHOST_FOLLOW_ENABLED=true)
-// every writing API here answers 409 and does nothing. The reads answer.
 package backups
 
 import (
@@ -67,18 +63,6 @@ func fail(w http.ResponseWriter, status int, code, detail string) {
 	app.JSON(w, status, errorBody{code, detail})
 }
 
-// FollowsDetail is the 409's detail while the follow runs.
-const FollowsDetail = "qits-projects still owns repositories; the githost follows it"
-
-// follows answers 409 and reports true while the follow runs.
-func (a *api) follows(w http.ResponseWriter) bool {
-	if a.d.Config.Follow.Enabled {
-		fail(w, http.StatusConflict, "githost-follows", FollowsDetail)
-		return true
-	}
-	return false
-}
-
 // row reads the {repoId} row, answering 400 or 404 itself.
 func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Repository, bool) {
 	id := r.PathValue("repoId")
@@ -117,9 +101,6 @@ type ProjectScheduled struct {
 // the row's lastBackup. A repository without a twin is accepted and does
 // nothing, as in qits-projects.
 func (a *api) sync(w http.ResponseWriter, r *http.Request) {
-	if a.follows(w) {
-		return
-	}
 	rep, ok := a.row(w, r)
 	if !ok {
 		return
@@ -131,9 +112,6 @@ func (a *api) sync(w http.ResponseWriter, r *http.Request) {
 // syncProject queues a backup of every repository of the project that has
 // a twin.
 func (a *api) syncProject(w http.ResponseWriter, r *http.Request) {
-	if a.follows(w) {
-		return
-	}
 	p, err := a.rows.Project(r.Context(), r.PathValue("project"))
 	switch {
 	case errors.Is(err, repositories.ErrNoProject):
@@ -161,9 +139,6 @@ type resetBody struct {
 // reset pushes our main over the twin's (qits-projects' backupReset): only
 // a verified person, the project's own delivery desk, or the system.
 func (a *api) reset(w http.ResponseWriter, r *http.Request) {
-	if a.follows(w) {
-		return
-	}
 	rep, ok := a.row(w, r)
 	if !ok {
 		return

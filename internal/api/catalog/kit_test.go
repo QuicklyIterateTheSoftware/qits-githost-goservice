@@ -15,7 +15,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/records"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
-	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -89,8 +88,7 @@ type kit struct {
 }
 
 type options struct {
-	twins  catalog.Twins
-	follow bool
+	twins catalog.Twins
 }
 
 func start(t *testing.T, o options) *kit {
@@ -106,7 +104,7 @@ func start(t *testing.T, o options) *kit {
 			catalog.RegisterWith(o.twins)(mux, d)
 		}
 	}
-	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}, Config: func(c *config.Config) { c.Follow.Enabled = o.follow }})
+	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}})
 	mint := func(roles []string, claims map[string]any) string { return k.env.Idp.Mint(t, roles, claims) }
 	k.admin = mint([]string{"qits:admin"}, nil)
 	k.system = mint([]string{"qits:system"}, nil)

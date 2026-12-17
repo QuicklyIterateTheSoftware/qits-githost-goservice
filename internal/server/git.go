@@ -434,7 +434,6 @@ func (g *gitHandler) create(w http.ResponseWriter, r *http.Request, id string) {
 	_, err := g.d.Repos.Create(r.Context(), id, *req.DefaultBranch)
 	switch {
 	case err == nil:
-		g.d.Follow.Nudge()
 		g.respondRepository(w, r, http.StatusCreated, id)
 	case errors.Is(err, gitrepo.ErrExists):
 		g.respondRepository(w, r, http.StatusOK, id)
@@ -485,7 +484,6 @@ func (g *gitHandler) delete(w http.ResponseWriter, r *http.Request, id string) {
 	if err := g.d.Names.Purge(r.Context(), id); err != nil {
 		g.d.Log.Error("deleted a repository but could not forget its names", "repository", id, "error", err)
 	}
-	g.d.Follow.Nudge()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -521,9 +519,6 @@ func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string)
 	if err != nil {
 		g.d.Fail(w, "git-names", err)
 		return
-	}
-	if applied {
-		g.d.Follow.Nudge()
 	}
 	b := body(id, state)
 	b.Applied = &applied

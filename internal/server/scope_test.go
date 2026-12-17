@@ -303,7 +303,6 @@ func TestABoundTokenOnTheRESTAPIs(t *testing.T) {
 		"/githost/api/repository-records/" + otherID,
 		"/githost/api/repository-records", "/githost/api/projects/contract/repositories",
 		"/githost/api/projects/contract/repositories/contract-service", "/githost/api/loc",
-		"/githost/api/repository-follow",
 	} {
 		res, body := f.Request(t, "GET", path, tok, "")
 		if res.StatusCode != 403 || strings.TrimSpace(body) != access.ScopeRefusal {

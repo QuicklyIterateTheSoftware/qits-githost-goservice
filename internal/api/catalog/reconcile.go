@@ -48,9 +48,6 @@ type reconcileResponse struct {
 // and touches no project configuration.
 func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	if a.follows(w) {
-		return
-	}
 	p, ok := a.project(w, r)
 	if !ok || !desk(w, r, p.ID) {
 		return

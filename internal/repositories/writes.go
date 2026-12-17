@@ -17,8 +17,7 @@ import (
 
 // The writes this host makes as the writer of the rows (qits-3385): create,
 // adopt, rename, the main branch and what a reconcile of the wrapper's
-// catalog sets. Until the cutover (qits-3388) the APIs that call them are
-// switched off while the follow runs.
+// catalog sets.
 
 // WrapperArchetype is the archetype of a project's wrapper repository.
 const WrapperArchetype = "PROJECT"

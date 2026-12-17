@@ -916,42 +916,6 @@ components:
           description: How many commits of the main branch the backup twin misses,
             counted from the main the last successful backup pushed. 0 after a success;
             null when no backup succeeded, the count is unknown or there is no twin.
-    RepositoryFollow:
-      type: object
-      description: The follow of qits-projects' repository rows (qits-3384)
-      properties:
-        enabled:
-          type: boolean
-        lastSuccessAt:
-          type:
-          - string
-          - "null"
-          description: When the last reconcile went through; null before the first
-        lastAttemptAt:
-          type:
-          - string
-          - "null"
-        lastError:
-          type:
-          - string
-          - "null"
-          description: The last reconcile's error; null after a success
-        last:
-          type:
-          - object
-          - "null"
-          description: What the last successful reconcile did
-          properties:
-            created:
-              type: integer
-            changed:
-              type: integer
-            deleted:
-              type: integer
-            unchanged:
-              type: integer
-            shortSlugs:
-              type: integer
     RepositoryRowList:
       type: object
       properties:
@@ -1597,7 +1561,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The name is taken (name-taken), the wrapper already declares the name or path (wrapper-entry-taken), its main kept moving (wrapper-moved) or has no commit (wrapper-without-branch), or the follow is on (githost-follows)"
+          description: "The name is taken (name-taken), the wrapper already declares the name or path (wrapper-entry-taken), its main kept moving (wrapper-moved) or has no commit (wrapper-without-branch)"
           content:
             application/json:
               schema:
@@ -1665,8 +1629,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "Something still uses one of them (still-referenced), or the\
-            \ follow is on (githost-follows)"
+          description: "Something still uses one of them (still-referenced)"
           content:
             application/json:
               schema:
@@ -1722,7 +1685,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The name is taken (name-taken), or the follow is on (githost-follows)"
+          description: "The name is taken (name-taken)"
           content:
             application/json:
               schema:
@@ -1772,7 +1735,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The follow is on (githost-follows), or a repository that is not an agent configuration repository holds the name (agent-config-name-taken)"
+          description: "A repository that is not an agent configuration repository holds the name (agent-config-name-taken)"
           content:
             application/json:
               schema:
@@ -1836,7 +1799,7 @@ paths:
           description: "The project is known under another slug (slug-mismatch),\
             \ another project with repositories holds the slug (slug-taken), the project\
             \ has a wrapper of another name (wrapper-exists), a repository holds <slug>-<slug>\
-            \ (name-taken), or the follow is on (githost-follows)"
+            \ (name-taken)"
           content:
             application/json:
               schema:
@@ -1883,12 +1846,6 @@ paths:
                 $ref: "#/components/schemas/PrimitiveError"
         "404":
           description: No such project (no-such-project)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
-        "409":
-          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and the githost follows it. Other 409s are named in the error."
           content:
             application/json:
               schema:
@@ -2022,7 +1979,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The name is taken (name-taken), the wrapper declares the new name or path (wrapper-entry-taken) or kept moving (wrapper-moved), or the follow is on (githost-follows)"
+          description: "The name is taken (name-taken), the wrapper declares the new name or path (wrapper-entry-taken) or kept moving (wrapper-moved)"
           content:
             application/json:
               schema:
@@ -2083,7 +2040,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The wrapper still declares it (still-declared), its main kept moving (wrapper-moved), or the follow is on (githost-follows)"
+          description: "The wrapper still declares it (still-declared), or its main kept moving (wrapper-moved)"
           content:
             application/json:
               schema:
@@ -2190,7 +2147,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The branch moved during the delete (ref-moved), or the follow is on (githost-follows)"
+          description: "The branch moved during the delete (ref-moved)"
           content:
             application/json:
               schema:
@@ -2829,12 +2786,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
-        "409":
-          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and the githost follows it. Other 409s are named in the error."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
         "401":
           description: Not Authorized
         "403":
@@ -3053,12 +3004,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
-        "409":
-          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and makes the backups."
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
         "401":
           description: Not Authorized
         "403":
@@ -3092,12 +3037,6 @@ paths:
                 $ref: "#/components/schemas/ProjectBackupScheduled"
         "404":
           description: No such project (no-such-project)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
-        "409":
-          description: "The follow of qits-projects is on (githost-follows): qits-projects still owns repositories and makes the backups."
           content:
             application/json:
               schema:
@@ -3163,7 +3102,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The follow of qits-projects is on (githost-follows); no backup twin (no-backup-twin);\
+          description: "No backup twin (no-backup-twin);\
             \ a twin url this host does not push to (no-backup-target); no main on this host (no-main);\
             \ the twin is ahead (twin-ahead) or diverged (twin-diverged), nothing pushed; or the twin\
             \ moved between the read and the push (twin-moved)."
@@ -3328,7 +3267,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The follow of qits-projects is on (githost-follows), or one or more\
+          description: "One or more\
             \ blockers prevent archiving (wrapper/agent-config repository, active deployments,\
             \ open release requests, live dependents, target name taken, diverged wrapper\
             \ branch, or purge requested on an already-archived repository)."
@@ -3408,7 +3347,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The follow of qits-projects is on (githost-follows), or the restored\
+          description: "The restored\
             \ name is invalid, reserved, or already taken by another repository in the project."
           content:
             application/json:
@@ -3449,8 +3388,7 @@ paths:
         \ (an unknown age is young). A tag only the twin holds is kept only when pinned,\
         \ pinned as a gitlink or in flight. A repository or gitlink that cannot be read\
         \ sweeps nothing anywhere. Only tag refs are deleted, never objects. dryRun is true\
-        \ unless the body says false. While the follow of qits-projects runs, only a dry run\
-        \ answers."
+        \ unless the body says false."
       operationId: collectTags
       requestBody:
         content:
@@ -3467,12 +3405,6 @@ paths:
                 $ref: "#/components/schemas/TagCollectionReport"
         "400":
           description: "The body is not JSON (bad-request), or a pin source is missing or not an object or array (bad-pins); nothing was judged"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
-        "409":
-          description: "The follow of qits-projects is on and the body asks for deletes (githost-follows)"
           content:
             application/json:
               schema:
@@ -3688,32 +3620,6 @@ paths:
       - SecurityScheme:
         - qits:admin
         - qits:system
-  /githost/api/repository-follow:
-    get:
-      summary: The state of the follow of qits-projects' repository rows
-      description: "Whether the follow runs, and when its last reconcile went through,\
-        \ with what it did. Temporary: it goes at the cutover (qits-3388)."
-      operationId: getRepositoryFollow
-      responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepositoryFollow"
-        "401":
-          description: Not Authorized
-        "403":
-          description: Not Allowed
-      tags:
-      - Repository Records Resource
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:system
-        - qits:agent
-        - qits:desk-admin
 info:
   title: qits-githost API
   version: 2026.1026.181411

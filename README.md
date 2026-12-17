@@ -23,11 +23,10 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
 | `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
-| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `POST …/<project>/agent-config-repository\|wrapper-repository`, `DELETE …/<project>/repositories`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below); off while the follow runs. |
+| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `POST …/<project>/agent-config-repository\|wrapper-repository`, `DELETE …/<project>/repositories`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below). |
 | `POST …/<id>/backup-sync`, `POST /githost/api/projects/<project>/repositories/backup-sync`, `POST …/<id>/backup-reset`, `GET …/<id>/backup-resets`, `GET …/<id>/sync-status`, `GET …/<id>/remote-login` | The backups to the twins on the outside forge (below). |
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | Archive and unarchive through a release request (below). |
 | `POST /githost/api/gc/tags` | The collection of release tags nothing keeps (below). |
-| `GET /githost/api/repository-follow` | The follow's state (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
 
@@ -35,12 +34,11 @@ The behaviour of each route is the Java githost's; its README is the long form.
 
 ## Repository rows
 
-Everything qits-projects keeps about a repository moves here (epic qits-3368). The row
+Everything qits-projects kept about a repository moved here (epic qits-3368). The row
 (`repository`) holds the project, the name it is shown by, the main branch, the archetype, the
 component, the archived flag, the configuration warning, the backup state and the **short slug**.
-Its names are the name index's. Until the cutover qits-projects writes the rows and this host
-follows (qits-3384, below). The githost's own writes (qits-3385, below) are built and tested,
-and answer 409 while the follow runs.
+Its names are the name index's. Since the cutover (qits-3388) the githost is the only writer of
+the rows (qits-3385, below).
 
 | API | Roles | What it does |
 |---|---|---|
@@ -57,34 +55,13 @@ Each row answers qits-projects' `RepositoryDto` (`id`, `name`, `backupUrl`, `mai
 `archived`, `configWarning`, `names` and `namesRevision`. The clone URL is
 `<QITS_GITHOST_PUBLIC_URL>/git/<project slug>/<name>`.
 
-**The follow** (qits-3384, temporary). Until the cutover (qits-3388) qits-projects writes the rows
-and this host copies them (`internal/follow`). It is off unless `QITS_GITHOST_FOLLOW_ENABLED=true`;
-the cutover turns it off first and removes the code next. One reconcile reads every project
-(`GET /projects/api/projects`) and each project's repositories (`GET
-/projects/api/projects/<id>/repositories`) with the service's `qits:system` bearer, writes each new
-or changed row through the row write code, and deletes the rows qits-projects no longer has. When
-qits-projects cannot be read in full, no row changes; when it lists no repository at all, it
-deletes none. A reconcile runs at start, every `QITS_GITHOST_FOLLOW_INTERVAL` (60s), at once on
-qits-projects' `RepositoryRenamed`, `ProjectCreated`, `ProjectChanged` and `ProjectDeleted` (durable
-listener `qits-githost-goservice.repository-follow`), and 1s and 5s after qits-projects creates a
-repository, states new names or deletes one on the storage scheme. qits-projects publishes no event
-for a create or a delete; those storage calls are what make them arrive within seconds. A Postgres
-advisory lock lets one reconcile run at a time across a start-first deploy's two processes.
-
-The follow never writes what this host owns: the archived flag and the configuration warning keep
-their values (the reconcile below sources them from the repository's `.config/qits/repository.yml`),
-and a short slug once set stays. After each reconcile, each row without a short slug gets one from
-`shortslug.Assign`: per project by slug, the rows the wrapper declares first, then the others. The
-admin API keeps the last word. Each reconcile logs one line with its counts; `GET
-/githost/api/repository-follow` (the browse roles) and the gauge `qits.githost.follow.last_success`
-say when the last one went through.
-
 **The short slug** is what the release service names its requests and branches with
 (`qrels-rr-1`). `internal/shortslug` proposes one: the project's first letter, 2 to 4 letters of
 the component, the role's first letter. The component letters come from every name segment before
 the role. When the plain slug is taken, a modifier's or a language prefix's first letter replaces
 the third (or fourth) letter: `qits-githost-service` is `qgits`, `qits-githost-goservice` `qgigs`.
-`shortslug_test.go` holds the slug of every repository the wrapper declares.
+`shortslug_test.go` holds the slug of every repository the wrapper declares. A new row gets its
+slug when it is written; a slug once set stays, and the admin API keeps the last word.
 
 ## The wrapper catalog and the githost's own writes
 
@@ -95,10 +72,7 @@ has a name, a path, a url and a branch; the component is `<component>` of
 segment, is one of the row's names. Forks, service templates and agent configurations are never
 part of the catalog, and are always "declared".
 
-These APIs make the githost the writer of repositories (qits-3385). **While the follow runs
-(`QITS_GITHOST_FOLLOW_ENABLED=true`) each one answers 409 `githost-follows`**: qits-projects still
-owns repositories and the githost follows it. The cutover (qits-3388) turns the follow off, and
-these APIs take over. Each refusal names its code in `error` (`fail` in `internal/api/catalog`).
+These APIs make the githost the writer of repositories (qits-3385). Each refusal names its code in `error` (`fail` in `internal/api/catalog`).
 Bodies are capped at 64 KiB.
 
 | API | Roles | What it does |
@@ -151,10 +125,8 @@ With backups off every twin is admitted (qits-projects' `BackupTwinCheck`).
 
 ## Backups, archive and tag collection
 
-qits-projects' backup, archive and tag-collection APIs, moved here (qits-3386). The same rule as
-the writes above: **while the follow runs every writing API answers 409 `githost-follows`** and
-changes nothing, and the scheduled backups stay idle. The reads answer, and so does a dry run of
-the tag collection. `qits:system` may call each of them.
+qits-projects' backup, archive and tag-collection APIs, moved here (qits-3386). `qits:system` may
+call each of them.
 
 | API | Roles | What it does |
 |---|---|---|
@@ -188,8 +160,7 @@ and the SPA build on:
   qits-projects admits any `qits:admin` or `qits:admin-agent` bearer and a browser session cookie;
   this host reads bearers only.
 - **Before the upgrade**, errors are ordinary JSON answers: 401 with no valid bearer, 403
-  (`forbidden`) for any other caller, 409 `githost-follows` while the follow runs, 400 for a
-  malformed id, 404 `no-such-repository` for an unknown one.
+  (`forbidden`) for any other caller, 400 for a malformed id, 404 `no-such-repository` for an unknown one.
 - **Origin.** Admitted: no `Origin` (the CLI), an `Origin` whose host is the request's own, and a
   page the platform's CORS rule (qits-integrations-golib `cors`) admits: `https://qits.<QITS_DOMAIN>`
   (the landing app), `https://<app>.qits.<QITS_DOMAIN>` with one label that is not `public`, and a
@@ -228,7 +199,7 @@ sha, so the row keeps exactly what the twin got. `succeededAt` is when a backup 
 succeeded, kept through later failures. `unsyncedCommits` is `git rev-list --count <pushed>..<main>`
 in the bare, counted on each failure: 0 after a success, null when no backup succeeded, the pushed
 sha is gone or there is no twin. A backup runs after every push, so the count stays current
-without counting on a read. A writer's `lastBackup` (the follow, `PUT`) of `SUCCEEDED` sets
+without counting on a read. A writer's `lastBackup` (`PUT /githost/api/repository-records/<id>`) of `SUCCEEDED` sets
 `succeededAt` to its `at` and the count to 0, with no sha to count from later; any other outcome
 keeps both; none clears both.
 
@@ -312,7 +283,7 @@ refused with 503 `workspaces-unavailable`.
     Every other API is refused: every write, its own repository's included (a fold reads the
     submodules' tags, a catalog write moves the wrapper; the token pushes through git instead),
     the lists (`/githost/api/repository-records`, `…/projects/<project>/repositories`,
-    `/githost/api/loc`), the lookup by name, the follow and the sign-in terminal
+    `/githost/api/loc`), the lookup by name and the sign-in terminal
     (`…/remote-login`, which replaces a credential every backup shares). The catalogue
     `GET /githost/api/repositories` stays open, as it is to a caller with no credential: it answers
     ids only.
@@ -441,9 +412,6 @@ takes once.
 | `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_GITHOST_PUBLIC_URL` | The clone URL's origin. Default `https://githost.qits.<QITS_DOMAIN>`; with neither, no clone URL. |
-| `QITS_GITHOST_FOLLOW_ENABLED` | The follow of qits-projects' repository rows. Default `false`. |
-| `QITS_GITHOST_FOLLOW_INTERVAL` | How often the follow compares every row. Default `60s`. |
-| `QITS_PROJECTS_URL` | qits-projects' origin, for the follow. Default `https://projects.qits.<QITS_DOMAIN>`. |
 | `QITS_GITHOST_BACKUP_ENABLED` | The backups, the sweep and the twin check. Default `true`. |
 | `QITS_GITHOST_BACKUP_INTERVAL`, `QITS_GITHOST_BACKUP_DEBOUNCE` | How often every twin is backed up (default `1h`), and how long a backup waits after a push (default `2s`). |
 | `QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT` | How long the twin check waits for the forge. Default `30s`. |
@@ -536,9 +504,8 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   document (`app.Documented`, the way qits-workspaces-goservice hides its streams). Every other
   operation has a golden master: the release's QA runs `qits contracts coverage` and refuses an
   operation no call in `golden-masters/index.json` records.
-- **This service's own pacts.** The idp calls of `auth`, the publish and the follow's catch-up
-  reads of `eventstream`, and the follow's two reads of qits-projects (from its Go golden-masters
-  module). `TestOwnPacts` writes `pacts/` from the libraries' kits, and
+- **This service's own pacts.** The idp calls of `auth`, the publish and the catch-up reads of
+  `eventstream`, the certificate fetch and the artifact purge of an archive. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
 - **The entity docs.** `docs/database/githost.md` (the ER diagram) and `docs/entities.json` (the
   entity exposure map), written from `migrations/` and the sqlc models by qits-integrations-golib

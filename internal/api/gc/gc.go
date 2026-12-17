@@ -4,10 +4,7 @@
 //	POST /githost/api/gc/tags    judge every release tag; delete, unless a dry run, the ones nothing keeps
 //
 // Only tag refs are deleted, here and on the backup twins; the object store
-// is never collected (owner rule). Until the cutover (qits-3388)
-// qits-projects owns the repositories: while the follow runs
-// (QITS_GITHOST_FOLLOW_ENABLED=true) only a dry run answers; a collection
-// that would delete answers 409 and does nothing.
+// is never collected (owner rule).
 package gc
 
 import (
@@ -36,9 +33,6 @@ var PinSources = []string{"deployments", "dependencies", "workspaceLaunches", "p
 // versions in it are still pinned.
 var RetiredPinSources = []string{"ciDaemon"}
 
-// FollowsDetail is the 409's detail while the follow runs.
-const FollowsDetail = "qits-projects still owns repositories; the githost follows it, so only a dry run may run"
-
 type api struct {
 	d         *app.Deps
 	collector *tagsgc.Collector
@@ -50,7 +44,7 @@ func Register(mux app.Mux, d *app.Deps) {
 	a := &api{d: d, collector: &tagsgc.Collector{
 		Rows: &repositories.Rows{DB: d.DB, PublicURL: d.Config.PublicURL}, Repos: d.Repos, Git: d.Forge,
 		Backups: d.Backups, Announcer: d.Announcer, KeepNewest: d.Config.TagGC.KeepNewest, MinAge: d.Config.TagGC.MinAge,
-		Paused: func() bool { return d.Config.Follow.Enabled }, Log: d.Log,
+		Log: d.Log,
 	}}
 	mux.Handle("POST /githost/api/gc/tags", d.Auth.Require(access.AdminRole, access.AdminAgentRole)(http.HandlerFunc(a.tags)))
 }
@@ -93,10 +87,6 @@ func (a *api) tags(w http.ResponseWriter, r *http.Request) {
 	}
 	dryRun := req.DryRun == nil || *req.DryRun
 	rep, err := a.collector.Collect(r.Context(), pinned, dryRun)
-	if errors.Is(err, tagsgc.ErrPaused) {
-		fail(w, http.StatusConflict, "githost-follows", FollowsDetail)
-		return
-	}
 	if err != nil {
 		a.d.Log.Error("tag collection: the repositories could not be listed", "err", err)
 		fail(w, http.StatusInternalServerError, "database", "The repositories could not be listed.")

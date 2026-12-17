@@ -53,7 +53,6 @@ func clean(t *testing.T) {
 		"QITS_BOOTSTRAP_INGRESS_GIT_REPOSITORY", "QITS_BOOTSTRAP_INGRESS_GIT_REF_PATTERN",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT", "QITS_HTTPS_ADDR", "QITS_INGRESS_TLS_ENABLED",
 		"QITS_INGRESS_AUTH_ENABLED", "QITS_INGRESS_CORS_ENABLED", "QITS_GITHOST_PUBLIC_URL", "QITS_DOMAIN",
-		"QITS_GITHOST_FOLLOW_ENABLED", "QITS_GITHOST_FOLLOW_INTERVAL", "QITS_PROJECTS_URL",
 		"QITS_GITHOST_BACKUP_ENABLED", "QITS_GITHOST_BACKUP_INTERVAL", "QITS_GITHOST_BACKUP_DEBOUNCE",
 		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST", "QITS_GITHOST_GC_TAGS_MIN_AGE",
 		"QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "QITS_GITHOST_SIGNIN_LINGER",
@@ -76,7 +75,6 @@ func TestLoadDefaults(t *testing.T) {
 		c.RepackDebounce != time.Minute || c.RepackInterval != 6*time.Hour || c.Bootstrap.Enabled ||
 		c.ContentReaders != nil || c.PushToken != "" || c.TLSAddr != ":443" ||
 		c.Ingress != (Ingress{TLS: true, Gate: true, CORS: true}) || c.PublicURL != "" ||
-		c.Follow.Enabled || c.Follow.Interval != time.Minute || c.Follow.ProjectsURL != "" ||
 		c.EgressURL != "" {
 		t.Fatalf("%+v", c)
 	}
@@ -148,26 +146,6 @@ func TestSizesTakeASuffix(t *testing.T) {
 		if _, err := size(v); err == nil {
 			t.Errorf("size(%q) accepted", v)
 		}
-	}
-}
-
-// The follow is off by default; on, it needs qits-projects' origin: the
-// setting, else the projects host on the domain.
-func TestTheFollowSettings(t *testing.T) {
-	clean(t)
-	t.Setenv("QITS_GITHOST_FOLLOW_ENABLED", "true")
-	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "QITS_PROJECTS_URL") {
-		t.Fatalf("on without an origin: %v", err)
-	}
-	t.Setenv("QITS_DOMAIN", "example.test")
-	t.Setenv("QITS_GITHOST_FOLLOW_INTERVAL", "5s")
-	c, err := Load()
-	if err != nil || !c.Follow.Enabled || c.Follow.Interval != 5*time.Second || c.Follow.ProjectsURL != "https://projects.qits.example.test" {
-		t.Fatalf("%+v %v", c.Follow, err)
-	}
-	t.Setenv("QITS_PROJECTS_URL", "http://projects:8080/")
-	if c, err = Load(); err != nil || c.Follow.ProjectsURL != "http://projects:8080" {
-		t.Fatalf("%+v %v", c.Follow, err)
 	}
 }
 
@@ -273,8 +251,6 @@ func TestLoadRefusesMalformedSettings(t *testing.T) {
 		"QITS_INGRESS_AUTH_ENABLED":                    "off-ish",
 		"QITS_INGRESS_CORS_ENABLED":                    "nope",
 		"QITS_BOOTSTRAP_INGRESS_GIT_EXPIRES_AT":        "tomorrow",
-		"QITS_GITHOST_FOLLOW_ENABLED":                  "yes please",
-		"QITS_GITHOST_FOLLOW_INTERVAL":                 "0s",
 		"QITS_GITHOST_BACKUP_ENABLED":                  "sometimes",
 		"QITS_GITHOST_BACKUP_INTERVAL":                 "hourly",
 		"QITS_GITHOST_GC_TAGS_KEEP_NEWEST":             "-1",

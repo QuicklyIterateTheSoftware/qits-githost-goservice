@@ -14,7 +14,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/archives"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
-	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -109,7 +108,7 @@ type kit struct {
 	artifacts *fakeArtifacts
 }
 
-func start(t *testing.T, follow bool, unconfigured bool) *kit {
+func start(t *testing.T, unconfigured bool) *kit {
 	t.Helper()
 	k := &kit{
 		releases:  &clearReleases{},
@@ -130,10 +129,7 @@ func start(t *testing.T, follow bool, unconfigured bool) *kit {
 			})(mux, d)
 		}
 	}
-	k.env = testkit.Start(t, testkit.Options{
-		Routes: []server.Routes{register},
-		Config: func(c *config.Config) { c.Follow.Enabled = follow },
-	})
+	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}})
 	ctx := context.Background()
 	r, err := k.env.Deps.Repos.Create(ctx, repoID, "main")
 	if err != nil {
@@ -175,7 +171,7 @@ func (k *kit) callBody(t *testing.T, path, bearer, body string, want int, code s
 }
 
 func TestArchiveAndUnarchiveHTTP(t *testing.T) {
-	k := start(t, false, false)
+	k := start(t, false)
 	admin := k.mint(t, []string{"qits:admin"}, map[string]any{"preferred_username": "ada"})
 
 	// Malformed JSON / invalid purge field -> 400.
@@ -222,22 +218,13 @@ func TestArchiveAndUnarchiveHTTP(t *testing.T) {
 	k.callBody(t, base+"/archive", admin, "", http.StatusInternalServerError, "")
 }
 
-func TestUnconfiguredPeersAndFollowGuard(t *testing.T) {
+func TestUnconfiguredPeers(t *testing.T) {
 	// With real clients and unset peer URLs, archiving fails closed with 503.
-	k := start(t, false, true)
+	k := start(t, true)
 	admin := k.mint(t, []string{"qits:admin"}, nil)
 	k.callBody(t, base+"/archive", admin, "", http.StatusServiceUnavailable, "deployments-check-failed")
 	// Unarchive on already-active repo still returns 200 unchanged without hitting peers.
 	if u := k.callBody(t, base+"/unarchive", admin, "", http.StatusOK, ""); u.Outcome != archive.Unchanged {
 		t.Fatalf("unexpected unarchive: %+v", u)
-	}
-
-	// Follow guard refuses both archive and unarchive with 409 githost-follows.
-	f := start(t, true, false)
-	admin = f.mint(t, []string{"qits:admin"}, nil)
-	f.callBody(t, base+"/archive", admin, "", http.StatusConflict, "githost-follows")
-	f.callBody(t, base+"/unarchive", admin, "", http.StatusConflict, "githost-follows")
-	if len(f.releases.opened) != 0 || !strings.Contains(archives.FollowsDetail, "qits-projects") {
-		t.Fatal("acted while follow runs")
 	}
 }

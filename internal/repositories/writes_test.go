@@ -76,7 +76,7 @@ func TestCreate(t *testing.T) {
 	if r, _ := x.Get(ctx, "r4"); r.ShortSlug != nil {
 		t.Fatalf("slug %v", *r.ShortSlug)
 	}
-	// Names the follow stated before go one revision on.
+	// Names a writer stated before go one revision on.
 	if _, err := x.Upsert(ctx, "r5", repositories.Input{ProjectID: "p1", ProjectSlug: "qits", Names: []string{"old"}, NamesRevision: 7}); err != nil {
 		t.Fatal(err)
 	}

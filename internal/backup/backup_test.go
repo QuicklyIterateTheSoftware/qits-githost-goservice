@@ -95,16 +95,15 @@ func (s *syncBuffer) String() string {
 }
 
 type fx struct {
-	svc    *backup.Service
-	db     *breakable
-	rows   *repositories.Rows
-	repos  *gitrepo.Store
-	forge  *testkit.Forge
-	git    *forge.Git
-	twin   string
-	log    *syncBuffer
-	data   string
-	paused atomic.Bool
+	svc   *backup.Service
+	db    *breakable
+	rows  *repositories.Rows
+	repos *gitrepo.Store
+	forge *testkit.Forge
+	git   *forge.Git
+	twin  string
+	log   *syncBuffer
+	data  string
 }
 
 func setup(t *testing.T) *fx {
@@ -124,7 +123,7 @@ func setup(t *testing.T) *fx {
 		t.Fatal(err)
 	}
 	f.signIn(t)
-	f.svc = &backup.Service{Rows: f.rows, Repos: repos, Git: f.git, Enabled: true, Paused: f.paused.Load,
+	f.svc = &backup.Service{Rows: f.rows, Repos: repos, Git: f.git, Enabled: true,
 		Log: slog.New(slog.NewTextHandler(f.log, nil))}
 	return f
 }
@@ -407,15 +406,10 @@ func TestScheduleDebouncesAndFoldsMoves(t *testing.T) {
 	}
 }
 
-func TestEverythingStaysIdleWhileTheFollowRunsOrBackupsAreOff(t *testing.T) {
+func TestEverythingStaysIdleWhileBackupsAreOff(t *testing.T) {
 	f := setup(t)
 	f.bare(t, repoID)
 	f.row(t, repoID, f.twin, "main")
-	f.paused.Store(true)
-	if f.svc.Schedule(repoID) || f.svc.Sweep(context.Background()) != 0 {
-		t.Fatal("a backup ran while the follow runs")
-	}
-	f.paused.Store(false)
 	f.svc.Enabled = false
 	if f.svc.Schedule(repoID) || f.svc.Sweep(context.Background()) != 0 {
 		t.Fatal("a backup ran while backups are off")

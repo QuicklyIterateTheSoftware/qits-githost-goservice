@@ -264,10 +264,10 @@ func TestDirectIngressAdmitsEveryCaller(t *testing.T) {
 			}
 		}
 
-		// The reads qits-3383, qits-3384 and qits-3387 added: the same callers
+		// The reads qits-3383 and qits-3387 added: the same callers
 		// with a role pass the gate and reach the route.
 		for _, p := range []string{"/githost/api/repository-records", "/githost/api/projects/p-direct/repositories",
-			"/githost/api/repository-follow", "/githost/api/repositories/r-direct/branches",
+			"/githost/api/repositories/r-direct/branches",
 			"/githost/api/repositories/r-direct/commits?branch=main"} {
 			for name, authorization := range map[string]string{"system": "Bearer " + system, "person": "Bearer " + person} {
 				if r := send(t, "GET", base+p, map[string]string{"Authorization": authorization}); r.code != http.StatusOK {

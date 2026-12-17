@@ -204,34 +204,6 @@ func TestCreateOnAnEmptyWrapper(t *testing.T) {
 	}
 }
 
-// While the follow runs, qits-projects writes the rows: every write here is
-// a 409 and changes nothing.
-func TestTheFollowSwitchesTheWritesOff(t *testing.T) {
-	k := start(t, options{follow: true})
-	k.fixture(t)
-	tip := k.tip(t, wrapperID)
-	for _, c := range [][3]string{
-		{"POST", base, `{"name":"y"}`},
-		{"POST", base + "/adopt", `{"repositoryId":"a1","name":"a"}`},
-		{"POST", base + "/reconcile", ``},
-		{"PATCH", "/githost/api/repositories/" + ciID, `{"name":"b"}`},
-		{"PUT", "/githost/api/repositories/" + ciID + "/main-branch", `{"branch":"main"}`},
-		{"DELETE", "/githost/api/repositories/" + ciID + "?removeFromWrapper=true", ``},
-		{"DELETE", "/githost/api/repositories/" + ciID + "/branches?branch=main", ``},
-		{"POST", "/githost/api/projects/" + project + "/agent-config-repository", ``},
-		{"POST", "/githost/api/projects/0190a5b0-0000-7000-8000-0000000000bb/wrapper-repository", `{"slug":"shop"}`},
-		{"DELETE", base, `{"confirm":"qits"}`},
-	} {
-		raw := k.refused(t, c[0], c[1], k.system, c[2], http.StatusConflict, "githost-follows")
-		if !strings.Contains(raw, catalog.FollowsDetail) {
-			t.Fatal(raw)
-		}
-	}
-	if k.tip(t, wrapperID) != tip || *k.get(t, ciID).Name != "qits-ci-service" {
-		t.Fatal("something changed")
-	}
-}
-
 // A database that cannot answer is a 500, and a create it fails leaves
 // nothing behind.
 func TestCreateDatabaseFaults(t *testing.T) {

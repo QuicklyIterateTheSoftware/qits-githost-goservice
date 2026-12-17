@@ -46,7 +46,7 @@ type kit struct {
 
 // start is a repository with an old release tag nothing keeps, and the
 // newest (KeepNewest 1).
-func start(t *testing.T, follow bool) *kit {
+func start(t *testing.T) *kit {
 	t.Helper()
 	k := &kit{}
 	register := func(mux app.Mux, d *app.Deps) {
@@ -55,7 +55,6 @@ func start(t *testing.T, follow bool) *kit {
 		gc.Register(mux, d)
 	}
 	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}, Config: func(c *config.Config) {
-		c.Follow.Enabled = follow
 		c.TagGC.KeepNewest = 1
 	}})
 	ctx := context.Background()
@@ -105,7 +104,7 @@ func (k *kit) tagged(t *testing.T, tag string) bool {
 
 // A body without dryRun is a dry run; only dryRun false deletes.
 func TestCollectTags(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
 	rep := k.call(t, admin, `{"pins":`+pins+`}`, http.StatusOK, "")
 	if !rep.DryRun || len(rep.Deleted) != 1 || rep.Deleted[0].Tag != "2026.101.1" || !k.tagged(t, "2026.101.1") {
@@ -131,7 +130,7 @@ func TestCollectTags(t *testing.T) {
 // ciDaemon is retired (qits-3878): absent or null it is empty; an older
 // caller's {} still answers, and a version in it is still pinned.
 func TestRetiredCIDaemon(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
 	for _, ci := range []string{`"ciDaemon":{},`, `"ciDaemon":null,`, `"ciDaemon":[],`} {
 		body := `{"pins":` + strings.Replace(pins, `{`, `{`+ci, 1) + `}`
@@ -147,7 +146,7 @@ func TestRetiredCIDaemon(t *testing.T) {
 
 // Every pin source must be there, as the source's answer.
 func TestBadBodies(t *testing.T) {
-	k := start(t, false)
+	k := start(t)
 	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
 	k.call(t, admin, `{"dryRun":false}`, http.StatusBadRequest, "bad-pins")
 	for _, source := range gc.PinSources {
@@ -163,19 +162,5 @@ func TestBadBodies(t *testing.T) {
 	k.call(t, admin, `{"pins":`+pins+`,"x":"`+strings.Repeat("x", 4<<20)+`"}`, http.StatusRequestEntityTooLarge, "too-large")
 	if !k.tagged(t, "2026.101.1") {
 		t.Fatal("a refused body deleted")
-	}
-}
-
-// While the follow runs a collection that would delete is a 409; a dry
-// run answers.
-func TestTheFollow(t *testing.T) {
-	k := start(t, true)
-	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
-	k.call(t, admin, `{"dryRun":false,"pins":`+pins+`}`, http.StatusConflict, "githost-follows")
-	if !k.tagged(t, "2026.101.1") || !strings.Contains(gc.FollowsDetail, "qits-projects") {
-		t.Fatal("deleted while the follow runs")
-	}
-	if rep := k.call(t, admin, `{"dryRun":true,"pins":`+pins+`}`, http.StatusOK, ""); len(rep.Deleted) != 1 {
-		t.Fatalf("%+v", rep)
 	}
 }

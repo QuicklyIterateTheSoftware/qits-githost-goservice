@@ -59,19 +59,18 @@ func (b *breakable) Exec(ctx context.Context, sql string, args ...any) (pgconn.C
 }
 
 type fx struct {
-	c      *tagsgc.Collector
-	db     *breakable
-	rows   *repositories.Rows
-	repos  *gitrepo.Store
-	forge  *testkit.Forge
-	git    *forge.Git
-	bus    *testkit.Bus
-	log    *bytes.Buffer
-	lib    *gitrepo.Repo
-	core   *gitrepo.Repo
-	twin   *gitrepo.Repo
-	paused atomic.Bool
-	sha    map[string]string
+	c     *tagsgc.Collector
+	db    *breakable
+	rows  *repositories.Rows
+	repos *gitrepo.Store
+	forge *testkit.Forge
+	git   *forge.Git
+	bus   *testkit.Bus
+	log   *bytes.Buffer
+	lib   *gitrepo.Repo
+	core  *gitrepo.Repo
+	twin  *gitrepo.Repo
+	sha   map[string]string
 }
 
 // setup is three repositories:
@@ -158,7 +157,7 @@ func setup(t *testing.T) *fx {
 	f.c = &tagsgc.Collector{Rows: f.rows, Repos: repos, Git: f.git,
 		Backups:   &backup.Service{Rows: f.rows, Repos: repos, Git: f.git},
 		Announcer: &events.Announcer{Bus: f.bus}, KeepNewest: 2, MinAge: 24 * time.Hour,
-		Now: func() time.Time { return now }, Paused: f.paused.Load, Log: slog.New(slog.NewTextHandler(f.log, nil))}
+		Now: func() time.Time { return now }, Log: slog.New(slog.NewTextHandler(f.log, nil))}
 	return f
 }
 
@@ -276,21 +275,6 @@ func TestACollectionDeletesHereAndOnTheTwin(t *testing.T) {
 	rep, err = f.c.Collect(context.Background(), pinned, false)
 	if err != nil || len(rep.Deleted) != 0 || len(rep.Errors) != 0 {
 		t.Fatalf("%+v %v", rep, err)
-	}
-}
-
-// While the follow runs only a dry run runs.
-func TestPausedWhileTheFollowRuns(t *testing.T) {
-	f := setup(t)
-	f.paused.Store(true)
-	if _, err := f.c.Collect(context.Background(), pinned, false); !errors.Is(err, tagsgc.ErrPaused) {
-		t.Fatal(err)
-	}
-	if rep, err := f.c.Collect(context.Background(), pinned, true); err != nil || len(rep.Deleted) != 3 {
-		t.Fatalf("%+v %v", rep, err)
-	}
-	if len(tags(t, f.lib)) != 8 {
-		t.Fatal("deleted while paused")
 	}
 }
 

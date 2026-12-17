@@ -13,10 +13,7 @@
 //	DELETE /githost/api/repositories/{repoId}                       delete the row, its names and its bare
 //	DELETE /githost/api/repositories/{repoId}/branches?branch=      a person deletes a branch
 //
-// The paths are qits-projects' under /githost/api. Until the cutover
-// (qits-3388) qits-projects writes the rows and this host follows it; while
-// the follow runs (QITS_GITHOST_FOLLOW_ENABLED=true) every API here answers
-// 409 and writes nothing.
+// The paths are qits-projects' under /githost/api.
 package catalog
 
 import (
@@ -103,19 +100,6 @@ func fail(w http.ResponseWriter, status int, code, detail string) {
 
 func badRequest(w http.ResponseWriter, detail string) {
 	fail(w, http.StatusBadRequest, "bad-request", detail)
-}
-
-// FollowsDetail is the 409's detail while the follow runs.
-const FollowsDetail = "qits-projects still owns repositories; the githost follows it"
-
-// follows answers 409 and reports true while the follow runs: qits-projects
-// is the writer until the cutover.
-func (a *api) follows(w http.ResponseWriter) bool {
-	if a.d.Config.Follow.Enabled {
-		fail(w, http.StatusConflict, "githost-follows", FollowsDetail)
-		return true
-	}
-	return false
 }
 
 // desk answers 403 and reports false for a delivery desk acting outside its

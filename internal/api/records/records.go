@@ -1,6 +1,6 @@
 // Package records is the repository rows' API (qits-3383): the reads
-// qits-projects serves under /repositories today, and the writes its follow
-// and the cutover use.
+// qits-projects used to serve under /repositories, and the writes qits:system
+// makes.
 //
 //	GET    /githost/api/repository-records                           every row
 //	GET    /githost/api/repository-records/{repoId}                  one row
@@ -9,7 +9,6 @@
 //	PUT    /githost/api/repository-records/{repoId}/short-slug       set the short slug (qits:admin, qits:system)
 //	GET    /githost/api/projects/{project}/repositories              a project's rows
 //	GET    /githost/api/projects/{project}/repositories/{repoName}   the row a name addresses
-//	GET    /githost/api/repository-follow                            the follow's state (qits-3384)
 //
 // /githost/api/repositories/{repoId} is the bare's own read (browse), so the
 // rows have a path of their own. {project} is a project id or slug.
@@ -27,8 +26,6 @@ import (
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
-	"qits.wohlben.eu/qits-githost-goservice/internal/events"
-	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -65,39 +62,6 @@ func Register(mux app.Mux, d *app.Deps) {
 	mux.Handle("PUT "+prefix+"/{repoId}/short-slug", admin(http.HandlerFunc(a.setShortSlug)))
 	mux.Handle("GET /githost/api/projects/{project}/repositories", read(http.HandlerFunc(a.listProject)))
 	mux.Handle("GET /githost/api/projects/{project}/repositories/{repoName}", byName(http.HandlerFunc(a.byName)))
-	mux.Handle("GET /githost/api/repository-follow", read(http.HandlerFunc(a.follow)))
-}
-
-// followResponse is the follow's state: whether it runs, and when its last
-// reconcile went through. The cutover checks it is current.
-type followResponse struct {
-	Enabled       bool           `json:"enabled"`
-	LastSuccessAt *string        `json:"lastSuccessAt"`
-	LastAttemptAt *string        `json:"lastAttemptAt"`
-	LastError     *string        `json:"lastError"`
-	Last          *follow.Counts `json:"last"`
-}
-
-func (a *api) follow(w http.ResponseWriter, _ *http.Request) {
-	out := followResponse{Enabled: a.d.Follow != nil}
-	st := a.d.Follow.Status()
-	instant := func(t time.Time) *string {
-		if t.IsZero() {
-			return nil
-		}
-		v := events.JavaInstant(t)
-		return &v
-	}
-	out.LastSuccessAt, out.LastAttemptAt = instant(st.LastSuccess), instant(st.LastAttempt)
-	if st.LastError != "" {
-		// The detail may name addresses; it stays in the service log.
-		failed := "the last reconcile failed; see the service log"
-		out.LastError = &failed
-	}
-	if !st.LastSuccess.IsZero() {
-		out.Last = &st.Last
-	}
-	app.JSON(w, http.StatusOK, out)
 }
 
 type errorBody struct {

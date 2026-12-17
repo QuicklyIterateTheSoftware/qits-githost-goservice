@@ -27,7 +27,6 @@ import (
 	internalcert "qits.wohlben.eu/qits-githost-goservice/internal/certificate"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
-	"qits.wohlben.eu/qits-githost-goservice/internal/follow"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
@@ -116,25 +115,10 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if _, err := db.Migrate(ctx, esdb, eventstream.Migrations, db.MigrateOptions{}); err != nil {
 		return err
 	}
-	// The follow of qits-projects' repository rows (qits-3384), off unless
-	// QITS_GITHOST_FOLLOW_ENABLED=true. Its listener exists only when it runs.
 	peerHTTP := httpx.NewClient(tokens)
-	var follower *follow.Follower
 	var listeners []eventstream.Listener
 	if certificate != nil {
 		listeners = append(listeners, internalcert.Listener(certificate))
-	}
-	if cfg.Follow.Enabled {
-		follower = &follow.Follower{
-			Source:   &follow.ProjectsClient{URL: cfg.Follow.ProjectsURL, HTTP: peerHTTP},
-			Rows:     &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL},
-			Interval: cfg.Follow.Interval,
-			Log:      log,
-		}
-		listeners = append(listeners, follower.Listener())
-		if err := follow.Metrics(follower); err != nil {
-			return err
-		}
 	}
 
 	bus, err := eventstream.New(eventstream.Options{
@@ -168,8 +152,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	}
 	go repacker.Run(ctx)
 
-	// The backups to the twins on the outside forge (qits-3386), idle
-	// while the follow runs: qits-projects backs up until the cutover.
+	// The backups to the twins on the outside forge (qits-3386).
 	var egressResolver *forge.EgressResolver
 	var egressConfig *forge.EgressConfig
 	if cfg.EgressURL != "" {
@@ -193,8 +176,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	}
 	backups := &backup.Service{
 		Rows: &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}, Repos: repos, Git: fg,
-		Enabled: cfg.Backup.Enabled, Paused: func() bool { return cfg.Follow.Enabled },
-		Debounce: cfg.Backup.Debounce, Log: log,
+		Enabled: cfg.Backup.Enabled, Debounce: cfg.Backup.Debounce, Log: log,
 	}
 	go backups.Run(ctx, cfg.Backup.Interval)
 	sessions := &signin.Sessions{Rows: backups.Rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
@@ -208,7 +190,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Names:     index,
 		Auth:      &access.Authenticator{Verifier: validator},
 		Announcer: &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{repacker, backups}},
-		Follow:    follower,
 		Forge:     fg,
 		Egress:    egressResolver,
 		Backups:   backups,
@@ -217,9 +198,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Log:       log,
 	}
 	d.Auth.Reach = d.Reaches
-	if follower != nil {
-		go follower.Run(ctx)
-	}
 
 	// What a crash left behind: unannounced pushes, scratch directories.
 	// Again every few minutes, for a push whose events could not be stored.

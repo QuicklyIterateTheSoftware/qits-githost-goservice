@@ -78,14 +78,8 @@ type Collector struct {
 	MinAge     time.Duration
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
-	// Paused reports that the follow runs: qits-projects owns the
-	// repositories, and nothing may be deleted. nil is never paused.
-	Paused func() bool
-	Log    *slog.Logger
+	Log *slog.Logger
 }
-
-// ErrPaused is a collection that would delete while the follow runs.
-var ErrPaused = errors.New("tagsgc: qits-projects still owns repositories; only a dry run may run")
 
 type row struct {
 	repo   repositories.Repository
@@ -98,12 +92,8 @@ type row struct {
 // Collect judges every repository's release tags against pinned and
 // deletes, unless dryRun, the ones nothing keeps: on this host first, then
 // on the twin. A repository that cannot be read sweeps nothing anywhere.
-// Its error is ErrPaused, or a database that could not list the
-// repositories.
+// Its error is a database that could not list the repositories.
 func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun bool) (Report, error) {
-	if !dryRun && c.Paused != nil && c.Paused() {
-		return Report{}, ErrPaused
-	}
 	all, err := c.Rows.List(ctx)
 	if err != nil {
 		return Report{}, err

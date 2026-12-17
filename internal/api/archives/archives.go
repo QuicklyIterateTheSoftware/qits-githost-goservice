@@ -3,9 +3,6 @@
 //
 //	POST /githost/api/repositories/{repoId}/archive     archive in catalog (optional {"purge": true})
 //	POST /githost/api/repositories/{repoId}/unarchive   unarchive in catalog
-//
-// While the follow runs (QITS_GITHOST_FOLLOW_ENABLED=true) both answer 409
-// and write nothing.
 package archives
 
 import (
@@ -97,14 +94,7 @@ func fail(w http.ResponseWriter, status int, code, detail string) {
 	app.JSON(w, status, errorBody{code, detail})
 }
 
-// FollowsDetail is the 409's detail while the follow runs.
-const FollowsDetail = "qits-projects still owns repositories; the githost follows it"
-
 func (a *api) loadTarget(w http.ResponseWriter, r *http.Request) (repositories.Repository, bool) {
-	if a.d.Config.Follow.Enabled {
-		fail(w, http.StatusConflict, "githost-follows", FollowsDetail)
-		return repositories.Repository{}, false
-	}
 	id := r.PathValue("repoId")
 	if !gitrepo.ValidID(id) {
 		fail(w, http.StatusBadRequest, "bad-request", "repoId must match "+gitrepo.IDPattern)
