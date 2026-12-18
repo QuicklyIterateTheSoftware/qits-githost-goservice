@@ -302,3 +302,140 @@ func TestGitHubTwinRenamerViaEgressAndFallback(t *testing.T) {
 		t.Fatalf("fallback rename: u=%q err=%v directHit=%v", u, err, directHit)
 	}
 }
+
+// A twin renamed on GitHub earlier answers 301 to /repositories/<id>; the PATCH
+// is re-sent there with its body and token (qits-4196).
+func TestGitHubTwinRenamerFollowsRedirect(t *testing.T) {
+	ctx := context.Background()
+	const secret = "ghp_redirectToken"
+	credFile := filepath.Join(t.TempDir(), "git-credentials")
+	if err := os.WriteFile(credFile, []byte("https://x-access-token:"+secret+"@github.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	var leaked bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			leaked = true
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+secret {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+body["name"])
+		switch r.URL.Path {
+		case "/repos/org/old-name":
+			w.Header().Set("Location", "http://"+r.Host+"/repositories/42")
+			w.WriteHeader(http.StatusMovedPermanently)
+		case "/repositories/42":
+			if r.Method != http.MethodPatch {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			w.WriteHeader(http.StatusOK)
+		case "/repos/org/relative":
+			w.Header().Set("Location", "/repositories/42")
+			w.WriteHeader(http.StatusTemporaryRedirect)
+		case "/repos/org/elsewhere":
+			w.Header().Set("Location", other.URL+"/repositories/42")
+			w.WriteHeader(http.StatusMovedPermanently)
+		case "/repos/org/loop":
+			w.Header().Set("Location", "/repos/org/loop")
+			w.WriteHeader(http.StatusPermanentRedirect)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	renamer := &archive.GitHubTwinRenamer{Credentials: credFile, APIBase: srv.URL, HTTP: srv.Client()}
+
+	u, err := renamer.Rename(ctx, "", "https://github.com/org/old-name.git", "archived_old-name")
+	if err != nil || u != "https://github.com/org/archived_old-name.git" {
+		t.Fatalf("redirected rename: %q %v %v", u, err, calls)
+	}
+	want := []string{"PATCH /repos/org/old-name archived_old-name", "PATCH /repositories/42 archived_old-name"}
+	if strings.Join(calls, "|") != strings.Join(want, "|") {
+		t.Fatalf("calls: %v", calls)
+	}
+	if srv.Client().CheckRedirect != nil {
+		t.Fatal("the shared client was mutated")
+	}
+
+	if _, err := renamer.Rename(ctx, "", "https://github.com/org/relative", "archived_relative"); err != nil {
+		t.Fatalf("relative redirect: %v", err)
+	}
+
+	_, err = renamer.Rename(ctx, "", "https://github.com/org/elsewhere", "archived_elsewhere")
+	if err == nil || !strings.Contains(err.Error(), "another host") || strings.Contains(err.Error(), secret) {
+		t.Fatalf("cross-host redirect: %v", err)
+	}
+	if leaked {
+		t.Fatal("the token reached another host")
+	}
+
+	if _, err := renamer.Rename(ctx, "", "https://github.com/org/loop", "archived_loop"); err == nil {
+		t.Fatal("expected a redirect loop to fail")
+	}
+}
+
+// Through the egress gateway, GitHub's absolute Location is mapped through the
+// project's egress route and the PATCH re-sent to the gateway.
+func TestGitHubTwinRenamerFollowsRedirectViaEgress(t *testing.T) {
+	ctx := context.Background()
+	const (
+		projectID    = "0190a5b0-0000-7000-8000-0000000000bb"
+		serviceToken = "service-oidc-token"
+	)
+	prefix := "/project-" + projectID + "-github-api"
+	var calls []string
+	egressSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+serviceToken {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+body["name"])
+		switch r.URL.Path {
+		case prefix + "/repos/org/old-name":
+			w.Header().Set("Location", "https://api.github.com/repositories/42")
+			w.WriteHeader(http.StatusMovedPermanently)
+		case prefix + "/repositories/42":
+			w.WriteHeader(http.StatusOK)
+		case prefix + "/repos/org/unrouted":
+			w.Header().Set("Location", "https://api.github.com/unrouted/42")
+			w.WriteHeader(http.StatusMovedPermanently)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer egressSrv.Close()
+	renamer := &archive.GitHubTwinRenamer{
+		Credentials: filepath.Join(t.TempDir(), "absent"),
+		HTTP:        egressSrv.Client(),
+		EgressToken: func(context.Context) (string, error) { return serviceToken, nil },
+		ResolveEgress: func(_ context.Context, pid, targetURL string) (string, bool) {
+			if pid != projectID || !strings.HasPrefix(targetURL, "https://api.github.com/") || strings.Contains(targetURL, "/unrouted/") {
+				return "", false
+			}
+			return egressSrv.URL + prefix + strings.TrimPrefix(targetURL, "https://api.github.com"), true
+		},
+	}
+	u, err := renamer.Rename(ctx, projectID, "https://github.com/org/old-name.git", "archived_old-name")
+	if err != nil || u != "https://github.com/org/archived_old-name.git" {
+		t.Fatalf("egress redirected rename: %q %v %v", u, err, calls)
+	}
+	want := []string{"PATCH " + prefix + "/repos/org/old-name archived_old-name", "PATCH " + prefix + "/repositories/42 archived_old-name"}
+	if strings.Join(calls, "|") != strings.Join(want, "|") {
+		t.Fatalf("calls: %v", calls)
+	}
+	if _, err := renamer.Rename(ctx, projectID, "https://github.com/org/unrouted", "archived_unrouted"); err == nil || !strings.Contains(err.Error(), "no egress route") {
+		t.Fatalf("unrouted redirect: %v", err)
+	}
+}

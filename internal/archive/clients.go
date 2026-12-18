@@ -475,47 +475,148 @@ func (r *GitHubTwinRenamer) Rename(ctx context.Context, projectID, currentBackup
 	if err != nil {
 		return "", err
 	}
-	patchReq, err := http.NewRequestWithContext(ctx, http.MethodPatch, patchURL, bytes.NewReader(payload))
+	apiOrigin, err := url.Parse(apiBase)
+	if err != nil {
+		return "", fmt.Errorf("invalid GitHub API base: %w", err)
+	}
+	call := githubCall{
+		client:    noRedirects(client),
+		token:     token,
+		apiOrigin: apiOrigin,
+		useEgress: useEgress,
+		projectID: projectID,
+		resolve:   r.ResolveEgress,
+	}
+	status, raw, err := call.do(ctx, http.MethodPatch, patchURL, payload)
 	if err != nil {
 		return "", err
 	}
-	setGitHubHeaders(patchReq, token, true)
-	res, err := client.Do(patchReq)
-	if err != nil {
-		return "", fmt.Errorf("could not reach GitHub API: %w", err)
-	}
-	raw, readErr := io.ReadAll(io.LimitReader(res.Body, maxPeerAnswer+1))
-	res.Body.Close()
-	if readErr != nil {
-		return "", fmt.Errorf("could not read GitHub API response: %w", readErr)
-	}
-	if res.StatusCode == http.StatusOK {
+	if status == http.StatusOK {
 		return updatedURL, nil
 	}
-	if res.StatusCode == http.StatusNotFound {
+	if status == http.StatusNotFound {
 		if probeURL == "" {
 			return "", fmt.Errorf("GitHub answered 404 for %s/%s", owner, currentRepo)
 		}
-		probeReq, err := http.NewRequestWithContext(ctx, http.MethodGet, probeURL, nil)
+		probeStatus, _, err := call.do(ctx, http.MethodGet, probeURL, nil)
 		if err != nil {
-			return "", err
+			return "", fmt.Errorf("while probing target repository: %w", err)
 		}
-		setGitHubHeaders(probeReq, token, false)
-		probeRes, err := client.Do(probeReq)
-		if err != nil {
-			return "", fmt.Errorf("could not reach GitHub API while probing target repository: %w", err)
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(probeRes.Body, maxPeerAnswer))
-		probeRes.Body.Close()
-		if probeRes.StatusCode == http.StatusOK {
+		if probeStatus == http.StatusOK {
 			if r.Log != nil {
 				r.Log.Info("GitHub backup twin was already renamed", "owner", owner, "previous", currentRepo, "name", newRepoName)
 			}
 			return updatedURL, nil
 		}
-		return "", fmt.Errorf("GitHub answered 404 for %s/%s and %d for %s/%s", owner, currentRepo, probeRes.StatusCode, owner, newRepoName)
+		return "", fmt.Errorf("GitHub answered 404 for %s/%s and %d for %s/%s", owner, currentRepo, probeStatus, owner, newRepoName)
 	}
-	return "", fmt.Errorf("GitHub answered %d: %s", res.StatusCode, clip(string(raw)))
+	return "", fmt.Errorf("GitHub answered %d: %s", status, clip(string(raw)))
+}
+
+// maxGitHubRedirects caps how many redirects one GitHub call follows.
+const maxGitHubRedirects = 5
+
+// githubCall sends one GitHub REST request and follows GitHub's redirects itself:
+// a renamed repository answers 301 to /repositories/<id>, and net/http would
+// follow that as a GET (for 301/302) or drop the Authorization header (for any
+// host change), so GitHub answers 401 (qits-4196). The request is re-sent with its
+// method, body and token to a Location on the same origin, or, through the egress
+// gateway, to a Location on the GitHub API origin mapped by ResolveEgress. Any
+// other Location is refused before the token is sent.
+type githubCall struct {
+	client    *http.Client
+	token     string
+	apiOrigin *url.URL
+	useEgress bool
+	projectID string
+	resolve   func(ctx context.Context, projectID, targetURL string) (string, bool)
+}
+
+func (c githubCall) do(ctx context.Context, method, target string, body []byte) (int, []byte, error) {
+	current, err := url.Parse(target)
+	if err != nil {
+		return 0, nil, err
+	}
+	for hop := 0; ; hop++ {
+		var reader io.Reader
+		if body != nil {
+			reader = bytes.NewReader(body)
+		}
+		req, err := http.NewRequestWithContext(ctx, method, current.String(), reader)
+		if err != nil {
+			return 0, nil, err
+		}
+		setGitHubHeaders(req, c.token, body != nil)
+		res, err := c.client.Do(req)
+		if err != nil {
+			return 0, nil, fmt.Errorf("could not reach GitHub API: %w", err)
+		}
+		raw, readErr := io.ReadAll(io.LimitReader(res.Body, maxPeerAnswer+1))
+		res.Body.Close()
+		if readErr != nil {
+			return 0, nil, fmt.Errorf("could not read GitHub API response: %w", readErr)
+		}
+		switch res.StatusCode {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		default:
+			return res.StatusCode, raw, nil
+		}
+		location := res.Header.Get("Location")
+		if location == "" {
+			return res.StatusCode, raw, nil
+		}
+		if hop >= maxGitHubRedirects {
+			return 0, nil, fmt.Errorf("GitHub API redirected more than %d times", maxGitHubRedirects)
+		}
+		next, err := c.redirectTarget(ctx, current, location)
+		if err != nil {
+			return 0, nil, err
+		}
+		current = next
+	}
+}
+
+// redirectTarget decides where a redirect is re-sent, or refuses it.
+func (c githubCall) redirectTarget(ctx context.Context, current *url.URL, location string) (*url.URL, error) {
+	loc, err := url.Parse(location)
+	if err != nil {
+		return nil, fmt.Errorf("GitHub API answered an unparseable redirect: %w", err)
+	}
+	next := current.ResolveReference(loc)
+	if sameOrigin(next, current) {
+		return next, nil
+	}
+	if c.useEgress && sameOrigin(next, c.apiOrigin) {
+		if c.resolve == nil {
+			return nil, fmt.Errorf("GitHub API redirected to %s, which has no egress route", redactURL(next))
+		}
+		gateway, ok := c.resolve(ctx, c.projectID, next.String())
+		if !ok {
+			return nil, fmt.Errorf("GitHub API redirected to %s, which has no egress route", redactURL(next))
+		}
+		return url.Parse(gateway)
+	}
+	return nil, fmt.Errorf("refusing GitHub API redirect to another host: %s", redactURL(next))
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
+func redactURL(u *url.URL) string {
+	c := *u
+	c.User = nil
+	c.RawQuery = ""
+	c.Fragment = ""
+	return c.String()
+}
+
+// noRedirects returns a shallow copy of c that hands every redirect back to the
+// caller, leaving the shared client untouched.
+func noRedirects(c *http.Client) *http.Client {
+	cp := *c
+	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &cp
 }
 
 func setGitHubHeaders(req *http.Request, token string, jsonBody bool) {

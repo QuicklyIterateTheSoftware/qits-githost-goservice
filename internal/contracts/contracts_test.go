@@ -158,7 +158,7 @@ func TestEveryCallHasAPact(t *testing.T) {
 			"internal/archive.ReleaseClient.ListRequests": "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
 			"internal/archive.ReleaseClient.OpenRequest":  "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
 			"internal/archive.MaintenanceClient.Check":    "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.GitHubTwinRenamer.Rename":   "calls external GitHub REST API (api.github.com), not a qits platform service",
+			"internal/archive.githubCall.do":              "calls external GitHub REST API (api.github.com) for GitHubTwinRenamer, not a qits platform service",
 		},
 	})
 }
