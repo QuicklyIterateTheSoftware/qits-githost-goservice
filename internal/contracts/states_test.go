@@ -488,6 +488,20 @@ func (s *states) handlers() map[string]func() params {
 		},
 		// The history reads (qits-3387): a branch two commits ahead of main
 		// and one behind, the second commit in no accepted form.
+		// A consumer's pact file that gained one operation per commit
+		// (qits-3721): findIntroductions names the commit of each.
+		"a repository with a pact file history": func() params {
+			id := uuid()
+			s.create(id)
+			repo := s.env.Deps.Repos.Open(id)
+			root := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{"README.md": "# Contract app\n"}), nil, "feat(contract-1): seed\n")
+			first := testkit.Commit(s.t, repo, root, testkit.Text(map[string]string{pactPath: pactFile("listThings")}), nil,
+				"feat(contract-2): list the things\n")
+			second := testkit.Commit(s.t, repo, first, testkit.Text(map[string]string{pactPath: pactFile("listThings", "getThing")}), nil,
+				"feat(contract-3): show one thing\n")
+			testkit.SetRef(s.t, repo, "refs/heads/main", second)
+			return params{"repositoryId": id, "rev": "main", "path": pactPath}
+		},
 		"a repository with a branch off main": func() params {
 			n := s.named(contentFiles, true)
 			repo := s.env.Deps.Repos.Open(n.id)
@@ -588,6 +602,20 @@ func (s *states) row(id, project string, named bool) {
 }
 
 func ptr(v string) *string { return &v }
+
+// pactPath is the pact file of "a repository with a pact file history".
+const pactPath = "pacts/contract-app_contract-service.json"
+
+// pactFile is a pact v4 file with one interaction per operationId, where the
+// platform's pact tooling records it.
+func pactFile(ops ...string) string {
+	var is []string
+	for _, op := range ops {
+		is = append(is, fmt.Sprintf(`{"description":"calls %s","comments":{"references":{"qits-call":{"app":"contract-service","operationId":%q}}}}`, op, op))
+	}
+	return `{"consumer":{"name":"contract-app"},"provider":{"name":"contract-service"},"interactions":[` + strings.Join(is, ",") +
+		`],"metadata":{"pactSpecification":{"version":"4.0"}}}` + "\n"
+}
 
 // seeded makes the bare id with one commit on main, and answers it.
 func (s *states) seeded(id, readme string) string {

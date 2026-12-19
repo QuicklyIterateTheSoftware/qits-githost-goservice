@@ -1,0 +1,35 @@
+{
+  "repositoryId": "00000000-0000-4000-8000-000000000001",
+  "rev": "main",
+  "commitSha": "0000000000000000000000000000000000000001",
+  "path": "pacts/contract-app_contract-service.json",
+  "introductions": [
+    {
+      "operationId": "getThing",
+      "hash": "0000000000000000000000000000000000000001",
+      "shortHash": "ab3cbdf",
+      "subject": "feat(contract-3): show one thing",
+      "authorName": "qits contract",
+      "authorEmail": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z",
+      "qualifiedIds": [
+        "contract-3"
+      ]
+    },
+    {
+      "operationId": "listThings",
+      "hash": "0000000000000000000000000000000000000002",
+      "shortHash": "f8bc954",
+      "subject": "feat(contract-2): list the things",
+      "authorName": "qits contract",
+      "authorEmail": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z",
+      "qualifiedIds": [
+        "contract-2"
+      ]
+    }
+  ],
+  "absent": [],
+  "untraced": [],
+  "truncated": false
+}

@@ -21,7 +21,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `PUT`, `GET /git/<id>/names` | qits-projects states a repository's whole name set, ordered by `revision`. |
 | `/git/<id>/info/refs`, `…/git-upload-pack`, `…/git-receive-pack`, `…/blob/…`, `…/tree/…` | The same on the id-addressed storage scheme. |
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
-| `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects` | The history reads (below). |
+| `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects`, `…/introductions` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
 | `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `POST …/<project>/agent-config-repository\|wrapper-repository`, `DELETE …/<project>/repositories`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below). |
 | `POST …/<id>/backup-sync`, `POST /githost/api/projects/<project>/repositories/backup-sync`, `POST …/<id>/backup-reset`, `GET …/<id>/backup-resets`, `GET …/<id>/sync-status`, `GET …/<id>/remote-login` | The backups to the twins on the outside forge (below). |
@@ -245,6 +245,7 @@ it; an unknown one is a 404 `no-such-rev`.
 | `GET …/<id>/commits/<commit>/submodule?path=[&parent=]` | The gitlink at `path`, expanded: the submodule repository (`.gitmodules` url → name → this project's repository), the two pins, its commits between them and the files they change. A chain that stops is a sentence in `detail` on a 200. | 1000 commits, 2000 files |
 | `GET …/<id>/commits/<commit>/submodule/diff?path=&file=[&parent=]` | One file's patch inside that submodule, between the pins; empty when the chain stops. | 1 MiB |
 | `GET …/<id>/commit-subjects[?branch=][&limit=]` | How the newest commits fit the commit-message forms (`internal/refrules`), the ones that fit none, and the qualified ids named. | limit 100, at most 1000 |
+| `GET …/<id>/introductions?path=[&rev=][&operationId=…]` (`findIntroductions`, qits-3721) | For each API operation the pact v4 file at `path` records (each interaction's `comments.references.qits-call.operationId`), or each asked one, the commit that introduced it: the newest commit of the file's simplified history (as `git log -- <path>` walks it, so a branch's commit rather than its merge) whose version records it while no parent's does, with the qualified ids its subject names. `absent`: asked and not recorded at `rev`; `untraced`: past the cap. A file that is no pact is a 422 `not-a-pact`. | 300 commits, 500 operations |
 
 **What qits-workspaces holds on a branch** (`internal/workspaces`, qits-projects' `WorkspaceLookup`
 port) decides two things: `canCleanup` (no active agent's wrapper branch, no unsaved work in a

@@ -523,6 +523,52 @@ components:
           type: string
         date:
           type: string
+    Introduction:
+      type: object
+      properties:
+        operationId:
+          type: string
+        hash:
+          type: string
+        shortHash:
+          type: string
+        subject:
+          type: string
+        authorName:
+          type: string
+        authorEmail:
+          type: string
+        date:
+          type: string
+        qualifiedIds:
+          type: array
+          items:
+            type: string
+    Introductions:
+      type: object
+      properties:
+        repositoryId:
+          type: string
+        rev:
+          type: string
+        commitSha:
+          type: string
+        path:
+          type: string
+        introductions:
+          type: array
+          items:
+            $ref: "#/components/schemas/Introduction"
+        absent:
+          type: array
+          items:
+            type: string
+        untraced:
+          type: array
+          items:
+            type: string
+        truncated:
+          type: boolean
     CommitSubjects:
       type: object
       properties:
@@ -2284,6 +2330,73 @@ paths:
           description: Not Allowed
         "404":
           description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+      tags:
+      - Repository History Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:agent
+        - qits:desk-admin
+  /githost/api/repositories/{repoId}/introductions:
+    get:
+      summary: "Which commit added each API operation to a pact file"
+      description: "Reads the pact v4 file at path as of rev: each interaction's comments.references.qits-call.operationId is an operation. For each asked operation (every one the file records when none is asked), names the newest commit of the file's simplified history whose version records it while no parent's does, with the work items its subject names. An asked operation the file does not record is absent; one whose introduction lies past the walk's cap of 300 commits is untraced (qits-3721)."
+      operationId: findIntroductions
+      parameters:
+      - name: repoId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: path
+        in: query
+        required: true
+        description: "The pact file, repository-relative"
+        schema:
+          type: string
+      - name: rev
+        in: query
+        description: "The revision; the default branch when absent"
+        schema:
+          type: string
+      - name: operationId
+        in: query
+        description: "An operation to trace, repeatable, at most 500; every operation the file records when absent"
+        schema:
+          type: array
+          items:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Introductions"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+        "404":
+          description: "No such repository (no-such-repository), revision (no-such-rev) or file (no-such-path)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "422":
+          description: "The file is not a pact (not-a-pact)"
           content:
             application/json:
               schema:

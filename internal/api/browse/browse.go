@@ -65,6 +65,8 @@ func Register(mux app.Mux, d *app.Deps) {
 		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/submodule":      a.submoduleChanges,
 		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/submodule/diff": a.submoduleDiff,
 		"GET /githost/api/repositories/{repoId}/commit-subjects":                     a.commitSubjects,
+		// Which commit added each API operation to a pact file (qits-3721).
+		"GET /githost/api/repositories/{repoId}/introductions": a.introductions,
 	}
 	for pattern, h := range routes {
 		mux.Handle(pattern, browse(h))

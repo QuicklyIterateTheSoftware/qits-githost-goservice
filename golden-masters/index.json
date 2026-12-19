@@ -1453,6 +1453,43 @@
       ]
     },
     {
+      "name": "a repository with a pact file history",
+      "slug": "a-repository-with-a-pact-file-history",
+      "params": {
+        "path": "pacts/contract-app_contract-service.json",
+        "repositoryId": "00000000-0000-4000-8000-000000000001",
+        "rev": "main"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "findIntroductions",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/introductions",
+          "query": {
+            "path": "{path}",
+            "rev": "{rev}"
+          },
+          "status": 200,
+          "file": "a-repository-with-a-pact-file-history/findIntroductions.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.introductions[*].date"
+            ],
+            "strings": [],
+            "shas": [
+              "$.commitSha",
+              "$.introductions[*].hash"
+            ],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository with a side branch",
       "slug": "a-repository-with-a-side-branch",
       "params": {
