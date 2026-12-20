@@ -161,7 +161,7 @@ func TestArchivePeerURLSettings(t *testing.T) {
 		c.DeploymentsURL != "https://deployments.qits.example.test" ||
 		c.ReleaseURL != "https://release.qits.example.test" ||
 		c.MaintenanceURL != "https://maintenance.qits.example.test" ||
-		c.ArtifactsURL != "https://artifacts.qits.example.test" {
+		c.ArtifactsURL != "https://registry.qits.example.test" {
 		t.Fatalf("domain defaults: %+v %v", c, err)
 	}
 	t.Setenv("QITS_DEPLOYMENTS_URL", "http://dep:8080/")

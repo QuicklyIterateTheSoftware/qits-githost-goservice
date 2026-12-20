@@ -73,7 +73,8 @@ type Config struct {
 	TagGC TagGC
 	// Peer service origins used by repository archiving (epic qits-3743):
 	// QITS_DEPLOYMENTS_URL, QITS_RELEASE_URL, QITS_MAINTENANCE_URL, QITS_ARTIFACTS_URL,
-	// defaulting to https://<service>.qits.<QITS_DOMAIN> when QITS_DOMAIN is set.
+	// defaulting to https://<service>.qits.<QITS_DOMAIN> when QITS_DOMAIN is set
+	// (QITS_ARTIFACTS_URL defaults to https://registry.qits.<QITS_DOMAIN>).
 	DeploymentsURL string
 	ReleaseURL     string
 	MaintenanceURL string
@@ -219,7 +220,7 @@ func Load() (Config, error) {
 	c.DeploymentsURL = origin(os.Getenv("QITS_DEPLOYMENTS_URL"), "deployments", domain)
 	c.ReleaseURL = origin(os.Getenv("QITS_RELEASE_URL"), "release", domain)
 	c.MaintenanceURL = origin(os.Getenv("QITS_MAINTENANCE_URL"), "maintenance", domain)
-	c.ArtifactsURL = origin(os.Getenv("QITS_ARTIFACTS_URL"), "artifacts", domain)
+	c.ArtifactsURL = origin(os.Getenv("QITS_ARTIFACTS_URL"), "registry", domain)
 	if v := strings.TrimRight(strings.TrimSpace(os.Getenv("QITS_GITHOST_EGRESS_URL")), "/"); v != "" {
 		c.EgressURL = v
 	} else if rawEnv != "" {
