@@ -10,6 +10,7 @@ import (
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
@@ -223,10 +224,88 @@ func TestMainBranch(t *testing.T) {
 	k.db.broken.Store("")
 }
 
+// markArchived marks row id archived in place, as the reconcile does from a
+// repository's own configuration, keeping its name.
+func (k *kit) markArchived(t *testing.T, id string) {
+	t.Helper()
+	if _, err := k.env.Deps.DB.Exec(context.Background(), "update repository set archived = true, archived_at = now() where id = $1", id); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// empty makes a bare with no ref at all: a blank or failed create.
+func (k *kit) empty(t *testing.T, id string) {
+	t.Helper()
+	if _, err := k.env.Deps.Repos.Create(context.Background(), id, "main"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A repository with history that is not archived is never deleted
+// (qits-4315): the refusal comes before the wrapper is read or anything is
+// written, and names archive as the way to retire it.
+func TestDeleteRefusesHistoryThatWasNotArchived(t *testing.T) {
+	k := start(t, options{})
+	ciHead := k.fixture(t)
+	tip := k.tip(t, wrapperID)
+	k.env.Bus.Take()
+	for _, q := range []string{"", "?removeFromWrapper=true"} {
+		raw := k.refused(t, "DELETE", repoBase+ciID+q, k.admin, "", 409, "archive-first")
+		for _, want := range []string{"qits-ci-service has history", "qits repositories archive --repository qits-ci-service", "archived_qits-ci-service"} {
+			if !strings.Contains(raw, want) {
+				t.Fatalf("%q not in %s", want, raw)
+			}
+		}
+	}
+	// A branch alone is history too, and so is a tag alone.
+	k.bare(t, "u1", map[string]string{"x": "x\n"})
+	k.row(t, "u1", "qits-old-service", ptr("SERVICE"))
+	r := k.repo(t, "u1")
+	testkit.SetRef(t, r, "refs/tags/v1", k.tip(t, "u1"))
+	if _, err := r.Run(context.Background(), nil, "update-ref", "-d", "refs/heads/main"); err != nil {
+		t.Fatal(err)
+	}
+	k.refused(t, "DELETE", repoBase+"u1", k.system, "", 409, "archive-first")
+	if k.env.Deps.Repos.Open(ciID) == nil || k.env.Deps.Repos.Open("u1") == nil || k.tip(t, ciID) != ciHead ||
+		k.tip(t, wrapperID) != tip || k.gitlink(t, ciPath) != ciHead || len(k.env.Bus.Take()) != 0 {
+		t.Fatal("a refused delete changed something")
+	}
+	for _, id := range []string{ciID, "u1"} {
+		if _, err := k.rows().Get(context.Background(), id); err != nil {
+			t.Fatalf("the row %s went: %v", id, err)
+		}
+	}
+	if _, ok, _ := k.env.Deps.Names.Resolve(context.Background(), project, "qits-ci-service"); !ok {
+		t.Fatal("the name went")
+	}
+}
+
+// An archived repository and one with no history delete as before.
+func TestDeleteRemovesAnArchivedOrEmptyRepository(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	k.bare(t, "a1", map[string]string{"x": "x\n"})
+	k.row(t, "a1", "qits-retired-service", ptr("SERVICE"))
+	k.markArchived(t, "a1")
+	k.call(t, "DELETE", repoBase+"a1", k.admin, "", 200)
+	k.empty(t, "e1")
+	k.row(t, "e1", "qits-blank-service", ptr("SERVICE"))
+	k.call(t, "DELETE", repoBase+"e1", k.admin, "", 200)
+	for _, id := range []string{"a1", "e1"} {
+		if k.env.Deps.Repos.Open(id) != nil {
+			t.Fatalf("the bare %s stayed", id)
+		}
+		if _, err := k.rows().Get(context.Background(), id); err == nil {
+			t.Fatalf("the row %s stayed", id)
+		}
+	}
+}
+
 // A declared repository is deleted only when asked to leave the wrapper too.
 func TestDelete(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
+	k.markArchived(t, ciID)
 	raw := k.refused(t, "DELETE", repoBase+ciID, k.admin, "", 409, "still-declared")
 	if !strings.Contains(raw, ciPath) {
 		t.Fatal(raw)
@@ -261,7 +340,7 @@ func TestDelete(t *testing.T) {
 	}
 	// An undeclared one, and a row without a bare, go without a wrapper commit.
 	tip := k.tip(t, wrapperID)
-	k.bare(t, "u1", map[string]string{"x": "x\n"})
+	k.empty(t, "u1")
 	k.row(t, "u1", "qits-old-service", ptr("SERVICE"))
 	k.call(t, "DELETE", repoBase+"u1", k.system, "", 200)
 	k.row(t, "f1", "qits-fork", ptr("FORK"))
@@ -276,6 +355,7 @@ func TestDelete(t *testing.T) {
 func TestDeleteFaults(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
+	k.markArchived(t, ciID)
 	k.setGitmodules(t, "[submodule \"qits-ci-service\"]\n\tpath = /qits-ci-service\n")
 	k.refused(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.admin, "", 422, "malformed-gitmodules")
 	k.setGitmodules(t, ciGitmodules)

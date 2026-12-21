@@ -540,9 +540,16 @@ type deleteResponse struct {
 }
 
 // delete removes a repository: its row, its names and its bare, as DELETE
-// /git/{id} removes a bare. One the wrapper still declares is refused with
-// 409 unless removeFromWrapper=true asks to take its entry out of the
-// wrapper first, in a commit of its own. The wrapper itself is refused.
+// /git/{id} removes a bare. It destroys only what nobody needs to read
+// again (qits-4315): an archived repository, or one with no history (a
+// blank or failed create, a row without a bare). A repository that is not
+// archived and whose bare holds any ref is refused with 409 archive-first
+// before anything is read of the wrapper or written: retiring it is the
+// archive's job, which keeps it readable as archived_<name>. Of the rest,
+// one the wrapper still declares is refused with 409 unless
+// removeFromWrapper=true asks to take its entry out of the wrapper first,
+// in a commit of its own. The wrapper itself is refused. The project
+// teardown (deleteAll) is not bound by the history rule.
 func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rep, ok := a.row(w, r)
@@ -552,6 +559,22 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 	if same(rep.Archetype, ptr(repositories.WrapperArchetype)) {
 		badRequest(w, "This is the project's wrapper repository, the project root; it goes with the project, not on its own.")
 		return
+	}
+	if !rep.Archived {
+		history, err := a.hasHistory(ctx, rep.ID)
+		if err != nil {
+			a.d.Fail(w, "read a repository's refs", err)
+			return
+		}
+		if history {
+			name := rep.ID
+			if rep.Name != nil && *rep.Name != "" {
+				name = *rep.Name
+			}
+			fail(w, http.StatusConflict, "archive-first", name+" has history. Retire it with archive (qits repositories archive --repository "+
+				name+"), which keeps it readable as archived_"+name+"; delete removes only an archived repository or one with no history.")
+			return
+		}
 	}
 	if repositories.Member(rep.Archetype) {
 		rows, err := a.rows.ListProject(ctx, rep.ProjectID)
@@ -598,6 +621,20 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	a.announceDeleted(ctx, rep)
 	app.JSON(w, http.StatusOK, deleteResponse{true})
+}
+
+// hasHistory reports whether repository id's bare holds at least one ref.
+// No bare is no history.
+func (a *api) hasHistory(ctx context.Context, id string) (bool, error) {
+	repo := a.d.Repos.Open(id)
+	if repo == nil {
+		return false, nil
+	}
+	out, err := repo.ForEachRef(ctx, "--count=1", "--format=%(refname)")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(string(out)) != "", nil
 }
 
 // announceDeleted publishes RepositoryDeleted (qits-3727). A bus failure is

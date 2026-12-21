@@ -2051,8 +2051,12 @@ paths:
         - qits:system
     delete:
       summary: Delete a repository
-      description: "Removes the row, its names and its bare. A repository the wrapper\
-        \ still declares is refused (still-declared) unless removeFromWrapper=true,\
+      description: "Removes the row, its names and its bare, and only of a repository\
+        \ nobody needs to read again: an archived one, or one with no history (no\
+        \ ref at all, or no bare). A repository that is not archived and holds any\
+        \ ref is refused (archive-first) before anything is written: retire it with\
+        \ archive, which keeps it readable as archived_<name>. A repository the\
+        \ wrapper still declares is refused (still-declared) unless removeFromWrapper=true,\
         \ which first takes its entry and gitlink out of the wrapper in one commit.\
         \ The wrapper repository itself is refused."
       operationId: deleteProjectRepository
@@ -2086,7 +2090,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The wrapper still declares it (still-declared), or its main kept moving (wrapper-moved)"
+          description: "It is not archived and has history (archive-first), the wrapper\
+            \ still declares it (still-declared), or its main kept moving (wrapper-moved)"
           content:
             application/json:
               schema:
