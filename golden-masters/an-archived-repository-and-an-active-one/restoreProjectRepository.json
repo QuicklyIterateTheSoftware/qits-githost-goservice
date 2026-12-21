@@ -1,0 +1,23 @@
+{
+  "repository": {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "name": "archived_contract-archived",
+    "backupUrl": null,
+    "mainBranch": "main",
+    "archetype": "SERVICE",
+    "component": null,
+    "projectId": "00000000-0000-4000-8000-000000000001",
+    "lastBackup": null,
+    "cloneUrl": "https://githost.example.test/git/contract/archived_contract-archived",
+    "projectSlug": "contract",
+    "shortSlug": null,
+    "archived": true,
+    "archivedAt": null,
+    "configWarning": null,
+    "names": [
+      "archived_contract-archived"
+    ],
+    "namesRevision": 1
+  },
+  "projectId": "00000000-0000-4000-8000-000000000001"
+}

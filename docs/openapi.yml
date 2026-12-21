@@ -1098,6 +1098,38 @@ components:
           $ref: "#/components/schemas/RepositoryRow"
         projectId:
           type: string
+    RestoreProjectRepository:
+      type: object
+      required:
+      - name
+      properties:
+        name:
+          type: string
+          description: "The repository's name before it was deleted (qits-maintenance-service),\
+            \ never archived_<name>"
+        url:
+          type:
+          - string
+          - "null"
+          description: "The backup twin: relative (../<name>.git, folded against the\
+            \ wrapper's backup url and kept in its forge organisation) or absolute on\
+            \ the wrapper's own scheme and host, as adopt reads one. Absent, ../<name>.git\
+            \ is derived, then its archived_<name> sibling is tried"
+        component:
+          type:
+          - string
+          - "null"
+        archetype:
+          type:
+          - string
+          - "null"
+    ProjectRepositoryRestored:
+      type: object
+      properties:
+        repository:
+          $ref: "#/components/schemas/RepositoryRow"
+        projectId:
+          type: string
     RepositoryReconcile:
       type: object
       description: qits-projects' reconcile answer without its configuration part
@@ -1860,6 +1892,95 @@ paths:
       - SecurityScheme:
         - qits:admin
         - qits:admin-agent
+        - qits:system
+  /githost/api/projects/{project}/repositories/restore:
+    post:
+      summary: Restore a deleted repository from its backup twin into the archive
+      description: "Fetches every branch and tag of the repository's backup twin into\
+        \ a new bare with a fresh id (an import: no receive hook, no commit-subject\
+        \ check, no SCMPublish event), its main the twin's HEAD branch, and writes\
+        \ its row archived as archived_<name>, archivedAt now. The twin is renamed\
+        \ to archived_<name> (skipped when it already is) and RepositoryArchived is\
+        \ published, as an archive does. No wrapper entry, no release request. The\
+        \ twin is read with the backup's own credential, or through the project's\
+        \ egress route. Idempotent: a row already at archived_<name> answers 200 as\
+        \ it stands."
+      operationId: restoreProjectRepository
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: The project's id or slug
+        schema:
+          type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreProjectRepository"
+        required: true
+      responses:
+        "200":
+          description: The row already at archived_<name>, unchanged
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryRestored"
+        "201":
+          description: Restored into the archive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectRepositoryRestored"
+        "400":
+          description: "A malformed body or a name that is not a plain repository name\
+            \ or starts with archived_ (bad-request), a reserved name (reserved-name),\
+            \ or a url not on the wrapper's forge (backup-url-refused)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such project (no-such-project), or no backup twin answers\
+            \ with a branch at any url tried (no-twin, naming them)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "A repository of the project still answers to the name (still-present:\
+            \ archive it instead), backups are switched off (backups-disabled), or\
+            \ there is no wrapper backup url to derive the twin from (no-backup-url)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "502":
+          description: "The fetch of the twin (twin-fetch-failed) or its rename (backup-twin-rename-failed)\
+            \ failed; nothing was kept"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "503":
+          description: "No forge to read twins with (forge-unavailable), or no GitHub\
+            \ renamer for a GitHub twin (backup-twin-rename-unavailable)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Archive Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:desk
         - qits:system
   /githost/api/projects/{project}/repositories/reconcile:
     post:

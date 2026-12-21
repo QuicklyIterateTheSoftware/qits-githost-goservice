@@ -96,8 +96,13 @@ type Service struct {
 	Blockers      ArchiveBlockersCheck
 	Artifacts     ArtifactsPurge
 	BackupRenamer BackupTwinRenamer
-	Log           *slog.Logger
-	Now           func() time.Time
+	// Twins reads a deleted repository's backup twin for Restore; nil
+	// refuses a restore (503).
+	Twins TwinSource
+	// BackupsEnabled is the backup switch; off, Restore has no twin to read.
+	BackupsEnabled bool
+	Log            *slog.Logger
+	Now            func() time.Time
 }
 
 type wrapperRemoval struct {

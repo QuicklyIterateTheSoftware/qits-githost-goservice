@@ -36,6 +36,8 @@ type Peers struct {
 	Blockers      ArchiveBlockersCheck
 	Artifacts     ArtifactsPurge
 	BackupRenamer BackupTwinRenamer
+	// Twins reads a backup twin for a restore (qits-4315).
+	Twins TwinSource
 }
 
 // ActiveApplication is a running deployment of a repository reported by qits-deployments.

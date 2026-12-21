@@ -2332,6 +2332,22 @@
             "strings": [],
             "listFilteredTo": null
           }
+        },
+        {
+          "operationId": "restoreProjectRepository",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectId}/repositories/restore",
+          "body": {
+            "name": "contract-archived"
+          },
+          "status": 200,
+          "file": "an-archived-repository-and-an-active-one/restoreProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
         }
       ]
     },

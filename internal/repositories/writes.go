@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -94,42 +95,65 @@ func (x *Rows) Project(ctx context.Context, project string) (Project, error) {
 // name another repository of the project answers to is ErrNameTaken; a row
 // already at id is ErrExists. in.Names is not read.
 func (x *Rows) Create(ctx context.Context, id string, in Input) error {
+	return x.inProject(ctx, in.ProjectID, func(q *store.Queries) error { return create(ctx, q, id, in, *in.Name) })
+}
+
+// CreateArchived writes the new row id as Create does, archived at at, in
+// one transaction: a repository brought back from its backup twin straight
+// into the archive (qits-4315). *in.Name is its archived name.
+func (x *Rows) CreateArchived(ctx context.Context, id string, in Input, at time.Time) error {
 	return x.inProject(ctx, in.ProjectID, func(q *store.Queries) error {
-		name := *in.Name
-		if err := free(ctx, q, in.ProjectID, name, id); err != nil {
+		in.Archived = true
+		// The short slug is proposed from the name it had before the archive,
+		// as an archived repository keeps the slug it had.
+		if err := create(ctx, q, id, in, strings.TrimPrefix(*in.Name, names.ArchivedPrefix)); err != nil {
 			return err
 		}
-		if _, err := q.GetRepository(ctx, id); err == nil {
-			return ErrExists
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		p := store.UpsertRepositoryParams{
-			ID: id, ProjectID: in.ProjectID, Name: pgText(in.Name), MainBranch: pgText(in.MainBranch),
-			Archetype: pgText(in.Archetype), Component: pgText(in.Component), Archived: in.Archived,
-			ConfigWarning: pgText(in.ConfigWarning), BackupUrl: pgText(in.BackupURL),
-		}
-		if _, err := q.UpsertRepository(ctx, p); err != nil {
-			return err
-		}
-		if err := restate(ctx, q, id, in.ProjectID, in.ProjectSlug, []string{name}); err != nil {
-			return err
-		}
-		taken, err := q.HeldShortSlugs(ctx)
-		if err != nil {
-			return err
-		}
-		held := map[string]bool{}
-		for _, s := range taken {
-			held[s] = true
-		}
-		slug, err := shortslug.Propose(in.ProjectSlug, name, held)
-		if err != nil {
-			return nil // no slug can be proposed; the admin API sets one
-		}
-		_, err = q.SetShortSlug(ctx, store.SetShortSlugParams{ID: id, ShortSlug: pgtype.Text{String: slug, Valid: true}})
+		_, err := q.SetRepositoryArchiveState(ctx, store.SetRepositoryArchiveStateParams{
+			ID: id, Archived: true, ArchivedAt: pgtype.Timestamptz{Time: at.UTC(), Valid: true},
+			Name: pgText(in.Name), BackupUrl: pgText(in.BackupURL),
+		})
 		return err
 	})
+}
+
+// create writes the new row id in q, as Create describes, proposing its
+// short slug from slugFrom.
+func create(ctx context.Context, q *store.Queries, id string, in Input, slugFrom string) error {
+	name := *in.Name
+	if err := free(ctx, q, in.ProjectID, name, id); err != nil {
+		return err
+	}
+	if _, err := q.GetRepository(ctx, id); err == nil {
+		return ErrExists
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	p := store.UpsertRepositoryParams{
+		ID: id, ProjectID: in.ProjectID, Name: pgText(in.Name), MainBranch: pgText(in.MainBranch),
+		Archetype: pgText(in.Archetype), Component: pgText(in.Component), Archived: in.Archived,
+		ConfigWarning: pgText(in.ConfigWarning), BackupUrl: pgText(in.BackupURL),
+	}
+	if _, err := q.UpsertRepository(ctx, p); err != nil {
+		return err
+	}
+	if err := restate(ctx, q, id, in.ProjectID, in.ProjectSlug, []string{name}); err != nil {
+		return err
+	}
+	taken, err := q.HeldShortSlugs(ctx)
+	if err != nil {
+		return err
+	}
+	held := map[string]bool{}
+	for _, s := range taken {
+		held[s] = true
+	}
+	slug, err := shortslug.Propose(in.ProjectSlug, slugFrom, held)
+	if err != nil {
+		return nil // no slug can be proposed; the admin API sets one
+	}
+	_, err = q.SetShortSlug(ctx, store.SetShortSlugParams{ID: id, ShortSlug: pgtype.Text{String: slug, Valid: true}})
+	return err
 }
 
 // Renamed is what a rename came to.
