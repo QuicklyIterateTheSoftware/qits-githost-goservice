@@ -40,7 +40,7 @@ func (r *Repo) RunCapped(ctx context.Context, max int, args ...string) (out []by
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return nil, false, &Error{Args: args, Code: exit.ExitCode(), Stderr: stderr.String()}
+			return nil, false, &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String(), Err: ctx.Err()}
 		}
 		return nil, false, err
 	}

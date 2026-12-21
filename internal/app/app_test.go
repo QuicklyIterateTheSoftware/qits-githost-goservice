@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -132,5 +134,33 @@ func TestReaches(t *testing.T) {
 	pool.Close()
 	if _, err := d.Reaches(ctx, identity(map[string]any{"repository": repo, "project": "*"}), repo); err == nil {
 		t.Fatal("an unreadable index answered")
+	}
+}
+
+func TestFailLevels(t *testing.T) {
+	cases := []struct {
+		name  string
+		err   error
+		level string
+	}{
+		{"canceled", context.Canceled, "level=DEBUG"},
+		{"wrapped canceled", fmt.Errorf("x: %w", context.Canceled), "level=DEBUG"},
+		{"git canceled", &gitrepo.Error{Args: []string{"log"}, Code: -1, Err: context.Canceled}, "level=DEBUG"},
+		{"deadline", context.DeadlineExceeded, "level=ERROR"},
+		{"other", errors.New("boom"), "level=ERROR"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var logs bytes.Buffer
+			d := &app.Deps{Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			w := httptest.NewRecorder()
+			d.Fail(w, "read", c.err)
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("status %d", w.Code)
+			}
+			if !strings.Contains(logs.String(), c.level) {
+				t.Fatalf("want %s, log %q", c.level, logs.String())
+			}
+		})
 	}
 }

@@ -115,9 +115,15 @@ func Text(w http.ResponseWriter, status int, msg string) {
 	_, _ = w.Write([]byte(msg))
 }
 
-// Fail logs err and answers 500.
+// Fail logs err and answers 500. A cancelled request is logged at debug, since
+// the caller went away; every other error, a deadline included, is logged at
+// error.
 func (d *Deps) Fail(w http.ResponseWriter, what string, err error) {
-	d.Log.Error(what+" failed", "error", err)
+	if errors.Is(err, context.Canceled) {
+		d.Log.Debug(what+" failed", "error", err)
+	} else {
+		d.Log.Error(what+" failed", "error", err)
+	}
 	w.WriteHeader(http.StatusInternalServerError)
 }
 

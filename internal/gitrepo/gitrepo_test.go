@@ -2,8 +2,11 @@ package gitrepo
 
 import (
 	"context"
+	"errors"
+	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRefSHAIsExact(t *testing.T) {
@@ -57,5 +60,39 @@ func TestRunCappedStopsPastTheCap(t *testing.T) {
 	bad := &Repo{ID: "x", Dir: t.TempDir(), git: "/nonexistent/git"}
 	if _, _, err = bad.RunCapped(ctx, 100, "version"); err == nil {
 		t.Fatal("a git that does not start")
+	}
+}
+
+func TestCancelledContextIsCanceled(t *testing.T) {
+	s, err := NewStore(t.TempDir(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := s.Create(context.Background(), "r1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = repo.Run(ctx, nil, "symbolic-ref", "HEAD")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("already cancelled: %v", err)
+	}
+
+	// Cancelled mid-run: git blocks reading stdin until the context ends.
+	pr, pw, err := os.Pipe() // an *os.File, so Wait has no copy goroutine to wait for
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pr.Close()
+	defer pw.Close()
+	ctx, cancel = context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	_, err = repo.Run(ctx, pr, "cat-file", "--batch")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled mid-run: %v", err)
+	}
+	if !strings.Contains(err.Error(), "canceled") {
+		t.Fatalf("message does not say why: %v", err)
 	}
 }

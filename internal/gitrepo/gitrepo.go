@@ -203,12 +203,22 @@ type Error struct {
 	Args   []string
 	Code   int
 	Stderr string
+	// Err is the context error when the request context ended git (cancelled
+	// or past its deadline), else nil.
+	Err error
 }
+
+// Unwrap is the context error, so errors.Is(err, context.Canceled) tells a
+// caller that went away from a git that failed.
+func (e *Error) Unwrap() error { return e.Err }
 
 func (e *Error) Error() string {
 	msg := fmt.Sprintf("git %s: exit %d: %s", strings.Join(e.Args, " "), e.Code, strings.TrimSpace(e.Stderr))
 	if e.Repo != "" {
 		msg = "repository " + e.Repo + ": " + msg
+	}
+	if e.Err != nil {
+		msg += " (" + e.Err.Error() + ")"
 	}
 	return msg
 }
@@ -232,7 +242,10 @@ func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args .
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return stdout.Bytes(), &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String()}
+			return stdout.Bytes(), &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String(), Err: ctx.Err()}
+		}
+		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
+			err = fmt.Errorf("%w: %w", cerr, err)
 		}
 		return stdout.Bytes(), err
 	}
