@@ -11,6 +11,8 @@ package maintenance
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -145,18 +147,36 @@ func (r *Repacker) next() (string, time.Duration) {
 	return id, max(0, time.Until(at))
 }
 
-// sweep marks every repository that is not packed yet.
+// sweep marks every repository that is not packed yet, and logs each one it
+// cannot tell that of.
 func (r *Repacker) sweep() {
-	ids, err := r.Store.List()
+	ids, _, err := r.Store.List() // unpacked opens each, which tells the unreadable ones
 	if err != nil {
 		r.log().Warn("repack sweep: cannot list the repositories", "err", err)
 		return
 	}
 	for _, id := range ids {
-		if repo, _ := r.Store.Open(id); repo != nil && NeedsRepack(repo) {
+		if due, err := r.unpacked(id); err != nil {
+			r.log().Warn("repack sweep: skipped a repository that cannot be read", "repo", id, "err", err)
+		} else if due {
 			r.Mark(id, 0)
 		}
 	}
+}
+
+// unpacked is NeedsRepack of repository id; false when it is gone.
+func (r *Repacker) unpacked(id string) (bool, error) {
+	repo, err := r.Store.Open(id)
+	if err != nil || repo == nil {
+		return false, err
+	}
+	due, err := NeedsRepack(repo)
+	if err != nil {
+		if there, gone := r.Store.Exists(id); !there && gone == nil {
+			return false, nil // deleted meanwhile
+		}
+	}
+	return due, err
 }
 
 // Repack packs one repository: every reachable object into one pack with a
@@ -219,9 +239,12 @@ func (r *Repacker) log() *slog.Logger {
 // NeedsRepack reports a repository that is not one bitmapped pack yet: it
 // has loose objects, more than one pack besides cruft packs, or no bitmap.
 // An empty repository needs nothing.
-func NeedsRepack(repo *gitrepo.Repo) bool {
+func NeedsRepack(repo *gitrepo.Repo) (bool, error) {
 	packs, bitmaps := 0, 0
-	entries, _ := os.ReadDir(filepath.Join(repo.Dir, "objects", "pack"))
+	entries, err := os.ReadDir(filepath.Join(repo.Dir, "objects", "pack"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, err
+	}
 	names := map[string]bool{}
 	for _, e := range entries {
 		names[e.Name()] = true
@@ -236,20 +259,24 @@ func NeedsRepack(repo *gitrepo.Repo) bool {
 			bitmaps++
 		}
 	}
-	return loose(repo) > 0 || packs > 1 || packs != bitmaps
+	if packs > 1 || packs != bitmaps {
+		return true, nil
+	}
+	n, err := loose(repo)
+	return n > 0, err
 }
 
 // loose counts the loose objects, as count-objects does.
-func loose(repo *gitrepo.Repo) int {
+func loose(repo *gitrepo.Repo) (int, error) {
 	out, err := repo.Run(context.Background(), nil, "count-objects", "-v")
 	if err != nil {
-		return 0
+		return 0, err
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		if v, ok := strings.CutPrefix(line, "count: "); ok {
 			n, _ := strconv.Atoi(strings.TrimSpace(v))
-			return n
+			return n, nil
 		}
 	}
-	return 0
+	return 0, nil
 }

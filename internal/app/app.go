@@ -61,6 +61,8 @@ type Deps struct {
 	// services (httpx.NewClient(tokens) in main).
 	PeerHTTP *http.Client
 	Log      *slog.Logger
+
+	unreadable unreadableLog
 }
 
 // Queries returns the sqlc queries on the database.

@@ -178,7 +178,7 @@ func TestAFailedCreateLeavesNothing(t *testing.T) {
 	if k.tip(t, wrapperID) != before {
 		t.Fatal("the wrapper moved")
 	}
-	ids, _ := k.env.Deps.Repos.List()
+	ids, _, _ := k.env.Deps.Repos.List()
 	all, _ := k.rows().List(context.Background())
 	if len(ids) != 2 || len(all) != 2 {
 		t.Fatalf("%v %d rows", ids, len(all))
@@ -198,7 +198,7 @@ func TestCreateOnAnEmptyWrapper(t *testing.T) {
 	}
 	k.row(t, wrapperID, "qits-qits", ptr("PROJECT"))
 	k.refused(t, "POST", base, k.admin, `{"name":"y"}`, 409, "wrapper-without-branch")
-	ids, _ := k.env.Deps.Repos.List()
+	ids, _, _ := k.env.Deps.Repos.List()
 	if len(ids) != 1 {
 		t.Fatal(ids)
 	}
@@ -214,7 +214,7 @@ func TestCreateDatabaseFaults(t *testing.T) {
 		k.call(t, "POST", base, k.admin, `{"name":"y"}`, http.StatusInternalServerError)
 	}
 	k.db.broken.Store("")
-	ids, _ := k.env.Deps.Repos.List()
+	ids, _, _ := k.env.Deps.Repos.List()
 	if len(ids) != 2 {
 		t.Fatal(ids)
 	}

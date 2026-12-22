@@ -181,25 +181,33 @@ func (s *Store) Delete(id string) (bool, error) {
 	return true, os.RemoveAll(trash)
 }
 
-// List returns every repository id on disk, sorted. What cannot be opened is
-// left out.
-func (s *Store) List() ([]string, error) {
+// List returns the id of every <id>.git in the store, sorted, and why the
+// unreadable ones among them cannot be read (Open's error, by id). An
+// unreadable repository stays in ids: left out, it would look deleted
+// (qits-4760). One deleted while List runs is in neither.
+func (s *Store) List() (ids []string, unreadable map[string]error, err error) {
 	entries, err := os.ReadDir(s.Root)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var ids []string
+	unreadable = map[string]error{}
 	for _, e := range entries {
+		// Whatever has the name counts, as for Open: a failing disk may not
+		// even tell that it is a directory.
 		id, ok := strings.CutSuffix(e.Name(), ".git")
-		if !ok || !e.IsDir() || !ValidID(id) {
+		if !ok || !ValidID(id) {
 			continue
 		}
-		if there, _ := s.Exists(id); there {
-			ids = append(ids, id)
+		repo, err := s.Open(id)
+		if err != nil {
+			unreadable[id] = err
+		} else if repo == nil {
+			continue
 		}
+		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	return ids, nil
+	return ids, unreadable, nil
 }
 
 func (s *Store) command(ctx context.Context, dir string, env []string, args ...string) *exec.Cmd {

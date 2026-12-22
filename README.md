@@ -15,7 +15,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `GET /git/<project>/<name>/info/refs?service=…`, `POST …/git-upload-pack`, `POST …/git-receive-pack` | Smart HTTP, name-addressed (the public scheme). `<project>` is a project id or slug; a `.git` suffix on the name is allowed. |
 | `GET /git/<project>/<name>/blob/<rev>/<path>` | The bytes at that path; `Git-Commit-Sha` names the resolved commit. 413 above 8 MiB. |
 | `GET /git/<project>/<name>/tree/<rev>[/<path>][?recursive=true]` | `{"entries":[{"name","type"[,"sha","mode"][,"path"]}]}`. A gitlink is `type: commit` with `sha` and `mode: "160000"`. |
-| `GET /git` | `{"repositories":[ids]}`. |
+| `GET /git` | `{"repositories":[ids]}`, and `"unreadable":[ids]` when some of them cannot be read (below). |
 | `PUT /git/<id>` | Create, idempotent. Body `{"defaultBranch":"main"}`. 201 or 200. |
 | `GET`, `HEAD`, `DELETE /git/<id>` | Describe, exists, delete (204/404). |
 | `PUT`, `GET /git/<id>/names` | qits-projects states a repository's whole name set, ordered by `revision`. |
@@ -38,6 +38,21 @@ such repository: no row, or no `<id>.git` in a storage root that is there. Consu
 directory that cannot be read (an I/O or permission error, no storage root, a directory that is no
 git repository) is 500 with an empty body on every route that opens it; the log names the repository
 and the cause (`gitrepo.Store.Open`, `ErrUnreadable`).
+
+**A listing never leaves out what it cannot read** (qits-4760), since a missing entry reads as a
+deletion. Everything named `<id>.git` in the storage root is listed, and one damaged repository does
+not fail the list:
+
+| Listing | An unreadable repository |
+|---|---|
+| `GET /git` | its id in `repositories`, and in `unreadable` |
+| `GET /githost/api/repositories` | its entry, with `"unreadable":true` |
+| `GET /githost/api/loc` | its entry, with status `UNREADABLE` and the newest stored count, if any |
+
+The mark is left out when there is nothing to mark. A storage root that cannot be listed is a 500. The
+listings log each unreadable repository with its cause at ERROR, once an hour at most
+(`app.Deps.LogUnreadable`); the repack sweep logs each one it skips, every time. In the code
+`gitrepo.Store.List` returns the unreadable ones apart, so a caller has to decide about them.
 
 ## Start without the repositories
 

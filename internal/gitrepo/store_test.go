@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -87,17 +88,20 @@ func TestCreateOpenListDelete(t *testing.T) {
 	if _, err := s.Create(ctx, "r1", "main"); !errors.Is(err, ErrExists) {
 		t.Fatalf("second create: %v", err)
 	}
-	// What List skips: a file named like a repository, a directory with a
-	// bad id, a directory with no HEAD.
+	// List skips a directory with a bad id. A file named like a repository and
+	// a directory with no HEAD are there and cannot be read.
 	os.WriteFile(filepath.Join(s.Root, "file.git"), nil, 0o600)
 	os.MkdirAll(filepath.Join(s.Root, "bad id.git"), 0o750)
 	os.MkdirAll(filepath.Join(s.Root, "nohead.git"), 0o750)
 	if _, err := s.Create(ctx, "r0", "trunk"); err != nil {
 		t.Fatal(err)
 	}
-	ids, err := s.List()
-	if err != nil || strings.Join(ids, ",") != "r0,r1" {
+	ids, unreadable, err := s.List()
+	if err != nil || strings.Join(ids, ",") != "file,nohead,r0,r1" {
 		t.Fatalf("list %v %v", ids, err)
+	}
+	if len(unreadable) != 2 || !errors.Is(unreadable["file"], ErrUnreadable) || !errors.Is(unreadable["nohead"], ErrUnreadable) {
+		t.Fatalf("unreadable %v", unreadable)
 	}
 	gone, err := s.Delete("r0")
 	if !gone || err != nil {
@@ -110,8 +114,49 @@ func TestCreateOpenListDelete(t *testing.T) {
 		t.Fatalf("second delete %v %v", gone, err)
 	}
 	os.RemoveAll(s.Root)
-	if _, err := s.List(); err == nil {
+	if _, _, err := s.List(); err == nil {
 		t.Fatal("listed a missing root")
+	}
+}
+
+// A repository deleted after List read the directory is absent, not
+// unreadable. The HEAD of the first one is a pipe: List waits there until the
+// second one is gone.
+func TestListLeavesOutWhatIsDeletedMeanwhile(t *testing.T) {
+	s, err := NewStore(t.TempDir(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b", "c"} {
+		if _, err := s.Create(context.Background(), id, "main"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	head := filepath.Join(s.Path("a"), "HEAD")
+	if err := errors.Join(os.Remove(head), syscall.Mkfifo(head, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	type answer struct {
+		ids        []string
+		unreadable map[string]error
+		err        error
+	}
+	listed := make(chan answer, 1)
+	go func() {
+		ids, unreadable, err := s.List()
+		listed <- answer{ids, unreadable, err}
+	}()
+	pipe, err := os.OpenFile(head, os.O_WRONLY, 0) // returns once List reads it
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := s.Delete("b"); !gone || err != nil {
+		t.Fatalf("delete %v %v", gone, err)
+	}
+	pipe.WriteString("ref: refs/heads/main\n")
+	pipe.Close()
+	if got := <-listed; got.err != nil || strings.Join(got.ids, ",") != "a,c" || len(got.unreadable) != 0 {
+		t.Fatalf("got %+v", got)
 	}
 }
 

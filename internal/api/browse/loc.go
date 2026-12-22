@@ -45,6 +45,9 @@ const (
 	stale   = "STALE"   // the tip is not; the row carries an older count
 	pending = "PENDING" // never counted; the tip is queued
 	empty   = "EMPTY"   // no commit yet
+	// The directory cannot be read; the row carries the newest stored count,
+	// if there is one.
+	unreadable = "UNREADABLE"
 )
 
 type locEntry struct {
@@ -62,7 +65,8 @@ type locListResponse struct {
 // locList answers the line count of every repository's default branch, or
 // of each named repositoryId this host holds, sorted by id. It answers from
 // stored counts only and queues every tip that is not counted, so the
-// request never waits for a scan. Every read here is strict: a failed one
+// request never waits for a scan. A repository whose directory cannot be
+// read keeps its row, marked. Every other read here is strict: a failed one
 // is a 500, never a row marked pending.
 func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 	const what = "list line counts"
@@ -77,23 +81,29 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 			named[id] = true
 		}
 	}
-	all, err := a.d.Repos.List()
+	all, _, err := a.d.Repos.List() // each is opened below, which tells the unreadable ones
 	if err != nil {
 		a.d.Fail(w, what, err)
 		return
 	}
 	ctx := r.Context()
-	type tip struct{ id, sha string }
+	type tip struct {
+		id, sha    string
+		unreadable bool
+	}
 	var tips []tip
 	var wanted []loc.Key
+	var uncounted []string
 	for _, id := range all {
 		if named != nil && !named[id] {
 			continue
 		}
 		repo, err := a.d.Repos.Open(id)
 		if err != nil {
-			a.d.Fail(w, what, err)
-			return
+			a.d.LogUnreadable(id, err)
+			tips = append(tips, tip{id: id, unreadable: true})
+			uncounted = append(uncounted, id)
+			continue
 		}
 		if repo == nil {
 			continue // deleted since the listing
@@ -103,7 +113,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 			a.d.Fail(w, what, err)
 			return
 		}
-		tips = append(tips, tip{id, sha})
+		tips = append(tips, tip{id: id, sha: sha})
 		if sha != "" {
 			wanted = append(wanted, loc.Key{RepositoryID: id, CommitSHA: sha})
 		}
@@ -113,7 +123,6 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, what, err)
 		return
 	}
-	var uncounted []string
 	for _, k := range wanted {
 		if _, ok := stored[k]; !ok {
 			uncounted = append(uncounted, k.RepositoryID)
@@ -137,20 +146,29 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 
 	out := locListResponse{Entries: []locEntry{}}
 	for _, t := range tips {
-		if t.sha == "" {
+		if t.sha == "" && !t.unreadable {
 			out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], nil, empty, []loc.LanguageLoc{}})
 			continue
 		}
 		status, sha := counted, t.sha
 		payload, ok := stored[loc.Key{RepositoryID: t.id, CommitSHA: t.sha}]
 		if !ok {
-			a.indexer.Enqueue(t.id, t.sha)
 			older, ok := newest[t.id]
-			if !ok {
-				out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], &sha, pending, []loc.LanguageLoc{}})
+			switch {
+			case t.unreadable && !ok:
+				out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], nil, unreadable, []loc.LanguageLoc{}})
 				continue
+			case t.unreadable:
+				status = unreadable
+			default:
+				a.indexer.Enqueue(t.id, t.sha)
+				if !ok {
+					out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], &sha, pending, []loc.LanguageLoc{}})
+					continue
+				}
+				status = stale
 			}
-			status, sha, payload = stale, older.CommitSHA, older.Payload
+			sha, payload = older.CommitSHA, older.Payload
 		}
 		var summary loc.Summary
 		if err := json.Unmarshal([]byte(payload), &summary); err != nil {

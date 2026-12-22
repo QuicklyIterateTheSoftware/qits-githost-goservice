@@ -189,7 +189,7 @@ func refsOf(t *testing.T, k *restoreKit, id string) map[string]string {
 
 func (k *restoreKit) bares(t *testing.T) int {
 	t.Helper()
-	ids, err := k.env.Deps.Repos.List()
+	ids, _, err := k.env.Deps.Repos.List()
 	if err != nil {
 		t.Fatal(err)
 	}

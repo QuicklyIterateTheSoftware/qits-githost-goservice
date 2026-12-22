@@ -236,3 +236,56 @@ func TestADirectoryThatCannotBeRead(t *testing.T) {
 		}
 	}
 }
+
+// A repository that cannot be read stays in every listing, marked, and the
+// others are listed as ever. The log names it once, however often they are
+// asked (qits-4760).
+func TestTheListingsKeepWhatCannotBeRead(t *testing.T) {
+	h := start(t)
+	repos := h.Deps.Repos
+	for _, id := range []string{repoID, orphanID, oldID} {
+		if _, err := repos.Create(t.Context(), id, "main"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	empty := func(id string) string {
+		return `{"repositoryId":"` + id + `","repository":null,"commitSha":null,"status":"EMPTY","languages":[]}`
+	}
+	lists := func(t *testing.T, git, mark, loc string) {
+		t.Helper()
+		for path, want := range map[string]string{
+			"/git": `{"repositories":["` + repoID + `","` + orphanID + `","` + oldID + `"]` + git + `}`,
+			"/githost/api/repositories": `{"repositories":[{"id":"` + repoID + `","protectDefaultBranch":false` + mark + `},` +
+				`{"id":"` + orphanID + `","protectDefaultBranch":false},{"id":"` + oldID + `","protectDefaultBranch":false}]}`,
+			"/githost/api/loc":                        `{"entries":[{"repositoryId":"` + repoID + `","repository":"app",` + loc + `},` + empty(orphanID) + `,` + empty(oldID) + `]}`,
+			"/githost/api/loc?repositoryId=" + repoID: `{"entries":[{"repositoryId":"` + repoID + `","repository":"app",` + loc + `}]}`,
+		} {
+			if res, body := h.Request(t, "GET", path, h.bearer, ""); res.StatusCode != 200 || body != want+"\n" {
+				t.Errorf("GET %s: %d %s want %s", path, res.StatusCode, body, want)
+			}
+		}
+	}
+	readable := func(t *testing.T) { t.Helper(); lists(t, "", "", `"commitSha":null,"status":"EMPTY","languages":[]`) }
+	readable(t)
+	if log := h.log.Take(); strings.Contains(log, "cannot be read") {
+		t.Errorf("logged %s", log)
+	}
+
+	restore := testkit.Unreadable(t, repos, repoID)
+	git, mark := `,"unreadable":["`+repoID+`"]`, `,"unreadable":true`
+	lists(t, git, mark, `"commitSha":null,"status":"UNREADABLE","languages":[]`)
+	// The newest stored count is still the best answer.
+	languages := `"languages":[{"language":"Go","category":"CODE","mainLines":3,"testLines":0}]`
+	if _, err := h.Deps.DB.Exec(t.Context(), "insert into repository_loc (repository_id, commit_sha, payload, computed_at) values ($1, $2, $3, now())",
+		repoID, sha, `{"commitSha":"`+sha+`",`+languages+`}`); err != nil {
+		t.Fatal(err)
+	}
+	lists(t, git, mark, `"commitSha":"`+sha+`","status":"UNREADABLE",`+languages)
+	log := h.log.Take()
+	if strings.Count(log, "level=ERROR") != 1 || !strings.Contains(log, repoID) || !strings.Contains(log, "too many levels of symbolic links") {
+		t.Errorf("logged %s", log)
+	}
+
+	restore()
+	readable(t)
+}

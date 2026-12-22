@@ -82,6 +82,11 @@ components:
           type: array
           items:
             type: string
+        unreadable:
+          type: array
+          description: "The ids among repositories whose directory cannot be read now; left out when there are none"
+          items:
+            type: string
     CreateGitRepository:
       type: object
       properties:
@@ -300,6 +305,7 @@ components:
       - STALE
       - PENDING
       - EMPTY
+      - UNREADABLE
     MergeRequest:
       type: object
       required:
@@ -1366,6 +1372,9 @@ components:
           type: string
         protectDefaultBranch:
           type: boolean
+        unreadable:
+          type: boolean
+          description: "true: the repository is there and its directory cannot be read now; left out otherwise"
     Resolution:
       type: object
       properties:
@@ -1704,15 +1713,16 @@ paths:
       description: "One row per repository this host holds, or per named repositoryId\
         \ it holds. COUNTED rows carry the default branch's numbers; STALE rows carry\
         \ the newest stored numbers of an older commit while the tip is counted; PENDING\
-        \ rows were never counted; EMPTY rows have no commit yet. This call queues\
-        \ every tip that is not counted."
+        \ rows were never counted; EMPTY rows have no commit yet; UNREADABLE rows are\
+        \ repositories whose directory cannot be read now, with the newest stored numbers\
+        \ if there are any. This call queues every tip that is not counted."
       operationId: listLoc
       x-qits-action:
         version: 1
         command: repositories loc
         summary: "The lines of code of every repository at its main branch's tip, by language and category (CODE, DATA, DOCS ...), in main sources and in tests."
         notes:
-        - "STATUS is COUNTED, STALE (counted at an older commit; a new count is on its way), PENDING (not counted yet) or EMPTY (no commit)."
+        - "STATUS is COUNTED, STALE (counted at an older commit; a new count is on its way), PENDING (not counted yet), EMPTY (no commit) or UNREADABLE (the git host cannot read the repository; the last count, if any)."
         - "The table has the number of languages; -o json has the lines of each."
         - "Lists every project's repositories."
         examples:
@@ -2322,13 +2332,15 @@ paths:
         notes:
         - "`qits repositories list --all` shows the records of the repositories: name,
           project and archetype."
+        - "A repository the git host cannot read is listed too; -o json marks it with
+          unreadable."
         examples:
         - qits repositories stored
         - qits repositories stored -o json
         output:
           rows: repositories
           columns: [id, protectDefaultBranch]
-      x-qits-open: It answers only the ids and whether the default branch is protected.
+      x-qits-open: It answers only the ids, whether the default branch is protected, and which repositories cannot be read.
       responses:
         "200":
           description: OK

@@ -58,13 +58,13 @@ func TestTheAgentConfigRepositoryRefuses(t *testing.T) {
 	k.refused(t, "POST", "/githost/api/projects/nobody/agent-config-repository", k.system, "", http.StatusNotFound, "no-such-project")
 
 	// A database fault is a 500 and leaves no bare behind.
-	before, _ := k.env.Deps.Repos.List()
+	before, _, _ := k.env.Deps.Repos.List()
 	k.db.broken.Store("begin")
 	k.call(t, "POST", agentConfig, k.system, "", http.StatusInternalServerError)
 	k.db.broken.Store("from repository_name")
 	k.call(t, "POST", agentConfig, k.system, "", http.StatusInternalServerError)
 	k.db.broken.Store("")
-	if after, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
+	if after, _, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
 		t.Fatalf("%v -> %v", before, after)
 	}
 }
@@ -79,9 +79,9 @@ func TestAnExistingNameIsAnsweredOnlyForTheAgentConfig(t *testing.T) {
 	k.bare(t, id, map[string]string{"a": "a\n"})
 	for _, archetype := range []*string{ptr("SERVICE"), nil, ptr("FORK")} {
 		k.row(t, id, repositories.AgentConfigName, archetype)
-		before, _ := k.env.Deps.Repos.List()
+		before, _, _ := k.env.Deps.Repos.List()
 		k.refused(t, "POST", agentConfig, k.admin, "", http.StatusConflict, "agent-config-name-taken")
-		if after, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
+		if after, _, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
 			t.Fatal("a repository was made")
 		}
 	}
@@ -99,9 +99,9 @@ func TestANameWithNoRowIsAFault(t *testing.T) {
 	if _, _, err := k.env.Deps.Names.Apply(context.Background(), "0190a5b0-0000-7000-8000-0000000000a2", project, slug, []string{repositories.AgentConfigName}, 1); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := k.env.Deps.Repos.List()
+	before, _, _ := k.env.Deps.Repos.List()
 	k.call(t, "POST", agentConfig, k.admin, "", http.StatusInternalServerError)
-	if after, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
+	if after, _, _ := k.env.Deps.Repos.List(); len(after) != len(before) {
 		t.Fatalf("%v -> %v", before, after)
 	}
 }

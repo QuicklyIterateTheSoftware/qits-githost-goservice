@@ -391,16 +391,26 @@ func (g *gitHandler) guarded(w http.ResponseWriter, r *http.Request, contentRead
 		access.ClientRolePrefix+client+". Clone from /git/<projectId>/<repoName>.")
 }
 
+type repositoryList struct {
+	Repositories []string `json:"repositories"`
+	// Unreadable are those of Repositories whose directory cannot be read;
+	// left out when there are none.
+	Unreadable []string `json:"unreadable,omitempty"`
+}
+
 func (g *gitHandler) list(w http.ResponseWriter, r *http.Request) {
-	ids, err := g.d.Repos.List()
+	ids, unreadable, err := g.d.ListRepositories()
 	if err != nil {
 		g.d.Fail(w, "git-list", err)
 		return
 	}
-	if ids == nil {
-		ids = []string{}
+	out := repositoryList{Repositories: append([]string{}, ids...)}
+	for _, id := range ids {
+		if unreadable[id] != nil {
+			out.Unreadable = append(out.Unreadable, id)
+		}
 	}
-	app.JSON(w, http.StatusOK, map[string]any{"repositories": ids})
+	app.JSON(w, http.StatusOK, out)
 }
 
 type repositoryBody struct {

@@ -706,7 +706,7 @@ func (noWorkspaces) Cleanable(context.Context, string, string) (bool, error)   {
 func (s *states) reset() {
 	ctx := context.Background()
 	s.env.Deps.Workspaces = nil
-	ids, err := s.env.Deps.Repos.List()
+	ids, _, err := s.env.Deps.Repos.List()
 	if err != nil {
 		s.t.Fatal(err)
 	}

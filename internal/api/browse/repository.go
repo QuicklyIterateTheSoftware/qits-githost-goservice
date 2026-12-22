@@ -17,6 +17,9 @@ import (
 type repositoryRecord struct {
 	ID                   string `json:"id"`
 	ProtectDefaultBranch bool   `json:"protectDefaultBranch"`
+	// Unreadable is a repository whose directory cannot be read; left out
+	// of the answer for every other one.
+	Unreadable bool `json:"unreadable,omitempty"`
 }
 
 type repositoriesResponse struct {
@@ -26,9 +29,9 @@ type repositoriesResponse struct {
 // catalogue answers every repository on disk, sorted, with its effective
 // protection: the repository's override, else the platform switch. Both
 // reads must succeed; an override that cannot be read is a 500, not a
-// guess.
+// guess. A repository that cannot be read is in the answer, marked.
 func (a *api) catalogue(w http.ResponseWriter, r *http.Request) {
-	ids, err := a.d.Repos.List()
+	ids, unreadable, err := a.d.ListRepositories()
 	if err != nil {
 		a.d.Fail(w, "list repositories", err)
 		return
@@ -48,7 +51,7 @@ func (a *api) catalogue(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			protect = a.d.Config.ProtectDefaultBranch
 		}
-		out.Repositories = append(out.Repositories, repositoryRecord{id, protect})
+		out.Repositories = append(out.Repositories, repositoryRecord{id, protect, unreadable[id] != nil})
 	}
 	send(w, http.StatusOK, out)
 }

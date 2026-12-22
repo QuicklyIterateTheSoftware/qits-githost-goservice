@@ -45,6 +45,15 @@ func commits(t *testing.T, repo *gitrepo.Repo, n int, parent string) string {
 	return parent
 }
 
+func needsRepack(t *testing.T, repo *gitrepo.Repo) bool {
+	t.Helper()
+	due, err := NeedsRepack(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return due
+}
+
 func store(t *testing.T) *gitrepo.Store {
 	t.Helper()
 	s, err := gitrepo.NewStore(t.TempDir(), "git")
@@ -61,19 +70,19 @@ func TestARepackLeavesOneBitmappedPackAndKeepsUnreachableObjects(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if NeedsRepack(repo) {
+	if due, err := NeedsRepack(repo); due || err != nil {
 		t.Fatal("an empty repository needs a repack")
 	}
 	orphan := commits(t, repo, 3, "")
 	tip := commits(t, repo, 20, "")
-	if !NeedsRepack(repo) {
+	if due, err := NeedsRepack(repo); !due || err != nil {
 		t.Fatal("loose objects need no repack")
 	}
 	r := &Repacker{Store: s}
 	if err := r.Repack(ctx, "r1"); err != nil {
 		t.Fatal(err)
 	}
-	if NeedsRepack(repo) {
+	if due, err := NeedsRepack(repo); due || err != nil {
 		out, _ := repo.Run(ctx, nil, "count-objects", "-v")
 		files, _ := filepath.Glob(filepath.Join(repo.Dir, "objects", "pack", "*"))
 		t.Fatalf("still needs a repack: %s %v", out, files)
@@ -178,14 +187,14 @@ func TestALockHeldElsewhereDefersTheRepack(t *testing.T) {
 	r := &Repacker{Store: s, Debounce: time.Hour, Lock: func(context.Context) (func(), bool, error) {
 		return func() { held = false }, !held, nil
 	}}
-	if err := r.Repack(ctx, "r1"); err != nil || !NeedsRepack(repo) {
+	if err := r.Repack(ctx, "r1"); err != nil || !needsRepack(t, repo) {
 		t.Fatalf("repacked under another's lock: %v", err)
 	}
 	if id, _ := r.next(); id != "r1" {
 		t.Fatal("not marked for later")
 	}
 	held = false
-	if err := r.Repack(ctx, "r1"); err != nil || NeedsRepack(repo) {
+	if err := r.Repack(ctx, "r1"); err != nil || needsRepack(t, repo) {
 		t.Fatalf("%v", err)
 	}
 }

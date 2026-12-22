@@ -1,6 +1,7 @@
 package maintenance
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -50,7 +51,7 @@ func TestRunStopsWithItsContextAndSweepsOnTheInterval(t *testing.T) {
 	// New loose objects and no push: the next sweep finds them.
 	tip = commits(t, repo, 1, tip)
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return done == 2 })
-	if NeedsRepack(repo) {
+	if needsRepack(t, repo) {
 		t.Fatal("still unpacked")
 	}
 	cancel()
@@ -66,7 +67,7 @@ func TestRunStopsWithItsContextAndSweepsOnTheInterval(t *testing.T) {
 	commits(t, repo, 1, tip)
 	r2 := &Repacker{Store: s, Done: func(string, error) { cancel() }}
 	r2.Run(ctx)
-	if NeedsRepack(repo) {
+	if needsRepack(t, repo) {
 		t.Fatal("the first sweep did not repack")
 	}
 }
@@ -120,9 +121,59 @@ func TestRepackFailures(t *testing.T) {
 	}
 }
 
-// A repository git cannot count has no loose objects to repack for.
+// The sweep logs each repository it cannot read, every time, and goes on with
+// the others. One that is gone says nothing.
+func TestTheSweepLogsWhatItSkips(t *testing.T) {
+	ctx := context.Background()
+	s := store(t)
+	for _, id := range []string{"r1", "packs"} {
+		repo, err := s.Create(ctx, id, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		commits(t, repo, 1, "")
+	}
+	loop := func(path string) {
+		if err := errors.Join(os.RemoveAll(path), os.Symlink(path, path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	loop(s.Path("loop"))
+	loop(filepath.Join(s.Path("packs"), "objects", "pack"))
+	var logs bytes.Buffer
+	r := &Repacker{Store: s, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	r.init()
+	for range 2 {
+		logs.Reset()
+		r.sweep()
+		for _, id := range []string{"loop", "packs"} {
+			if n := strings.Count(logs.String(), "repo="+id+" "); n != 1 {
+				t.Errorf("%s is in %d lines: %s", id, n, logs.String())
+			}
+		}
+		if strings.Count(logs.String(), "too many levels of symbolic links") != 2 {
+			t.Errorf("no cause: %s", logs.String())
+		}
+	}
+	if _, marked := r.due["r1"]; !marked || len(r.due) != 1 {
+		t.Errorf("marked %v", r.due)
+	}
+	if due, err := r.unpacked("gone"); due || err != nil {
+		t.Errorf("a gone repository: %v %v", due, err)
+	}
+	// Deleted while git counts its objects.
+	s.Git = fakeGit(t, `rm -rf "${1#--git-dir=}"; exit 128`)
+	if _, err := (&gitrepo.Store{Root: s.Root, Git: "git"}).Create(ctx, "going", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if due, err := r.unpacked("going"); due || err != nil {
+		t.Errorf("a repository deleted meanwhile: %v %v", due, err)
+	}
+}
+
+// git that fails tells nothing; git that names no count found no loose object.
 func TestLooseWithoutAnAnswer(t *testing.T) {
-	for _, body := range []string{"exit 1", "echo in-pack: 3"} {
+	for body, fails := range map[string]bool{"exit 1": true, "echo in-pack: 3": false} {
 		s := &gitrepo.Store{Root: t.TempDir(), Git: fakeGit(t, body)}
 		os.MkdirAll(s.Path("r1"), 0o755)
 		os.WriteFile(filepath.Join(s.Path("r1"), "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
@@ -132,8 +183,8 @@ func TestLooseWithoutAnAnswer(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := loose(repo); n != 0 {
-			t.Errorf("%q: %d", body, n)
+		if n, err := loose(repo); n != 0 || (err != nil) != fails {
+			t.Errorf("%q: %d %v", body, n, err)
 		}
 	}
 }
