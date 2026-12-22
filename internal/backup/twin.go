@@ -48,6 +48,8 @@ type Reset struct {
 	DecidedBy     string  `json:"decidedBy"`
 	DecidedAt     string  `json:"decidedAt"`
 	Reason        string  `json:"reason"`
+	// Repository is the repository's name; null when it has none.
+	Repository *string `json:"repository"`
 }
 
 // ResetTwin pushes this host's main onto the twin whose main the backup

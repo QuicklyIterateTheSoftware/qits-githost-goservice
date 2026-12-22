@@ -158,6 +158,40 @@ func (q *Queries) ReleaseSlug(ctx context.Context, arg ReleaseSlugParams) error 
 	return err
 }
 
+const repositoriesNamed = `-- name: RepositoriesNamed :many
+select n.repository_id, coalesce(p.slug, n.project_id)::text as project
+from repository_name n left join project p on p.project_id = n.project_id
+where n.name = $1
+order by project
+limit 6
+`
+
+type RepositoriesNamedRow struct {
+	RepositoryID string
+	Project      string
+}
+
+// The first repositories of any project that answer to a name.
+func (q *Queries) RepositoriesNamed(ctx context.Context, name string) ([]RepositoriesNamedRow, error) {
+	rows, err := q.db.Query(ctx, repositoriesNamed, name)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RepositoriesNamedRow
+	for rows.Next() {
+		var i RepositoriesNamedRow
+		if err := rows.Scan(&i.RepositoryID, &i.Project); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const resolveByProjectID = `-- name: ResolveByProjectID :one
 select repository_id from repository_name where project_id = $1 and name = $2
 `

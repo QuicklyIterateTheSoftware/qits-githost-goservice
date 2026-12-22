@@ -49,6 +49,7 @@ const (
 
 type locEntry struct {
 	RepositoryID string            `json:"repositoryId"`
+	Repository   *string           `json:"repository"` // its name; null when it has none
 	CommitSHA    *string           `json:"commitSha"`
 	Status       string            `json:"status"`
 	Languages    []loc.LanguageLoc `json:"languages"`
@@ -120,10 +121,20 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	rows, err := a.d.Queries().ListRepositoryNames(ctx)
+	if err != nil {
+		a.d.Fail(w, what, err)
+		return
+	}
+	nameOf := map[string]*string{}
+	for _, row := range rows {
+		nameOf[row.ID] = &row.Name
+	}
+
 	out := locListResponse{Entries: []locEntry{}}
 	for _, t := range tips {
 		if t.sha == "" {
-			out.Entries = append(out.Entries, locEntry{t.id, nil, empty, []loc.LanguageLoc{}})
+			out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], nil, empty, []loc.LanguageLoc{}})
 			continue
 		}
 		status, sha := counted, t.sha
@@ -132,7 +143,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 			a.indexer.Enqueue(t.id, t.sha)
 			older, ok := newest[t.id]
 			if !ok {
-				out.Entries = append(out.Entries, locEntry{t.id, &sha, pending, []loc.LanguageLoc{}})
+				out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], &sha, pending, []loc.LanguageLoc{}})
 				continue
 			}
 			status, sha, payload = stale, older.CommitSHA, older.Payload
@@ -145,7 +156,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		if summary.Languages == nil {
 			summary.Languages = []loc.LanguageLoc{}
 		}
-		out.Entries = append(out.Entries, locEntry{t.id, &sha, status, summary.Languages})
+		out.Entries = append(out.Entries, locEntry{t.id, nameOf[t.id], &sha, status, summary.Languages})
 	}
 	slices.SortFunc(out.Entries, func(x, y locEntry) int { return strings.Compare(x.RepositoryID, y.RepositoryID) })
 	send(w, http.StatusOK, out)

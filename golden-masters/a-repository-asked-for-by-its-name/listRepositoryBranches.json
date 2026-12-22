@@ -1,0 +1,11 @@
+{
+  "branches": [
+    {
+      "name": "main",
+      "canCleanup": false,
+      "parent": null,
+      "ahead": null,
+      "behind": null
+    }
+  ]
+}

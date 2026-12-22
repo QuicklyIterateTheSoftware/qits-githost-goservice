@@ -31,11 +31,14 @@ const mainBranch = "main"
 const nameRule = "1 to 64 letters, digits and dashes, starting with a letter or a digit"
 
 // archetype checks a stated archetype: one of the kinds, and one a
-// component of a project may be. It answers 400 itself.
+// component of a project may be, in any case, and writes it in capitals. It
+// answers 400 itself.
 func archetype(w http.ResponseWriter, a *string) bool {
-	switch {
-	case a == nil:
+	if a == nil {
 		return true
+	}
+	*a = strings.ToUpper(strings.TrimSpace(*a))
+	switch {
 	case !repositories.ValidArchetype(*a):
 		badRequest(w, "archetype must be null or one of "+strings.Join(repositories.Archetypes, ", "))
 	case !repositories.Member(a):

@@ -205,7 +205,7 @@ func TestRestoreBringsADeletedRepositoryBackIntoTheArchive(t *testing.T) {
 	wrapperTip, _ := wrapper.Tip(context.Background(), k.env.Deps.Repos.Open(restoreWrapperID), "main")
 	k.env.Bus.Take()
 
-	got := k.post(t, k.admin, `{"name":"qits-maintenance-service","component":"qits-maintenance","archetype":"SERVICE"}`, http.StatusCreated, "")
+	got := k.post(t, k.admin, `{"name":"qits-maintenance-service","component":"qits-maintenance","archetype":"service"}`, http.StatusCreated, "")
 	rep := got.Repository
 	if got.ProjectID != project || rep.Name == nil || *rep.Name != "archived_qits-maintenance-service" || !rep.Archived ||
 		rep.ArchivedAt == nil || rep.MainBranch == nil || *rep.MainBranch != "main" ||

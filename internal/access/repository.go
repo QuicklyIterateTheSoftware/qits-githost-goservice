@@ -2,6 +2,8 @@ package access
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -84,3 +86,42 @@ func (a *Authenticator) reaches(w http.ResponseWriter, r *http.Request, id *Iden
 	}
 	return true
 }
+
+// Unresolved is a name that leads to no single repository.
+type Unresolved struct {
+	Status int    `json:"-"`
+	Code   string `json:"error"`
+	Detail string `json:"detail,omitempty"`
+}
+
+func (u *Unresolved) Error() string { return u.Code + ": " + u.Detail }
+
+// resolved turns the repository's name in the path into its id, so that
+// every check that follows is made on the repository itself. A token bound
+// to one repository learns nothing from a name that leads nowhere: it gets
+// the answer it gets for another repository.
+func (a *Authenticator) resolved(w http.ResponseWriter, r *http.Request, id *Identity) bool {
+	if a.Resolve == nil {
+		return true
+	}
+	err := a.Resolve(r)
+	if err == nil {
+		return true
+	}
+	var unresolved *Unresolved
+	if !errors.As(err, &unresolved) {
+		http.Error(w, "cannot look the repository up now", http.StatusServiceUnavailable)
+		return false
+	}
+	if _, bound := id.BoundRepository(); bound {
+		http.Error(w, ScopeRefusal, http.StatusForbidden)
+		return false
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(unresolved.Status)
+	_ = json.NewEncoder(w).Encode(unresolved)
+	return false
+}
+
+// IsRepositoryID reports whether ref has the form of a repository's id.
+func IsRepositoryID(ref string) bool { return repositoryIDPattern.MatchString(ref) }

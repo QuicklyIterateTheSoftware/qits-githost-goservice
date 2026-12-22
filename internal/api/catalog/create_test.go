@@ -30,7 +30,7 @@ func TestCreateSeedsMountsAndListsTheRepository(t *testing.T) {
 	k.env.Bus.Take()
 	before := k.gitmodules(t)
 	got := decode[created](t, k.call(t, "POST", base, k.agent,
-		`{"name":" qits-release-service ","component":"qits-release","archetype":"SERVICE"}`, http.StatusOK))
+		`{"name":" qits-release-service ","component":"qits-release","archetype":"service"}`, http.StatusOK))
 	r := got.Repository
 	if got.ProjectID != project || got.WrapperPath != "components/qits-release/qits-release-service" || *r.Name != "qits-release-service" ||
 		*r.ShortSlug != "qrels" || *r.Archetype != "SERVICE" || *r.Component != "qits-release" || *r.MainBranch != "main" ||

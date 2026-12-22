@@ -249,6 +249,36 @@ func (q *Queries) ListRepositories(ctx context.Context) ([]ListRepositoriesRow, 
 	return items, nil
 }
 
+const listRepositoryNames = `-- name: ListRepositoryNames :many
+select id, name::text as name from repository where name is not null
+`
+
+type ListRepositoryNamesRow struct {
+	ID   string
+	Name string
+}
+
+// Every named row's id and name.
+func (q *Queries) ListRepositoryNames(ctx context.Context) ([]ListRepositoryNamesRow, error) {
+	rows, err := q.db.Query(ctx, listRepositoryNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRepositoryNamesRow
+	for rows.Next() {
+		var i ListRepositoryNamesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockProjectRepositories = `-- name: LockProjectRepositories :exec
 select pg_advisory_xact_lock(hashtext('qits-githost.repositories'), hashtext($1::text))
 `

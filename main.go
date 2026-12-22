@@ -201,6 +201,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		Log:       log,
 	}
 	d.Auth.Reach = d.Reaches
+	d.Auth.Resolve = d.ResolveRepository
 
 	// What a crash left behind: unannounced pushes, scratch directories.
 	// Again every few minutes, for a push whose events could not be stored.

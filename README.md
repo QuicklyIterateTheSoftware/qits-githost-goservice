@@ -290,6 +290,10 @@ refused with 503 `workspaces-unavailable`.
     (`…/remote-login`, which replaces a credential every backup shares). The catalogue
     `GET /githost/api/repositories` stays open, as it is to a caller with no credential: it answers
     ids only.
+  - `{repoId}` of `/githost/api/repositories/{repoId}…` also takes the repository's name, with
+    `?project=<slug or id>` for a name that several projects have (409 `ambiguous-repository`
+    otherwise). The check above is made on the repository the name leads to, and a bound token gets
+    the same 403 for a name that leads nowhere. `/git/<id>` takes no name.
   - A read that follows a gitlink to another repository (`…/commits/<commit>/submodule`,
     `…/submodule/diff`, the labels of `…/changes`) checks that repository too. Outside the token's
     reach the submodule is not read: no id, the sentence `The token is bound to one repository;

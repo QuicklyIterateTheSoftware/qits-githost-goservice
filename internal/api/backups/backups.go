@@ -163,6 +163,7 @@ func (a *api) reset(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.d.Fail(w, "reset a backup twin", err)
 	default:
+		out.Repository = rep.Name
 		app.JSON(w, http.StatusOK, out)
 	}
 }
@@ -231,6 +232,9 @@ func (a *api) resets(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.d.Fail(w, "list a repository's backup resets", err)
 		return
+	}
+	for i := range list {
+		list[i].Repository = rep.Name
 	}
 	app.JSON(w, http.StatusOK, Resets{Resets: list})
 }

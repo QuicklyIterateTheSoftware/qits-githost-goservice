@@ -371,6 +371,33 @@
       ]
     },
     {
+      "name": "a repository asked for by its name",
+      "slug": "a-repository-asked-for-by-its-name",
+      "params": {
+        "project": "contract",
+        "repository": "contract-service"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listRepositoryBranches",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repository}/branches",
+          "query": {
+            "project": "{project}"
+          },
+          "status": 200,
+          "file": "a-repository-asked-for-by-its-name/listRepositoryBranches.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository counted at an older commit",
       "slug": "a-repository-counted-at-an-older-commit",
       "params": {

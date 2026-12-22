@@ -85,6 +85,7 @@ func (s *states) handlers() map[string]func() params {
 		"a repository with counted lines": func() params {
 			id := uuid()
 			s.count(id, s.seed(id))
+			s.row(id, uuid(), true)
 			return params{"repositoryId": id}
 		},
 		"a repository not counted yet": func() params {
@@ -514,6 +515,12 @@ func (s *states) handlers() map[string]func() params {
 			testkit.SetRef(s.t, repo, "refs/heads/main", main)
 			testkit.SetRef(s.t, repo, "refs/heads/"+foldBranch, second)
 			return n.with(params{"branch": foldBranch, "commit": first, "path": "pom.xml"})
+		},
+		// The readable ids: a repository by its name, a project by its slug.
+		"a repository asked for by its name": func() params {
+			n := s.named(contentFiles, false)
+			s.row(n.id, n.project, true)
+			return params{"repository": repoName, "project": "contract"}
 		},
 		// A wrapper whose commit moves a submodule from one release to the
 		// next; the submodule is a repository of the same project.

@@ -1,6 +1,311 @@
 {
   "version": 1,
   "commands": {
-    "repositories stored": {}
+    "repositories archive": {
+      "args": [
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--purge"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories backup reset": {
+      "args": [
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--reason"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories branches": {
+      "args": [
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories commit-changes": {
+      "args": [
+        {
+          "names": [
+            "--commit"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--parent"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories commit-diff": {
+      "args": [
+        {
+          "names": [
+            "--commit"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--parent"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--path"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories commit-subjects": {
+      "args": [
+        {
+          "names": [
+            "--branch"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--limit"
+          ],
+          "type": "integer"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories commits": {
+      "args": [
+        {
+          "names": [
+            "--branch"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories create": {
+      "args": [
+        {
+          "names": [
+            "--archetype"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--component"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "\u003c1\u003e"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories delete": {
+      "args": [
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories loc": {},
+    "repositories reconcile": {
+      "args": [
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories restore": {
+      "args": [
+        {
+          "names": [
+            "--archetype"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--component"
+          ],
+          "type": "string"
+        },
+        {
+          "names": [
+            "--name"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--url"
+          ],
+          "type": "string"
+        }
+      ]
+    },
+    "repositories stored": {},
+    "repositories unarchive": {
+      "args": [
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    }
   }
 }

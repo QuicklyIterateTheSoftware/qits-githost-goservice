@@ -349,6 +349,7 @@ func Start(t testing.TB, opts Options) *Env {
 		Log:       log,
 	}
 	d.Auth.Reach = d.Reaches
+	d.Auth.Resolve = d.ResolveRepository
 	backend := &transport.Backend{
 		Git: git, ReposDir: cfg.ReposDir(), StateDir: cfg.StateDir(), HooksDir: hooksDir,
 		HookBin: bin, PushToken: cfg.PushToken, MaxNegotiation: cfg.MaxNegotiation, Log: log,

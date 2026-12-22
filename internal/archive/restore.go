@@ -120,7 +120,7 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (repositories
 	name := strings.TrimSpace(req.Name)
 	if strings.HasPrefix(name, names.ArchivedPrefix) {
 		return none, false, failure(http.StatusBadRequest, "bad-request",
-			"name is the repository's name before it was deleted, without the "+names.ArchivedPrefix+" prefix: "+name+" names an archived one.")
+			"name is the repository's name before it was deleted, without the "+names.ArchivedPrefix+" prefix: "+strings.TrimPrefix(name, names.ArchivedPrefix)+".")
 	}
 	archivedName, err := names.ArchivedNameFor(name)
 	if err != nil {
@@ -131,6 +131,8 @@ func (s *Service) Restore(ctx context.Context, req RestoreRequest) (repositories
 		return none, false, failure(http.StatusBadRequest, "bad-request", "component must be 1 to 64 letters, digits and dashes, starting with a letter or a digit")
 	}
 	if a := req.Archetype; a != nil {
+		upper := strings.ToUpper(*a)
+		a, req.Archetype = &upper, &upper
 		switch {
 		case !repositories.ValidArchetype(*a):
 			return none, false, failure(http.StatusBadRequest, "bad-request", "archetype must be null or one of "+strings.Join(repositories.Archetypes, ", "))

@@ -45,5 +45,13 @@ select repository_id from repository_name where project_id = $1 and name = $2;
 select n.repository_id from repository_name n join project p on p.project_id = n.project_id
 where p.slug = $1 and n.name = $2;
 
+-- name: RepositoriesNamed :many
+-- The first repositories of any project that answer to a name.
+select n.repository_id, coalesce(p.slug, n.project_id)::text as project
+from repository_name n left join project p on p.project_id = n.project_id
+where n.name = $1
+order by project
+limit 6;
+
 -- name: DeleteNamesRevision :exec
 delete from repository_names_revision where repository_id = $1;

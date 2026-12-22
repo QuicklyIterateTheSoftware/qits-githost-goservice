@@ -30,6 +30,10 @@ left join repository_names_revision nr on nr.repository_id = r.id
 where r.project_id = $1
 order by r.name nulls last, r.id;
 
+-- name: ListRepositoryNames :many
+-- Every named row's id and name.
+select id, name::text as name from repository where name is not null;
+
 -- name: NamesOfRepositories :many
 select repository_id, name from repository_name
 where repository_id = any(sqlc.arg(repository_ids)::text[])

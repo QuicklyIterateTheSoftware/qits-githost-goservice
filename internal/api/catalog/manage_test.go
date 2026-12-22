@@ -187,7 +187,7 @@ func TestAFailedRenameKeepsTheNames(t *testing.T) {
 	// The database down.
 	for _, broken := range []string{"from repository r", "begin"} {
 		k.db.broken.Store(broken)
-		k.call(t, "PATCH", repoBase+"u1", k.admin, `{"name":"y"}`, 500)
+		k.call(t, "PATCH", repoBase+ciID, k.admin, `{"name":"y"}`, 500)
 	}
 	k.db.broken.Store("")
 	// The project gone from this host.

@@ -148,6 +148,9 @@ type Authenticator struct {
 	// Reach decides a token bound to one repository (RepositoryClaim) on
 	// the REST APIs; nil refuses every bound token there.
 	Reach Reach
+	// Resolve puts the repository's id in the place of a name on the REST
+	// APIs (an *Unresolved error when it leads to none); nil takes ids only.
+	Resolve func(r *http.Request) error
 }
 
 // ErrUnavailable means the bearer could not be checked now (the idp is
@@ -258,7 +261,7 @@ func (a *Authenticator) require(roles []string, repositoryRule bool) func(http.H
 				http.Error(w, "the token's roles do not allow this", http.StatusForbidden)
 				return
 			}
-			if repositoryRule && !a.reaches(w, r, id) {
+			if repositoryRule && (!a.resolved(w, r, id) || !a.reaches(w, r, id)) {
 				return
 			}
 			// The bearer is checked here, never in auth.Validator.Middleware,

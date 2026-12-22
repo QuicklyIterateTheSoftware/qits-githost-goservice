@@ -131,7 +131,7 @@ func TestTheLocList(t *testing.T) {
 
 	t.Run("a repository with no commit is empty", func(t *testing.T) {
 		res, body := f.get(t, "/githost/api/loc?repositoryId="+empty)
-		want := `{"entries":[{"repositoryId":"` + empty + `","commitSha":null,"status":"EMPTY","languages":[]}]}` + "\n"
+		want := `{"entries":[{"repositoryId":"` + empty + `","repository":null,"commitSha":null,"status":"EMPTY","languages":[]}]}` + "\n"
 		if res.StatusCode != 200 || body != want {
 			t.Fatalf("%d %s", res.StatusCode, body)
 		}

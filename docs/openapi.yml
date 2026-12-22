@@ -3,6 +3,20 @@
 openapi: 3.1.0
 components:
   parameters:
+    repository:
+      name: repoId
+      in: path
+      required: true
+      description: "The repository: its name, or its id"
+      schema:
+        type: string
+    projectOfRepository:
+      name: project
+      in: query
+      description: "The repository's project, by its slug. A name that several projects\
+        \ have is HTTP 409 without it, and a repository of another project is HTTP 404"
+      schema:
+        type: string
     repoId:
       name: repoId
       in: path
@@ -250,6 +264,11 @@ components:
       properties:
         repositoryId:
           type: string
+        repository:
+          type:
+          - string
+          - "null"
+          description: The repository's name; null when it has none
         commitSha:
           type: string
         status:
@@ -647,12 +666,18 @@ components:
       properties:
         reason:
           type: string
+          description: Why the twin's main may be replaced. It is recorded with the reset
     RepositoryBackupReset:
       type: object
       description: "One reset of a repository's backup twin (qits-projects' RepositoryBackupResetDto)."
       properties:
         repositoryId:
           type: string
+        repository:
+          type:
+          - string
+          - "null"
+          description: The repository's name; null when it has none
         kind:
           type: string
           enum:
@@ -1050,6 +1075,8 @@ components:
         name:
           type: string
           pattern: "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+          description: "The repository's name: what ../<name>.git resolves to. Its role\
+            \ suffix tells a reader what kind of component it is, but decides nothing"
         component:
           type:
           - string
@@ -1059,7 +1086,9 @@ components:
           type:
           - string
           - "null"
-          description: "Any archetype but PROJECT, SERVICE_TEMPLATE, FORK and AGENT_CONFIG"
+          enum: [SERVICE, DAEMON, LIBRARY, FRONTEND, APP, CLI, IMAGE, null]
+          description: "The kind of component it is, in any case. Without it the repository\
+            \ has no archetype until its .config/qits/repository.yml declares one"
     ProjectRepositoryCreated:
       type: object
       properties:
@@ -1118,10 +1147,13 @@ components:
           type:
           - string
           - "null"
+          description: The technical component it belongs to; none when absent
         archetype:
           type:
           - string
           - "null"
+          enum: [SERVICE, DAEMON, LIBRARY, FRONTEND, APP, CLI, IMAGE, null]
+          description: "The kind of component it is, in any case; none when absent"
     ProjectRepositoryRestored:
       type: object
       properties:
@@ -1675,6 +1707,19 @@ paths:
         \ rows were never counted; EMPTY rows have no commit yet. This call queues\
         \ every tip that is not counted."
       operationId: listLoc
+      x-qits-action:
+        version: 1
+        command: repositories loc
+        summary: "The lines of code of every repository at its main branch's tip, by language and category (CODE, DATA, DOCS ...), in main sources and in tests."
+        notes:
+        - "STATUS is COUNTED, STALE (counted at an older commit; a new count is on its way), PENDING (not counted yet) or EMPTY (no commit)."
+        - "The table has the number of languages; -o json has the lines of each."
+        - "Lists every project's repositories."
+        examples:
+        - "qits repositories loc -o json"
+        output:
+          rows: entries
+          columns: [repository, status, commitSha, languages]
       parameters:
       - name: repositoryId
         in: query
@@ -1710,7 +1755,7 @@ paths:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       responses:
@@ -1740,11 +1785,29 @@ paths:
         \ to the wrapper's main in one commit. The backup twin the wrapper implies\
         \ must admit it (qits-3386; until then every twin is admitted)."
       operationId: createProjectRepository
+      x-qits-action:
+        version: 1
+        command: repositories create
+        summary: "Create a repository in the project: a blank one on the git host, seeded with the repository template and mounted in the project's wrapper."
+        notes:
+        - "The name says what kind of component it is to a reader; it decides nothing. State the kind with --archetype, or leave it to the repository's own .config/qits/repository.yml (repository.archetype), which a wrapper reconcile applies. Name the repository <component>[-<modifier>]-<role> all the same."
+        - "--component places the wrapper entry at components/<component>/<name>; without it, <component> is the repository's name."
+        - "Needs qits:admin, qits:admin-agent, qits:desk-admin or qits:agent."
+        examples:
+        - "qits repositories --project qits create qits-docs-app --component qits-docs --archetype app"
+        - "qits repositories create qits-payments-service --project qits --component qits-payments --archetype service -o json"
+        args:
+          project: { completes: projects list }
+          "body.name": { position: 1 }
+          "body.component": {}
+          "body.archetype": {}
+        output:
+          columns: [repository.name, repository.archetype, repository.component, wrapperPath]
       parameters:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       requestBody:
@@ -1811,7 +1874,7 @@ paths:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       requestBody:
@@ -1866,7 +1929,7 @@ paths:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       requestBody:
@@ -1924,7 +1987,7 @@ paths:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       responses:
@@ -2040,11 +2103,30 @@ paths:
         \ egress route. Idempotent: a row already at archived_<name> answers 200 as\
         \ it stands."
       operationId: restoreProjectRepository
+      x-qits-action:
+        version: 1
+        command: repositories restore
+        summary: "Bring back a repository that is gone from the git host, from its GitHub backup twin, straight into the archive, as archived_<name>."
+        notes:
+        - "--name is the repository's original name, without archived_. Without --url the git host finds the twin by that name; --url names the twin when it lives elsewhere. Take it out of the archive afterwards with unarchive, if it is to live again."
+        - "A live repository with that name is refused (HTTP 409, still-present): archive that one instead. A name with no twin is refused (HTTP 404, no-twin). Restoring again answers the archived_<name> repository already there."
+        - "Needs qits:admin, qits:admin-agent, qits:desk-admin or qits:desk; qits:agent alone is refused (HTTP 403)."
+        examples:
+        - "qits repositories --project qits restore --name qits-maintenance-service"
+        - "qits repositories --project qits restore --name qits-old-service --url https://github.com/example-org/qits-old-service.git --component qits-old --archetype service"
+        args:
+          project: { completes: projects list }
+          "body.name": {}
+          "body.url": {}
+          "body.component": {}
+          "body.archetype": {}
+        output:
+          columns: [repository.name, repository.archived, repository.archetype, repository.component, repository.backupUrl]
       parameters:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       requestBody:
@@ -2125,11 +2207,25 @@ paths:
         \ flag of its .config/qits/repository.yml; rows no entry declares are reported\
         \ UNDECLARED. Project configuration is not touched."
       operationId: reconcileProjectRepositories
+      x-qits-action:
+        version: 1
+        command: repositories reconcile
+        summary: "Bring the project's repository rows in line with what its wrapper declares on main: an entry with no row gets one, a row's archetype and component follow the repository's own declaration."
+        notes:
+        - "It touches only the repository rows. The project's own configuration (project.yml) and its dns record are `qits projects reconcile`."
+        examples:
+        - "qits repositories --project qits reconcile"
+        - "qits repositories reconcile --project qits -o json"
+        args:
+          project: { completes: projects list }
+        output:
+          rows: entries
+          columns: [name, outcome, archetype, path, warning]
       parameters:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       responses:
@@ -2180,7 +2276,7 @@ paths:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       - name: repoName
@@ -2244,11 +2340,8 @@ paths:
       summary: The repository's default branch and branches
       operationId: getRepository
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: OK
@@ -2275,11 +2368,8 @@ paths:
         \ RepositoryRenamed is published. The wrapper repository itself is refused."
       operationId: renameProjectRepository
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -2341,12 +2431,24 @@ paths:
         \ which first takes its entry and gitlink out of the wrapper in one commit.\
         \ The wrapper repository itself is refused."
       operationId: deleteProjectRepository
+      x-qits-action:
+        version: 1
+        command: repositories delete
+        summary: "Delete a repository for good: its row and its bare repository on the git host. Its history is destroyed and cannot be brought back from the git host."
+        notes:
+        - "Delete is not how a repository is retired. To retire a repository, archive it (`qits repositories archive`): its history stays, and unarchive brings it back."
+        - "Only an archived repository or one with no history is deleted. One that has history and is not archived is refused (HTTP 409, archive-first), and so is one the wrapper still declares (HTTP 409, still-declared)."
+        - "Needs qits:admin or qits:admin-agent."
+        examples:
+        - "qits repositories --project qits delete --repository archived_qits-old-service"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+        output:
+          columns: [success]
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: removeFromWrapper
         in: query
         schema:
@@ -2399,12 +2501,23 @@ paths:
       summary: "The branches, each with how far it is ahead of and behind the main branch"
       description: "Sorted by name. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. canCleanup is true when the branch can go with no loss: not the main branch, nothing ahead of it, and qits-workspaces lets it go (no active agent's wrapper branch, no unsaved work in a workspace on it, no workspace forking from it). Until this host can ask qits-workspaces, canCleanup is false."
       operationId: listRepositoryBranches
+      x-qits-action:
+        version: 1
+        command: repositories branches
+        summary: "List a repository's branches: each with its parent, how far it is ahead of and behind that parent, and whether it can be cleaned up (fully merged, nothing depends on it)."
+        notes:
+        - "CAN CLEANUP is no for every branch until the git host can ask qits-workspaces what holds a branch."
+        examples:
+        - "qits repositories --project qits branches --repository qits-ci-service"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+        output:
+          rows: branches
+          columns: [name, parent, ahead, behind, canCleanup]
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: OK
@@ -2448,11 +2561,8 @@ paths:
         \ as SCMDeleteBranch."
       operationId: deleteRepositoryBranch
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: branch
         in: query
         required: true
@@ -2512,11 +2622,8 @@ paths:
         schema:
           type: string
           pattern: .+
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: expectedSha
         in: query
         schema:
@@ -2554,11 +2661,8 @@ paths:
         schema:
           type: string
           pattern: .+
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: OK
@@ -2580,12 +2684,27 @@ paths:
       summary: "How a branch's newest commits fit the commit-message forms"
       description: "Each commit counts under the first form it fits: MERGE (two or more parents), BUMP, RELEASE, PLATFORM, SUBJECT. Only the message's first line counts. Lists every commit that fits none, and the distinct qualified ids the SUBJECT commits name, newest first."
       operationId: measureCommitSubjects
+      x-qits-action:
+        version: 1
+        command: repositories commit-subjects
+        summary: "Count how many of a branch's newest commits fit one of the accepted commit-message forms, and list the ones that fit none of them."
+        notes:
+        - "The forms: MERGE (any merge commit), BUMP (bump(<group>): N dependencies), RELEASE (release(<version>): ...), PLATFORM (chore(platform): ...), and SUBJECT (term(<project>-<n>[, <project>-<n>]): message, for example feat(qits-1337): add the export). The git host refuses a new commit that fits none of them; a commit made before the rule may still show here."
+        - "The table lists the commits that fit none. -o json has the counts of each form too."
+        examples:
+        - "qits repositories --project qits commit-subjects --repository qits-ci-service"
+        - "qits repositories --project qits commit-subjects --repository qits-ci-service --branch ticket/x --limit 20 -o json"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+          branch: { completes: repositories branches }
+          limit: {}
+        output:
+          rows: nonComplying
+          columns: [shortHash, authorName, subject]
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: branch
         in: query
         description: "The branch; the main branch when absent"
@@ -2635,11 +2754,8 @@ paths:
       description: "Reads the pact v4 file at path as of rev: each interaction's comments.references.qits-call.operationId is an operation. For each asked operation (every one the file records when none is asked), names the newest commit of the file's simplified history whose version records it while no parent's does, with the work items its subject names. An asked operation the file does not record is absent; one whose introduction lies past the walk's cap of 300 commits is untraced (qits-3721)."
       operationId: findIntroductions
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: path
         in: query
         required: true
@@ -2701,12 +2817,25 @@ paths:
       summary: "The commits on a branch that are not on its parent, newest first"
       description: "parent..branch. At most limit commits; truncated says more were there."
       operationId: listBranchCommits
+      x-qits-action:
+        version: 1
+        command: repositories commits
+        summary: "List the commits on a branch that are not on its parent, newest first, each with the files it changed."
+        notes:
+        - "The table shows the number of files; -o json adds the full message, the files and the parents. At most 1000 commits are sent."
+        examples:
+        - "qits repositories --project qits commits --repository qits-ci-service --branch ticket/x"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+          branch: { completes: repositories branches }
+        output:
+          rows: commits
+          columns: [shortHash, date, author, files, message]
+          warn: { truncated: "The list is cut off: older commits of the branch are not shown." }
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: branch
         in: query
         required: true
@@ -2763,11 +2892,8 @@ paths:
         \ nothing and answers outcome unchanged."
       operationId: commitFiles
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -2815,12 +2941,26 @@ paths:
       summary: "The files a commit changed against its base"
       description: "Renames are found (-M). At most 2000 files from offset; truncated says more follow and total counts them all."
       operationId: listCommitChanges
+      x-qits-action:
+        version: 1
+        command: repositories commit-changes
+        summary: "List the files one commit changed against its first parent, or against --parent: path, old path for a rename, and change type."
+        notes:
+        - "Use commit-diff for one file's diff. At most 2000 files are sent."
+        examples:
+        - "qits repositories --project qits commit-changes --repository qits-ci-service --commit 1a2b3c4"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+          commitHash: { option: "--commit" }
+          parent: {}
+        output:
+          rows: files
+          columns: [changeType, path, oldPath]
+          warn: { truncated: "The list is cut off: the commit changed more files." }
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: commitHash
         in: path
         required: true
@@ -2875,12 +3015,27 @@ paths:
       summary: "The patch of one file in a commit, against its base"
       description: "diff is empty for a binary file, a path the commit did not change, and a patch over 1 MiB, which also sets truncated."
       operationId: getCommitFileDiff
+      x-qits-action:
+        version: 1
+        command: repositories commit-diff
+        summary: "Print the unified diff of one file in one commit, against the same base as commit-changes. A binary file or a pure rename has an empty diff."
+        notes:
+        - "A diff over 1 MiB comes without its text."
+        examples:
+        - "qits repositories --project qits commit-diff --repository qits-ci-service --commit 1a2b3c4 --path README.md"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+          commitHash: { option: "--commit" }
+          path: {}
+          parent: {}
+        output:
+          columns: [changeType, path]
+          text: diff
+          warn: { truncated: "The diff is over 1 MiB, so its text is not sent." }
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: commitHash
         in: path
         required: true
@@ -2941,11 +3096,8 @@ paths:
       description: "The commit must move the gitlink at path from one commit to another against its base. Its .gitmodules names the submodule (the url's last segment, else the path's), and this repository's project resolves the name. The answer is the submodule's commits between the two pins and the files they change (at most 2000, truncated). Every step that stops is a sentence in detail on a 200, never an error."
       operationId: getSubmoduleChanges
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: commitHash
         in: path
         required: true
@@ -3001,11 +3153,8 @@ paths:
       description: "Taken in the submodule between the two pins, as getSubmoduleChanges resolves them. A chain that stops answers an empty patch; a patch over 1 MiB answers no text and truncated."
       operationId: getSubmoduleFileDiff
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: commitHash
         in: path
         required: true
@@ -3066,11 +3215,8 @@ paths:
       summary: Whether one commit is an ancestor of another
       operationId: containsCommit
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: commit
         in: query
         schema:
@@ -3099,11 +3245,8 @@ paths:
       summary: "One file's content at a revision, as text"
       operationId: getRepositoryFile
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: path
         in: query
         schema:
@@ -3137,11 +3280,8 @@ paths:
         \ branch)"
       operationId: getLoc
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: rev
         in: query
         schema:
@@ -3177,11 +3317,8 @@ paths:
       summary: Set the branch that is the repository's main
       operationId: setProjectRepositoryMainBranch
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -3228,11 +3365,8 @@ paths:
         \ target that must not exist yet."
       operationId: mergeBranches
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -3274,11 +3408,8 @@ paths:
         \ raster images inline, anything else an attachment"
       operationId: getRaw
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: path
         in: query
         schema:
@@ -3332,11 +3463,8 @@ paths:
       summary: "The tags, newest first"
       operationId: listTags
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: limit
         in: query
         schema:
@@ -3365,11 +3493,8 @@ paths:
       summary: Create an annotated tag
       operationId: createTag
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -3398,11 +3523,8 @@ paths:
       summary: Every file path at a revision
       operationId: getRepositoryTree
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       - name: rev
         in: query
         schema:
@@ -3434,11 +3556,8 @@ paths:
         \ lastBackup. A repository without a twin is accepted and does nothing."
       operationId: backupSyncRepository
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "202":
           description: Queued
@@ -3479,7 +3598,7 @@ paths:
       - name: project
         in: path
         required: true
-        description: The project's id or slug
+        description: "The project: its slug, or its id"
         schema:
           type: string
       responses:
@@ -3518,12 +3637,25 @@ paths:
         \ qits:admin or qits:admin-agent), the project's own delivery desk (recorded under\
         \ its subject) or qits:system. Other bearers answer 403."
       operationId: backupResetRepository
+      x-qits-action:
+        version: 1
+        command: repositories backup reset
+        summary: "Reset a repository's backup twin whose main shares no history with ours, such as a forge's seed commit (a README the forge created): ordinary backups are refused on such a twin, and this makes its main ours."
+        notes:
+        - "The git host reads the twin's main and decides. A twin with no main, at ours or behind ours is fast-forwarded, with no force (kind FAST_FORWARD). A twin whose main shares no commit with ours has its main replaced by ours (kind UNRELATED_RESET); only main is ever forced. A twin that is ahead of ours or diverged from a common base holds work the platform does not have: it is refused (HTTP 409, naming both shas) and nothing is pushed."
+        - "The reset is recorded with who decided it and --reason."
+        - "Only a person (qits:admin, signed in as a person) or the project's own delivery desk may reset a twin. Agents, CI and another project's desk are refused (HTTP 403)."
+        examples:
+        - "qits repositories --project qits backup reset --repository qits-ci-service --reason \"The forge seeded the twin with a README commit.\""
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+          "body.reason": { required: true }
+        output:
+          columns: [repository, kind, twinShaBefore, pushedSha, decidedBy, reason]
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -3588,11 +3720,8 @@ paths:
         \ after, who decided, when and why. A refused reset is not listed."
       operationId: listRepositoryBackupResets
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: The resets
@@ -3633,11 +3762,8 @@ paths:
         \ commits."
       operationId: getRepositorySyncStatus
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: OK
@@ -3683,12 +3809,27 @@ paths:
         \ unchanged) when already archived and purge is false. The delivery desk acts\
         \ in its own project only."
       operationId: archiveRepository
+      x-qits-action:
+        version: 1
+        command: repositories archive
+        summary: "Archive a repository in the catalog: rename it to archived_<name> and hide it from default lists."
+        notes:
+        - "Runs safety checks first: wrapper and agent-config repositories cannot be archived, no active deployments, open release requests or live pact or artifact-pin dependents may exist, and archived_<name> must be free (HTTP 409). Then it renames any GitHub backup twin to archived_<name>, archives the repository, and opens a wrapper release request on archive/<name> to remove the submodule entry when the wrapper declares it."
+        - "Published packages are kept. Pass --purge to also purge them from qits-artifacts (irreversible)."
+        - "Changes nothing (outcome unchanged) when it is already archived and --purge is not set."
+        - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or qits:desk in its own project; qits:agent alone is refused (HTTP 403)."
+        examples:
+        - "qits repositories --project qits archive --repository qits-ci-service"
+        - "qits repositories --project qits archive --repository qits-ci-service --purge"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+          "body.purge": {}
+        output:
+          columns: [outcome, archived, previousName, name, purged, removedPackages, branch, qualifiedId, detail]
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         required: false
         content:
@@ -3769,12 +3910,23 @@ paths:
         \ packages. Idempotent (outcome unchanged) when the repository is not archived.\
         \ The delivery desk acts in its own project only."
       operationId: unarchiveRepository
+      x-qits-action:
+        version: 1
+        command: repositories unarchive
+        summary: "Take a repository out of the archive: strip the archived_ prefix, rename any GitHub backup twin back, and show it in default lists again."
+        notes:
+        - "Does not change the project's wrapper; add the submodule there again if needed. Changes nothing (outcome unchanged) when the repository is not archived."
+        - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or qits:desk in its own project; qits:agent alone is refused (HTTP 403)."
+        examples:
+        - "qits repositories --project qits unarchive --repository archived_qits-ci-service"
+        args:
+          repoId: { option: "--repository" }
+          project: { required: true, completes: projects list }
+        output:
+          columns: [outcome, archived, previousName, name, purged, removedPackages, branch, qualifiedId, detail]
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: Unarchived (outcome unarchived) or already active (outcome unchanged)
@@ -4080,10 +4232,15 @@ x-qits-action-groups:
       up, archive retires one, delete removes an archived one (or one with no history)
       for good, reconcile brings the rows in line with the wrapper."
     notes:
-    - "Release requests take a repository's id or name as --repository."
+    - "--repository takes the repository's name, --project its project's slug. Release requests take the same."
+    - "reconcile here is the repository rows alone; the project's own configuration (project.yml) and its dns record are `qits projects reconcile`."
+    - "The backups push to GitHub through qits-egress-goservice with the project's token, the setting QITS_EGRESS_SECRET_PROJECT_<SLUG>_GITHUB_BACKUP. When it is missing or rejected, list prints a prefilled link to GitHub's token form and the command that stores the token."
     - "To retire a repository, archive it. delete refuses a repository that has history
       and is not archived (HTTP 409, archive-first), and on an archived one it destroys
       the history for good."
+  repositories backup:
+    summary: "A repository's backup twin, the copy on the forge the project's backups push\
+      \ to: reset makes the twin's main ours when it shares no history with ours."
 x-qits-subtrees:
   /git/:
     get:
