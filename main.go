@@ -62,7 +62,9 @@ func start(args []string, stdin io.Reader, stderr io.Writer) int {
 	err := run(ctx, nil)
 	stop()
 	if err != nil {
-		slog.Error("qits-githost-goservice stopped", "error", err)
+		// To stderr: the default logger only exports, and run's end shut its
+		// exporter down.
+		slog.New(slog.NewTextHandler(stderr, nil)).Error("qits-githost-goservice stopped", "error", err)
 		return 1
 	}
 	return 0
@@ -104,6 +106,14 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if _, err := db.Migrate(ctx, pool, migrations.FS, db.MigrateOptions{}); err != nil {
 		return err
 	}
+	repos, err := gitrepo.NewStore(cfg.ReposDir(), cfg.Git)
+	if err != nil {
+		return err
+	}
+	rows := &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}
+	if err := checkStorage(ctx, rows, repos, log); err != nil {
+		return err
+	}
 
 	esCfg, err := db.ConfigFromPrefix("QITS_RESOURCE_EVENTSTREAM")
 	if err != nil {
@@ -141,10 +151,6 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	go bus.Run(ctx)
 
 	validator := auth.NewValidator()
-	repos, err := gitrepo.NewStore(cfg.ReposDir(), cfg.Git)
-	if err != nil {
-		return err
-	}
 	backend, err := newBackend(cfg, log)
 	if err != nil {
 		return err
@@ -178,7 +184,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 		return err
 	}
 	backups := &backup.Service{
-		Rows: &repositories.Rows{DB: pool, PublicURL: cfg.PublicURL}, Repos: repos, Git: fg,
+		Rows: rows, Repos: repos, Git: fg,
 		Enabled: cfg.Backup.Enabled, Debounce: cfg.Backup.Debounce, Log: log,
 	}
 	go backups.Run(ctx, cfg.Backup.Interval)
@@ -262,6 +268,45 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	err = tlsserve.Serve(ctx, handler, opts)
 	stopClaim()
 	awaitPublicClaim(claimed, publicClaimWait, log)
+	return err
+}
+
+// checkStorage refuses the start when the database has repository rows and
+// none of them can be opened on disk: the storage volume is missing, empty or
+// another one, and every repository would answer 404 no-such-repository,
+// which consumers act on (qits-4759). One that opens is enough, and the check
+// stops there. A directory that cannot be read (gitrepo.ErrUnreadable) does
+// not count as one: only a repository that opens proves the storage.
+func checkStorage(ctx context.Context, rows *repositories.Rows, repos *gitrepo.Store, log *slog.Logger) error {
+	list, err := rows.List(ctx)
+	if err != nil {
+		return fmt.Errorf("cannot read the repository rows: %w", err)
+	}
+	if len(list) == 0 {
+		return nil
+	}
+	unreadable := 0
+	var cause error
+	for _, row := range list {
+		there, err := repos.Exists(row.ID)
+		if there {
+			return nil
+		}
+		if err != nil {
+			unreadable++
+			if cause == nil {
+				cause = err
+			}
+		}
+	}
+	attrs := []any{"storage", repos.Root, "rows", len(list), "unreadable", unreadable}
+	err = fmt.Errorf("none of the %d repositories in the database can be opened in the storage %s (%d cannot be read); is its volume mounted? See README.md, \"Start without the repositories\"",
+		len(list), repos.Root, unreadable)
+	if cause != nil {
+		attrs = append(attrs, "error", cause)
+		err = fmt.Errorf("%w: %w", err, cause)
+	}
+	log.Error("not starting: no repository of the database can be opened in the storage", attrs...)
 	return err
 }
 

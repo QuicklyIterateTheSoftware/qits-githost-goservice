@@ -39,6 +39,40 @@ directory that cannot be read (an I/O or permission error, no storage root, a di
 git repository) is 500 with an empty body on every route that opens it; the log names the repository
 and the cause (`gitrepo.Store.Open`, `ErrUnreadable`).
 
+## Start without the repositories
+
+The service does not start when its database has repository rows and none of them opens on disk
+(`checkStorage` in `main.go`, qits-4759): without its volume, or with an empty one, it would answer
+404 `no-such-repository` for every repository. It logs the storage path and the number of rows, on
+stderr too, and exits 1 before it listens. One repository that opens is enough; the others that are
+missing stay a 404. A directory that cannot be read counts as not opened. No rows, a new platform,
+starts.
+
+In a start-first update (`.config/qits/deployments.yml`) the new task never gets healthy, so swarm
+rolls the update back and the running task keeps serving. The deployer replaces the service instead
+of updating it when the live one lacks a network, volume or alias the deployment needs; then no old
+task is left.
+
+**Restoring into empty storage.** With the database back and the repositories gone, put the
+repositories into the volume before the service runs. No switch turns the check off: a service
+without them would tell qits-projects that no project has a configuration.
+
+1. Stop the service (scale it to 0), so that it does not start on the first repository of many.
+2. Read what to restore from this service's database: `select id, backup_url from repository`.
+3. For each row, clone the backup twin to `<QITS_GITHOST_DATA_DIR>/repositories/<id>.git`, as uid
+   1001, the service's user. The service's image has git:
+
+       docker run --rm -it --user 1001 -v qits-githost-goservice-data:/data --entrypoint git \
+         <image> clone --bare <backup_url> /data/repositories/<id>.git
+
+4. Start the service. A repository not restored answers 404.
+
+A twin holds the main branch and the tags only; other branches are lost. The forge credential was on
+the volume too: sign in again (`qits repositories remote-login`). When no repository can be restored,
+or the last one's deletion stopped before its row was gone, make one row's repository empty
+(`git init --bare --initial-branch=main` in place of the clone) and start; then restore or delete the
+rest over the API.
+
 ## Repository rows
 
 Everything qits-projects kept about a repository moved here (epic qits-3368). The row
