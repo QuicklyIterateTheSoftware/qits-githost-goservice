@@ -283,6 +283,18 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 			"Cannot archive "+oldName+": "+strings.Join(blockers, "; "))
 	}
 
+	// A bare this host cannot read stops the archive before it changes
+	// anything: the purge reads the repository, the last step the wrapper.
+	application := oldName
+	if purge {
+		if application, err = s.resolveApplicationName(ctx, row, oldName); err != nil {
+			return Answer{}, err
+		}
+	}
+	if _, _, err := s.wrapperBare(ctx, row); err != nil {
+		return Answer{}, err
+	}
+
 	// --- Execution (all pre-checks passed) -----------------------------------
 
 	// Step 1: Optional artifact purge.
@@ -292,7 +304,6 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 			return Answer{}, failure(http.StatusServiceUnavailable, "artifacts-purge-unavailable",
 				"No artifacts purge client is configured; cannot purge artifacts for "+oldName+".")
 		}
-		application := s.resolveApplicationName(ctx, row, oldName)
 		removed, err := s.Artifacts.Purge(ctx, application, oldName)
 		if err != nil {
 			return Answer{}, upstreamFailure("artifacts-purge-failed",
@@ -460,18 +471,22 @@ func (s *Service) Unarchive(ctx context.Context, row repositories.Repository) (A
 // resolveApplicationName derives the application name for artifact purge from
 // .config/qits/deployments.yml (application: or host: -> qits-<host>) or
 // .config/qits/release.yml (contracts.application:) at main, falling back to oldName.
-func (s *Service) resolveApplicationName(ctx context.Context, row repositories.Repository, oldName string) string {
+// Its error is a bare that cannot be opened.
+func (s *Service) resolveApplicationName(ctx context.Context, row repositories.Repository, oldName string) (string, error) {
 	if s.Repos == nil {
-		return oldName
+		return oldName, nil
 	}
-	repo := s.Repos.Open(row.ID)
+	repo, err := s.Repos.Open(row.ID)
+	if err != nil {
+		return "", err
+	}
 	if repo == nil {
-		return oldName
+		return oldName, nil
 	}
 	main := mainBranchOf(row)
 	tip, err := repo.RefSHA(ctx, "refs/heads/"+main)
 	if err != nil || tip == "" {
-		return oldName
+		return oldName, nil
 	}
 	if raw, ok, err := wrapper.ReadFile(ctx, repo, tip, deploymentsYML); err == nil && ok {
 		var dep struct {
@@ -480,13 +495,13 @@ func (s *Service) resolveApplicationName(ctx context.Context, row repositories.R
 		}
 		if yaml.Unmarshal(raw, &dep) == nil {
 			if app := strings.TrimSpace(dep.Application); app != "" {
-				return app
+				return app, nil
 			}
 			if host := strings.TrimSpace(dep.Host); host != "" {
 				if strings.HasPrefix(host, "qits-") {
-					return host
+					return host, nil
 				}
-				return "qits-" + host
+				return "qits-" + host, nil
 			}
 		}
 	}
@@ -498,11 +513,32 @@ func (s *Service) resolveApplicationName(ctx context.Context, row repositories.R
 		}
 		if yaml.Unmarshal(raw, &rel) == nil {
 			if app := strings.TrimSpace(rel.Contracts.Application); app != "" {
-				return app
+				return app, nil
 			}
 		}
 	}
-	return oldName
+	return oldName, nil
+}
+
+// wrapperBare is the wrapper of row's project and its bare. Both are nil when
+// the project has none on this host, or row is the wrapper.
+func (s *Service) wrapperBare(ctx context.Context, row repositories.Repository) (*repositories.Repository, *gitrepo.Repo, error) {
+	if s.Repos == nil {
+		return nil, nil, nil
+	}
+	projectRows, err := s.Rows.ListProject(ctx, row.ProjectID)
+	if err != nil {
+		return nil, nil, err
+	}
+	wr := wrapper.WrapperOf(projectRows)
+	if wr == nil || wr.ID == row.ID {
+		return nil, nil, nil
+	}
+	repo, err := s.Repos.Open(wr.ID)
+	if err != nil || repo == nil {
+		return nil, nil, err
+	}
+	return wr, repo, nil
 }
 
 // removeFromWrapperOnBranch removes the submodule entry for oldName from the
@@ -513,17 +549,9 @@ func (s *Service) removeFromWrapperOnBranch(ctx context.Context, row repositorie
 	if s.Repos == nil || s.Writer == nil {
 		return nil, nil
 	}
-	projectRows, err := s.Rows.ListProject(ctx, row.ProjectID)
-	if err != nil {
+	wr, wRepo, err := s.wrapperBare(ctx, row)
+	if err != nil || wRepo == nil {
 		return nil, err
-	}
-	wr := wrapper.WrapperOf(projectRows)
-	if wr == nil || wr.ID == row.ID {
-		return nil, nil
-	}
-	wRepo := s.Repos.Open(wr.ID)
-	if wRepo == nil {
-		return nil, nil
 	}
 	wMain := mainBranchOf(*wr)
 	onMain, wMainTip, err := wrapper.Gitmodules(ctx, wRepo, wMain)

@@ -146,7 +146,11 @@ func (r *Sessions) spawn(ctx context.Context, id string) (*session, error) {
 	if r.Git.Check(url) != nil {
 		return nil, errors.New("The stored backup remote is not one this host pushes to.")
 	}
-	repo := r.Repos.Open(id)
+	repo, err := r.Repos.Open(id)
+	if err != nil {
+		r.Log.Error("a sign-in terminal could not read the repository", "repository", id, "error", err)
+		return nil, fmt.Errorf("The git host cannot read repository %s now.", id)
+	}
 	if repo == nil {
 		return nil, fmt.Errorf("The git host holds no repository %s.", id)
 	}

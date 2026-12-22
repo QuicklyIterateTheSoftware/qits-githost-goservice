@@ -101,6 +101,9 @@ func (s *states) handlers() map[string]func() params {
 		"no repository with the given id": func() params {
 			return params{"repositoryId": uuid(), "rev": "main", "path": ".config/qits/release.yml"}
 		},
+		"no project with the given id": func() params {
+			return params{"projectId": uuid()}
+		},
 		"two repositories, one counted": func() params {
 			a, b := sorted(uuid(), uuid())
 			s.count(a, s.seed(a))
@@ -111,7 +114,7 @@ func (s *states) handlers() map[string]func() params {
 			id := uuid()
 			first := s.seed(id)
 			s.count(id, first)
-			repo := s.env.Deps.Repos.Open(id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			next := testkit.Commit(s.t, repo, first, testkit.Text(map[string]string{"web/more.ts": "export const d = 4;\n"}), nil,
 				"feat(contract-1): one more line nobody counted yet\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", next)
@@ -143,7 +146,7 @@ func (s *states) handlers() map[string]func() params {
 		"a wrapper repository with a submodule": func() params {
 			id, project := uuid(), uuid()
 			s.create(id)
-			repo := s.env.Deps.Repos.Open(id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			c := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{
 				".gitmodules": gitmodules,
 			}), map[string]string{submodulePath: submoduleSHA}, "feat(contract-1): pin the submodule\n")
@@ -154,7 +157,7 @@ func (s *states) handlers() map[string]func() params {
 		},
 		"a repository whose main contains a commit": func() params {
 			n := s.named(contentFiles, true)
-			repo := s.env.Deps.Repos.Open(n.id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, n.id)
 			next := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nOne more line.\n"}), nil,
 				"docs(contract-1): one more line\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", next)
@@ -164,7 +167,7 @@ func (s *states) handlers() map[string]func() params {
 		// sha answers 409 ref-moved (qits-3585).
 		"a repository whose main moved on": func() params {
 			n := s.named(contentFiles, true)
-			repo := s.env.Deps.Repos.Open(n.id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, n.id)
 			next := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nAnother writer's line.\n"}), nil,
 				"docs(contract-1): another writer's line\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", next)
@@ -172,7 +175,7 @@ func (s *states) handlers() map[string]func() params {
 		},
 		"a repository with a side branch": func() params {
 			n := s.named(contentFiles, true)
-			testkit.SetRef(s.t, s.env.Deps.Repos.Open(n.id), "refs/heads/"+sideBranch, n.commit)
+			testkit.SetRef(s.t, testkit.Repo(s.t, s.env.Deps.Repos, n.id), "refs/heads/"+sideBranch, n.commit)
 			return n.with(params{"branch": sideBranch})
 		},
 		"a repository without the given branch": func() params {
@@ -194,7 +197,7 @@ func (s *states) handlers() map[string]func() params {
 			main := s.diverge(n,
 				map[string]string{"pom.xml": "<project>\n  <version>1.0.1</version>\n</project>\n"},
 				map[string]string{"pom.xml": "<project>\n  <version>1.1.0</version>\n</project>\n", "src/Feature.java": "class Feature {}\n"})
-			repo := s.env.Deps.Repos.Open(n.id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, n.id)
 			next := testkit.Commit(s.t, repo, main, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nAnother writer's line.\n"}), nil,
 				"docs(contract-1): another writer's line\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", next)
@@ -213,7 +216,7 @@ func (s *states) handlers() map[string]func() params {
 		},
 		"a repository with the release tag": func() params {
 			n := s.named(contentFiles, true)
-			testkit.SetRef(s.t, s.env.Deps.Repos.Open(n.id), "refs/tags/"+releaseTag, n.commit)
+			testkit.SetRef(s.t, testkit.Repo(s.t, s.env.Deps.Repos, n.id), "refs/tags/"+releaseTag, n.commit)
 			return n.with(params{"sha": n.commit})
 		},
 		"a repository declaring its deployments": func() params {
@@ -274,7 +277,7 @@ func (s *states) handlers() map[string]func() params {
 			ci := s.seeded(ciID, "# CI\n")
 			pushed := s.seeded(releaseID, "# Release\n")
 			release := pushed
-			repo := s.env.Deps.Repos.Open(releaseID)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, releaseID)
 			for i := range 3 {
 				release = testkit.Commit(s.t, repo, release, testkit.Text(map[string]string{"CHANGES.md": strings.Repeat("- change\n", i+1)}), nil,
 					fmt.Sprintf("feat(contract-%d): change\n", i+1))
@@ -283,7 +286,7 @@ func (s *states) handlers() map[string]func() params {
 			const releasePath = "components/qits-release/qits-release-service"
 			modules := gitmodules + "[submodule \"qits-release-service\"]\n\tpath = " + releasePath + "\n\turl = ../qits-release-service.git\n"
 			s.create(wrapperID)
-			w := s.env.Deps.Repos.Open(wrapperID)
+			w := testkit.Repo(s.t, s.env.Deps.Repos, wrapperID)
 			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": modules}),
 				map[string]string{submodulePath: ci, releasePath: release}, "feat(contract-1): pin the components\n")
 			testkit.SetRef(s.t, w, "refs/heads/main", wc)
@@ -313,12 +316,12 @@ func (s *states) handlers() map[string]func() params {
 		"a project with a wrapper repository": func() params {
 			project, wrapperID, ciID, oldID, adoptID := uuid(), uuid(), uuid(), uuid(), uuid()
 			s.create(ciID)
-			ci := s.env.Deps.Repos.Open(ciID)
+			ci := testkit.Repo(s.t, s.env.Deps.Repos, ciID)
 			c := testkit.Commit(s.t, ci, "", testkit.Text(map[string]string{"README.md": "# CI\n",
 				".config/qits/repository.yml": "repository:\n  archetype: SERVICE\n"}), nil, "feat(contract-1): seed\n")
 			testkit.SetRef(s.t, ci, "refs/heads/main", c)
 			s.create(wrapperID)
-			w := s.env.Deps.Repos.Open(wrapperID)
+			w := testkit.Repo(s.t, s.env.Deps.Repos, wrapperID)
 			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": gitmodules}), map[string]string{submodulePath: c},
 				"feat(contract-1): pin the submodule\n")
 			testkit.SetRef(s.t, w, "refs/heads/main", wc)
@@ -347,14 +350,14 @@ func (s *states) handlers() map[string]func() params {
 		"a project with a frontend repository": func() params {
 			project, wrapperID, frontendID := uuid(), uuid(), uuid()
 			s.create(frontendID)
-			fe := s.env.Deps.Repos.Open(frontendID)
+			fe := testkit.Repo(s.t, s.env.Deps.Repos, frontendID)
 			c := testkit.Commit(s.t, fe, "", testkit.Text(map[string]string{"README.md": "# Frontend\n",
 				".config/qits/repository.yml": "repository:\n  archetype: FRONTEND\n"}), nil, "feat(contract-1): seed\n")
 			testkit.SetRef(s.t, fe, "refs/heads/main", c)
 			const frontendPath = "components/contract/contract-frontend"
 			modules := "[submodule \"contract-frontend\"]\n\tpath = " + frontendPath + "\n\turl = ../contract-frontend.git\n"
 			s.create(wrapperID)
-			w := s.env.Deps.Repos.Open(wrapperID)
+			w := testkit.Repo(s.t, s.env.Deps.Repos, wrapperID)
 			wc := testkit.Commit(s.t, w, "", testkit.Text(map[string]string{".gitmodules": modules}), map[string]string{frontendPath: c},
 				"feat(contract-1): pin the frontend\n")
 			testkit.SetRef(s.t, w, "refs/heads/main", wc)
@@ -384,7 +387,7 @@ func (s *states) handlers() map[string]func() params {
 		"a repository with a branch a person may delete": func() params {
 			project, id := uuid(), uuid()
 			s.create(id)
-			r := s.env.Deps.Repos.Open(id)
+			r := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			c := testkit.Commit(s.t, r, "", testkit.Text(map[string]string{"README.md": "# Contract repository\n"}), nil, "feat(contract-1): seed\n")
 			testkit.SetRef(s.t, r, "refs/heads/main", c)
 			testkit.SetRef(s.t, r, "refs/heads/"+foldBranch, c)
@@ -401,7 +404,7 @@ func (s *states) handlers() map[string]func() params {
 		"a repository with a backup twin": func() params {
 			project, id := uuid(), uuid()
 			s.create(id)
-			r := s.env.Deps.Repos.Open(id)
+			r := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			c := testkit.Commit(s.t, r, "", testkit.Text(map[string]string{"README.md": "# Contract repository\n"}), nil, "feat(contract-1): seed\n")
 			testkit.SetRef(s.t, r, "refs/heads/main", c)
 			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
@@ -426,7 +429,7 @@ func (s *states) handlers() map[string]func() params {
 				s.t.Fatal(err)
 			}
 			s.create(id)
-			r := s.env.Deps.Repos.Open(id)
+			r := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			testkit.SetRef(s.t, r, "refs/heads/main", testkit.Commit(s.t, r, "", testkit.Text(map[string]string{"README.md": "# Contract repository\n"}),
 				nil, "feat(contract-1): seed\n"))
 			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
@@ -451,7 +454,7 @@ func (s *states) handlers() map[string]func() params {
 			} {
 				id := uuid()
 				s.create(id)
-				repo := s.env.Deps.Repos.Open(id)
+				repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 				testkit.SetRef(s.t, repo, "refs/heads/main", testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{".config/qits/repository.yml": "repository:\n  archetype: SERVICE\n"}),
 					nil, "feat(contract-1): seed\n"))
 				if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
@@ -467,7 +470,7 @@ func (s *states) handlers() map[string]func() params {
 		"a repository with release tags": func() params {
 			project, id := uuid(), uuid()
 			s.create(id)
-			r := s.env.Deps.Repos.Open(id)
+			r := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			c := ""
 			for i := 1; i <= 7; i++ {
 				c = testkit.Commit(s.t, r, c, testkit.Text(map[string]string{"README.md": fmt.Sprintf("# Release %d\n", i)}), nil,
@@ -494,7 +497,7 @@ func (s *states) handlers() map[string]func() params {
 		"a repository with a pact file history": func() params {
 			id := uuid()
 			s.create(id)
-			repo := s.env.Deps.Repos.Open(id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			root := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{"README.md": "# Contract app\n"}), nil, "feat(contract-1): seed\n")
 			first := testkit.Commit(s.t, repo, root, testkit.Text(map[string]string{pactPath: pactFile("listThings")}), nil,
 				"feat(contract-2): list the things\n")
@@ -505,7 +508,7 @@ func (s *states) handlers() map[string]func() params {
 		},
 		"a repository with a branch off main": func() params {
 			n := s.named(contentFiles, true)
-			repo := s.env.Deps.Repos.Open(n.id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, n.id)
 			main := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{"README.md": "# Contract repository\n\nOn main.\n"}), nil,
 				"fix(contract-1): main\n")
 			first := testkit.Commit(s.t, repo, n.commit, testkit.Text(map[string]string{
@@ -527,7 +530,7 @@ func (s *states) handlers() map[string]func() params {
 		"a wrapper repository moving a submodule": func() params {
 			project, wrapperID, subID := uuid(), uuid(), uuid()
 			s.create(subID)
-			sub := s.env.Deps.Repos.Open(subID)
+			sub := testkit.Repo(s.t, s.env.Deps.Repos, subID)
 			s1 := testkit.Commit(s.t, sub, "", testkit.Text(map[string]string{"README.md": "# CI\n"}), nil, "feat(contract-1): one\n")
 			s2 := testkit.Commit(s.t, sub, s1, testkit.Text(map[string]string{"README.md": "# CI\n\nTwo.\n", "src/Two.java": "class Two {}\n"}), nil,
 				"feat(contract-2): two\n")
@@ -536,7 +539,7 @@ func (s *states) handlers() map[string]func() params {
 				s.t.Fatal(err)
 			}
 			s.create(wrapperID)
-			wrapper := s.env.Deps.Repos.Open(wrapperID)
+			wrapper := testkit.Repo(s.t, s.env.Deps.Repos, wrapperID)
 			w1 := testkit.Commit(s.t, wrapper, "", testkit.Text(map[string]string{".gitmodules": gitmodules}), map[string]string{submodulePath: s1},
 				"feat(contract-1): pin the submodule\n")
 			w2 := testkit.Commit(s.t, wrapper, w1, nil, map[string]string{submodulePath: s2}, "feat(contract-2): move the submodule\n")
@@ -551,7 +554,7 @@ func (s *states) handlers() map[string]func() params {
 			files[imagePath] = png
 			id, project := uuid(), uuid()
 			s.create(id)
-			repo := s.env.Deps.Repos.Open(id)
+			repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 			c := testkit.Commit(s.t, repo, "", files, nil, "docs(contract-1): add the screenshot\n")
 			testkit.SetRef(s.t, repo, "refs/heads/main", c)
 			s.name(project, id)
@@ -627,7 +630,7 @@ func pactFile(ops ...string) string {
 // seeded makes the bare id with one commit on main, and answers it.
 func (s *states) seeded(id, readme string) string {
 	s.create(id)
-	repo := s.env.Deps.Repos.Open(id)
+	repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 	c := testkit.Commit(s.t, repo, "", testkit.Text(map[string]string{"README.md": readme}), nil, "feat(contract-1): seed\n")
 	testkit.SetRef(s.t, repo, "refs/heads/main", c)
 	return c
@@ -657,7 +660,7 @@ func (s *states) backedUp(id, sha, failed string, unsynced int32) {
 func (s *states) named(files map[string]string, register bool) named {
 	id, project := uuid(), uuid()
 	s.create(id)
-	repo := s.env.Deps.Repos.Open(id)
+	repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 	c := testkit.Commit(s.t, repo, "", testkit.Text(files), nil, "feat(contract-1): seed the contract repository\n")
 	testkit.SetRef(s.t, repo, "refs/heads/main", c)
 	if register {
@@ -669,7 +672,7 @@ func (s *states) named(files map[string]string, register bool) named {
 // diverge moves main and the fold branch apart from n's commit; it answers
 // main's new tip.
 func (s *states) diverge(n named, onMain, onBranch map[string]string) string {
-	repo := s.env.Deps.Repos.Open(n.id)
+	repo := testkit.Repo(s.t, s.env.Deps.Repos, n.id)
 	main := testkit.Commit(s.t, repo, n.commit, testkit.Text(onMain), nil, "fix(contract-1): main\n")
 	branch := testkit.Commit(s.t, repo, n.commit, testkit.Text(onBranch), nil, "feat(contract-1): branch\n")
 	testkit.SetRef(s.t, repo, "refs/heads/main", main)
@@ -679,14 +682,14 @@ func (s *states) diverge(n named, onMain, onBranch map[string]string) string {
 
 func (s *states) seed(id string) string {
 	s.create(id)
-	repo := s.env.Deps.Repos.Open(id)
+	repo := testkit.Repo(s.t, s.env.Deps.Repos, id)
 	c := testkit.Commit(s.t, repo, "", testkit.Text(locFiles), nil, "feat(contract-1): seed the contract repository\n")
 	testkit.SetRef(s.t, repo, "refs/heads/main", c)
 	return c
 }
 
 func (s *states) count(id, commit string) {
-	payload, err := loc.Count(context.Background(), s.env.Deps.Repos.Open(id), commit)
+	payload, err := loc.Count(context.Background(), testkit.Repo(s.t, s.env.Deps.Repos, id), commit)
 	if err != nil {
 		s.t.Fatal(err)
 	}

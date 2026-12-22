@@ -118,7 +118,11 @@ func (ix *Indexer) index(k Key) {
 	if _, ok := ix.Store.Find(ctx, k.RepositoryID, k.CommitSHA); ok {
 		return // a push or a reader got here first
 	}
-	repo := ix.Repos.Open(k.RepositoryID)
+	repo, err := ix.Repos.Open(k.RepositoryID)
+	if err != nil {
+		ix.Log.Warn("could not count lines; the first read will", "repository", k.RepositoryID, "commit", k.CommitSHA, "error", err)
+		return
+	}
 	if repo == nil {
 		return // deleted since; nothing to count
 	}

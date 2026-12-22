@@ -256,7 +256,7 @@ func TestABoundTokenOnTheStorageScheme(t *testing.T) {
 		}
 		refused(t, c.method+" "+c.path, res.StatusCode, body)
 	}
-	if !f.Deps.Repos.Exists(repoID) {
+	if testkit.Repo(t, f.Deps.Repos, repoID) == nil {
 		t.Fatal("the refused DELETE removed the repository")
 	}
 }

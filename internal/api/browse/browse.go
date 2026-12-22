@@ -124,9 +124,8 @@ func (a *api) open(w http.ResponseWriter, r *http.Request, what string) *opened 
 }
 
 func (a *api) openRev(w http.ResponseWriter, r *http.Request, id, rev, what string) *opened {
-	repo := a.d.Repos.Open(id)
+	repo := a.bare(w, id, what)
 	if repo == nil {
-		notFound(w, noSuchRepository)
 		return nil
 	}
 	o := &opened{repo: repo, rev: rev, asked: rev}
@@ -139,6 +138,19 @@ func (a *api) openRev(w http.ResponseWriter, r *http.Request, id, rev, what stri
 		o.rev = branch
 	}
 	return o
+}
+
+// bare opens repository id. It answers the request and returns nil when there
+// is none (404) or its directory cannot be read (500).
+func (a *api) bare(w http.ResponseWriter, id, what string) *gitrepo.Repo {
+	repo, err := a.d.Repos.Open(id)
+	switch {
+	case err != nil:
+		a.d.Fail(w, what, err)
+	case repo == nil:
+		notFound(w, noSuchRepository)
+	}
+	return repo
 }
 
 // commit resolves the opened rev to its commit. It answers no-such-rev

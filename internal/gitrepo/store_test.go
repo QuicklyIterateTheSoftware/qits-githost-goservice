@@ -76,8 +76,10 @@ func TestNewStoreFailsWhereNoDirectoryCanBe(t *testing.T) {
 func TestCreateOpenListDelete(t *testing.T) {
 	ctx := context.Background()
 	s, _, _ := seeded(t)
-	if s.Open("not an id") != nil || s.Open("absent") != nil {
-		t.Fatal("opened what is not there")
+	for _, id := range []string{"not an id", "absent"} {
+		if repo, err := s.Open(id); repo != nil || err != nil {
+			t.Fatalf("opened %q: %v %v", id, repo, err)
+		}
 	}
 	if _, err := s.Create(ctx, "-bad", "main"); err == nil {
 		t.Fatal("created a bad id")
@@ -98,8 +100,11 @@ func TestCreateOpenListDelete(t *testing.T) {
 		t.Fatalf("list %v %v", ids, err)
 	}
 	gone, err := s.Delete("r0")
-	if !gone || err != nil || s.Exists("r0") {
+	if !gone || err != nil {
 		t.Fatalf("delete %v %v", gone, err)
+	}
+	if there, err := s.Exists("r0"); there || err != nil {
+		t.Fatalf("deleted, and there: %v %v", there, err)
 	}
 	if gone, err := s.Delete("r0"); gone || err != nil {
 		t.Fatalf("second delete %v %v", gone, err)
@@ -107,6 +112,69 @@ func TestCreateOpenListDelete(t *testing.T) {
 	os.RemoveAll(s.Root)
 	if _, err := s.List(); err == nil {
 		t.Fatal("listed a missing root")
+	}
+}
+
+// Only a store that is there and does not hold the repository says that there
+// is none. Each fault here fails for root too.
+func TestAnUnreadableRepositoryIsNotAbsent(t *testing.T) {
+	ctx := context.Background()
+	remove := func(part string) func(*testing.T, *Store, *Repo) {
+		return func(t *testing.T, _ *Store, r *Repo) {
+			if err := os.RemoveAll(filepath.Join(r.Dir, part)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	replace := func(path func(*Store, *Repo) string, with func(path string) error) func(*testing.T, *Store, *Repo) {
+		return func(t *testing.T, s *Store, r *Repo) {
+			if err := os.RemoveAll(path(s, r)); err != nil {
+				t.Fatal(err)
+			}
+			if err := with(path(s, r)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	dir := func(_ *Store, r *Repo) string { return r.Dir }
+	head := func(_ *Store, r *Repo) string { return filepath.Join(r.Dir, "HEAD") }
+	root := func(s *Store, _ *Repo) string { return s.Root }
+	loop := func(path string) error { return os.Symlink(path, path) }
+	text := func(content string) func(string) error {
+		return func(path string) error { return os.WriteFile(path, []byte(content), 0o644) }
+	}
+	for name, broken := range map[string]func(*testing.T, *Store, *Repo){
+		"the directory cannot be read": replace(dir, loop),
+		"the directory is a file":      replace(dir, text("")),
+		"the directory is elsewhere":   replace(dir, func(path string) error { return os.Symlink("/no/such/volume", path) }),
+		"the directory is empty":       replace(dir, func(path string) error { return os.Mkdir(path, 0o750) }),
+		"no HEAD":                      remove("HEAD"),
+		"HEAD cannot be read":          replace(head, func(path string) error { return os.Mkdir(path, 0o750) }),
+		"HEAD is empty":                replace(head, text("")),
+		"HEAD is garbage":              replace(head, text("garbage\n")),
+		"no objects":                   remove("objects"),
+		"no refs":                      remove("refs"),
+		"the store is not there":       replace(root, func(string) error { return nil }),
+		"the store cannot be read":     replace(root, loop),
+		"the store is a file":          replace(root, text("")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, r, _ := seeded(t)
+			broken(t, s, r)
+			repo, err := s.Open("r1")
+			if repo != nil || !errors.Is(err, ErrUnreadable) || !strings.Contains(err.Error(), "repository r1 cannot be read: ") {
+				t.Fatalf("open: %v %v", repo, err)
+			}
+			if there, err := s.Exists("r1"); there || !errors.Is(err, ErrUnreadable) {
+				t.Fatalf("exists: %v %v", there, err)
+			}
+			if gone, err := s.Delete("r1"); gone || !errors.Is(err, ErrUnreadable) {
+				t.Fatalf("delete: %v %v", gone, err)
+			}
+			if _, err := s.Create(ctx, "r1", "main"); !errors.Is(err, ErrUnreadable) {
+				t.Fatalf("create: %v", err)
+			}
+		})
 	}
 }
 

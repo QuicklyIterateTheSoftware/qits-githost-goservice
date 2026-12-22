@@ -58,11 +58,7 @@ func (a *api) repository(w http.ResponseWriter, r *http.Request) *gitrepo.Repo {
 		badRequest(w, "repoId must match "+gitrepo.IDPattern)
 		return nil
 	}
-	repo := a.d.Repos.Open(id)
-	if repo == nil {
-		notFound(w, noSuchRepository)
-	}
-	return repo
+	return a.bare(w, id, "open the repository")
 }
 
 // mainBranch is the repository row's main branch, else the branch HEAD

@@ -105,12 +105,16 @@ func (d *Deps) repositoryOf(ctx context.Context, project, ref string) (string, e
 // repositoryNamed is the one repository of all projects with this name. An
 // id that is no UUID stays the id it is.
 func (d *Deps) repositoryNamed(ctx context.Context, ref string) (string, error) {
-	if d.Repos.Open(ref) != nil {
+	repo, unreadable := d.Repos.Open(ref)
+	if repo != nil {
 		return ref, nil
 	}
 	q := d.Queries()
 	if _, err := q.GetRepository(ctx, ref); !errors.Is(err, pgx.ErrNoRows) {
 		return ref, err
+	}
+	if unreadable != nil {
+		return "", unreadable // it may be this id, so it is no other's name
 	}
 	found, err := q.RepositoriesNamed(ctx, ref)
 	if err != nil {

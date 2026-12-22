@@ -269,9 +269,8 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, "read a repository row", err)
 		return
 	}
-	repo := a.d.Repos.Open(id)
+	repo := a.bare(w, id, "This host holds no repository "+id+"; nothing to adopt.")
 	if repo == nil {
-		fail(w, http.StatusNotFound, "no-such-repository", "This host holds no repository "+id+"; nothing to adopt.")
 		return
 	}
 	head, err := repo.DefaultBranch(ctx)
@@ -512,9 +511,8 @@ func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "branch must be a branch name")
 		return
 	}
-	repo := a.d.Repos.Open(rep.ID)
+	repo := a.bare(w, rep.ID, "This host holds no repository "+rep.ID+".")
 	if repo == nil {
-		fail(w, http.StatusNotFound, "no-such-repository", "This host holds no repository "+rep.ID+".")
 		return
 	}
 	tip, err := wrapper.Tip(ctx, repo, *body.Branch)
@@ -629,9 +627,9 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 // hasHistory reports whether repository id's bare holds at least one ref.
 // No bare is no history.
 func (a *api) hasHistory(ctx context.Context, id string) (bool, error) {
-	repo := a.d.Repos.Open(id)
-	if repo == nil {
-		return false, nil
+	repo, err := a.d.Repos.Open(id)
+	if err != nil || repo == nil {
+		return false, err
 	}
 	out, err := repo.ForEachRef(ctx, "--count=1", "--format=%(refname)")
 	if err != nil {

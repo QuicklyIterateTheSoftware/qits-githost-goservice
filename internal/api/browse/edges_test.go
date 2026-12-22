@@ -9,13 +9,14 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
 // object writes a raw object of kind into repository id, unchecked, and
 // returns its id: how a test builds a repository a disk fault left broken.
 func (f *fixture) object(t *testing.T, id, kind, content string) string {
 	t.Helper()
-	out, err := f.Deps.Repos.Open(id).Run(context.Background(), strings.NewReader(content),
+	out, err := testkit.Repo(t, f.Deps.Repos, id).Run(context.Background(), strings.NewReader(content),
 		"hash-object", "-w", "--literally", "-t", kind, "--stdin")
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +27,7 @@ func (f *fixture) object(t *testing.T, id, kind, content string) string {
 // rawGit runs git in repository id and fails the test on an error.
 func (f *fixture) rawGit(t *testing.T, id string, stdin string, args ...string) string {
 	t.Helper()
-	out, err := f.Deps.Repos.Open(id).Run(context.Background(), strings.NewReader(stdin), args...)
+	out, err := testkit.Repo(t, f.Deps.Repos, id).Run(context.Background(), strings.NewReader(stdin), args...)
 	if err != nil {
 		t.Fatal(err)
 	}

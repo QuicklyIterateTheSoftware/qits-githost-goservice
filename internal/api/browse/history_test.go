@@ -39,7 +39,7 @@ func (f *fixture) history(t *testing.T) *history {
 	t.Helper()
 	id := newID()
 	f.create(t, id)
-	return &history{t: t, repo: f.Deps.Repos.Open(id)}
+	return &history{t: t, repo: testkit.Repo(t, f.Deps.Repos, id)}
 }
 
 func (h *history) git(stdin []byte, env []string, args ...string) string {

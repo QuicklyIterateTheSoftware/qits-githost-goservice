@@ -112,7 +112,7 @@ func TestTheNameIndexUnavailable(t *testing.T) {
 		t.Errorf("put names: %d", res.StatusCode)
 	}
 	// The repository goes even when its names cannot be forgotten.
-	if res, _ := f.Request(t, "DELETE", "/git/"+repoID, f.storage, ""); res.StatusCode != 204 || f.Deps.Repos.Exists(repoID) {
+	if res, _ := f.Request(t, "DELETE", "/git/"+repoID, f.storage, ""); res.StatusCode != 204 || testkit.Repo(t, f.Deps.Repos, repoID) != nil {
 		t.Errorf("delete: %d", res.StatusCode)
 	}
 }
@@ -148,7 +148,7 @@ func TestARepositoryNamedBlob(t *testing.T) {
 func TestContentReadRefusalsAndFaults(t *testing.T) {
 	f := start(t, nil)
 	f.provision(t)
-	repo := f.Deps.Repos.Open(repoID)
+	repo := testkit.Repo(t, f.Deps.Repos, repoID)
 	files := map[string][]byte{
 		"big.bin":    make([]byte, server.MaxBlobBytes+1),
 		"dir/a.txt":  []byte("a\n"),

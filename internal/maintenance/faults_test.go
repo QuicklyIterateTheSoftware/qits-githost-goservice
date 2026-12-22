@@ -93,6 +93,12 @@ func TestRepackFailures(t *testing.T) {
 	if err := (&Repacker{Store: s}).Repack(ctx, "gone"); err != nil {
 		t.Fatalf("a missing repository: %v", err)
 	}
+	if err := os.Symlink(s.Path("loop"), s.Path("loop")); err != nil {
+		t.Fatal(err)
+	}
+	if err := (&Repacker{Store: s}).Repack(ctx, "loop"); !errors.Is(err, gitrepo.ErrUnreadable) {
+		t.Fatalf("an unreadable repository: %v", err)
+	}
 	// The lock cannot be asked: the repository is marked for later.
 	r := &Repacker{Store: s, Debounce: time.Hour, Lock: func(context.Context) (func(), bool, error) {
 		return nil, false, errors.New("database down")
@@ -120,7 +126,13 @@ func TestLooseWithoutAnAnswer(t *testing.T) {
 		s := &gitrepo.Store{Root: t.TempDir(), Git: fakeGit(t, body)}
 		os.MkdirAll(s.Path("r1"), 0o755)
 		os.WriteFile(filepath.Join(s.Path("r1"), "HEAD"), []byte("ref: refs/heads/main\n"), 0o644)
-		if n := loose(s.Open("r1")); n != 0 {
+		os.MkdirAll(filepath.Join(s.Path("r1"), "objects"), 0o755)
+		os.MkdirAll(filepath.Join(s.Path("r1"), "refs"), 0o755)
+		repo, err := s.Open("r1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := loose(repo); n != 0 {
 			t.Errorf("%q: %d", body, n)
 		}
 	}

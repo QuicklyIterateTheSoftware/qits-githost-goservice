@@ -177,7 +177,12 @@ func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun 
 // read reads a repository's tags, the gitlinks its main pins and its
 // release tags in flight: those its main does not hold yet.
 func (c *Collector) read(ctx context.Context, x *row) (Read, map[string]bool, error) {
-	if x.bare = c.Repos.Open(x.repo.ID); x.bare == nil {
+	bare, err := c.Repos.Open(x.repo.ID)
+	if err != nil {
+		c.Log.Error("tag collection could not read a repository", "repository", x.repo.ID, "error", err)
+		return Read{}, nil, gitrepo.ErrUnreadable
+	}
+	if x.bare = bare; x.bare == nil {
 		return Read{}, nil, fmt.Errorf("the git host holds no repository %s", x.repo.ID)
 	}
 	if !gitrepo.BranchName(x.branch) {

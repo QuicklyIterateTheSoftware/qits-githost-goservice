@@ -127,7 +127,10 @@ func (g *gitlinkRule) decideOrDecline(ctx context.Context, path string, ours, th
 	if siblingID == "" {
 		return nil, "'" + name + "' names no repository of this project", nil
 	}
-	repo := g.d.Repos.Open(siblingID)
+	repo, err := g.d.Repos.Open(siblingID)
+	if err != nil {
+		return nil, "", err
+	}
 	if repo == nil {
 		return nil, "'" + name + "' names no repository this host holds", nil
 	}

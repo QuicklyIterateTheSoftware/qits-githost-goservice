@@ -174,7 +174,7 @@ type restored struct {
 // refsOf lists a bare's refs, ref -> sha.
 func refsOf(t *testing.T, k *restoreKit, id string) map[string]string {
 	t.Helper()
-	out, err := k.env.Deps.Repos.Open(id).ForEachRef(context.Background(), "--format=%(refname) %(objectname)")
+	out, err := testkit.Repo(t, k.env.Deps.Repos, id).ForEachRef(context.Background(), "--format=%(refname) %(objectname)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func (k *restoreKit) bares(t *testing.T) int {
 func TestRestoreBringsADeletedRepositoryBackIntoTheArchive(t *testing.T) {
 	k := startRestore(t, true)
 	want := k.twin(t, "qits-maintenance-service", "main")
-	wrapperTip, _ := wrapper.Tip(context.Background(), k.env.Deps.Repos.Open(restoreWrapperID), "main")
+	wrapperTip, _ := wrapper.Tip(context.Background(), testkit.Repo(t, k.env.Deps.Repos, restoreWrapperID), "main")
 	k.env.Bus.Take()
 
 	got := k.post(t, k.admin, `{"name":"qits-maintenance-service","component":"qits-maintenance","archetype":"service"}`, http.StatusCreated, "")
@@ -222,7 +222,7 @@ func TestRestoreBringsADeletedRepositoryBackIntoTheArchive(t *testing.T) {
 			}
 		}
 	}
-	if head, _ := k.env.Deps.Repos.Open(rep.ID).DefaultBranch(context.Background()); head != "main" {
+	if head, _ := testkit.Repo(t, k.env.Deps.Repos, rep.ID).DefaultBranch(context.Background()); head != "main" {
 		t.Fatalf("HEAD names %q", head)
 	}
 	if len(k.renamer.calls) != 1 || k.renamer.calls[0] != forgeHost+"org/qits-maintenance-service.git -> archived_qits-maintenance-service" {
@@ -239,7 +239,7 @@ func TestRestoreBringsADeletedRepositoryBackIntoTheArchive(t *testing.T) {
 		payload["newName"] != "archived_qits-maintenance-service" || !strings.HasSuffix(payload["archivedAt"].(string), "Z") || len(payload) != 5 {
 		t.Fatalf("RepositoryArchived payload: %v", payload)
 	}
-	if tip, _ := wrapper.Tip(context.Background(), k.env.Deps.Repos.Open(restoreWrapperID), "main"); tip != wrapperTip {
+	if tip, _ := wrapper.Tip(context.Background(), testkit.Repo(t, k.env.Deps.Repos, restoreWrapperID), "main"); tip != wrapperTip {
 		t.Fatal("the wrapper moved")
 	}
 	if id, ok, _ := k.env.Deps.Names.Resolve(context.Background(), project, "archived_qits-maintenance-service"); !ok || id != rep.ID {
@@ -269,7 +269,7 @@ func TestRestoreFindsATwinAlreadyRenamed(t *testing.T) {
 		*rep.BackupURL != forgeHost+"org/archived_qits-egress-service.git" {
 		t.Fatalf("restored row: %s", got.raw)
 	}
-	if head, _ := k.env.Deps.Repos.Open(rep.ID).DefaultBranch(context.Background()); head != "trunk" {
+	if head, _ := testkit.Repo(t, k.env.Deps.Repos, rep.ID).DefaultBranch(context.Background()); head != "trunk" {
 		t.Fatalf("HEAD names %q", head)
 	}
 	if len(k.twins.urls) < 2 || k.twins.urls[0] != forgeHost+"org/qits-egress-service.git" || k.twins.urls[1] != forgeHost+"org/archived_qits-egress-service.git" {

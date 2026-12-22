@@ -30,6 +30,10 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 			if !g.reach(w, r, o) {
 				return true
 			}
+			if o.fault != nil {
+				g.d.Fail(w, "git-"+segs[2], o.fault)
+				return true
+			}
 			rev, path := unescape(segs[3]), tail(segs[4:])
 			if segs[2] == "blob" {
 				g.blob(w, r, o.repo, rev, path)
@@ -55,6 +59,10 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 			}
 			if o == nil {
 				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if o.fault != nil {
+				g.d.Fail(w, "git-"+segs[1], o.fault)
 				return
 			}
 			if blob {

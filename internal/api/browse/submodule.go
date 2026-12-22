@@ -232,7 +232,10 @@ func (a *api) submoduleTarget(ctx context.Context, c *change, path string) (subm
 		return t, nil
 	}
 	t.repositoryID = &id
-	t.sibling = a.d.Repos.Open(id)
+	t.sibling, err = a.d.Repos.Open(id)
+	if err != nil {
+		a.d.Log.Warn("could not read the submodule", "repository", id, "error", err)
+	}
 	if t.sibling == nil {
 		t.detail = "Could not read " + name
 		return t, nil

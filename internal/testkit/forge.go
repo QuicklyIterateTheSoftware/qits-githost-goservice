@@ -108,7 +108,7 @@ func (f *Forge) Repo(t testing.TB, path string) *gitrepo.Repo {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := s.Open(strings.TrimSuffix(name, ".git"))
+	r := Repo(t, s, strings.TrimSuffix(name, ".git"))
 	if r == nil {
 		t.Fatalf("the forge holds no %s", path)
 	}

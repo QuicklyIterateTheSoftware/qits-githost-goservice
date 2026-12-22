@@ -118,7 +118,7 @@ func (w *work) push(id string, refs ...string) {
 // git runs git in the bare repository itself.
 func (f *fixture) git(id string, args ...string) string {
 	f.t.Helper()
-	out, err := f.Deps.Repos.Open(id).Run(context.Background(), nil, args...)
+	out, err := testkit.Repo(f.t, f.Deps.Repos, id).Run(context.Background(), nil, args...)
 	if err != nil {
 		f.t.Fatalf("git %v: %v", args, err)
 	}

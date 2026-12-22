@@ -90,7 +90,11 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		if named != nil && !named[id] {
 			continue
 		}
-		repo := a.d.Repos.Open(id)
+		repo, err := a.d.Repos.Open(id)
+		if err != nil {
+			a.d.Fail(w, what, err)
+			return
+		}
 		if repo == nil {
 			continue // deleted since the listing
 		}

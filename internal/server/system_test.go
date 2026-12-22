@@ -75,7 +75,7 @@ func TestQitsSystemUsesEveryAPI(t *testing.T) {
 	if res, _ := f.Request(t, "DELETE", "/git/"+repoID, sync, ""); res.StatusCode != 204 {
 		t.Errorf("DELETE: %d", res.StatusCode)
 	}
-	if f.Deps.Repos.Exists(repoID) {
+	if testkit.Repo(t, f.Deps.Repos, repoID) != nil {
 		t.Fatal("the repository is still there")
 	}
 }

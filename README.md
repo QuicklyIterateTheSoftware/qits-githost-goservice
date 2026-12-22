@@ -33,6 +33,12 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 
 The behaviour of each route is the Java githost's; its README is the long form.
 
+**Missing or unreadable** (qits-4667). 404 `no-such-repository` means that this host knows it has no
+such repository: no row, or no `<id>.git` in a storage root that is there. Consumers act on it. A
+directory that cannot be read (an I/O or permission error, no storage root, a directory that is no
+git repository) is 500 with an empty body on every route that opens it; the log names the repository
+and the cause (`gitrepo.Store.Open`, `ErrUnreadable`).
+
 ## Repository rows
 
 Everything qits-projects kept about a repository moved here (epic qits-3368). The row

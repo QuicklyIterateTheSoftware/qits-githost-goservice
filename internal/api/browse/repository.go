@@ -67,9 +67,8 @@ func (a *api) describe(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "repoId must match "+gitrepo.IDPattern)
 		return
 	}
-	repo := a.d.Repos.Open(id)
+	repo := a.bare(w, id, "describe repository")
 	if repo == nil {
-		notFound(w, noSuchRepository)
 		return
 	}
 	ctx := r.Context()
@@ -124,9 +123,8 @@ func (a *api) tags(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	repo := a.d.Repos.Open(id)
+	repo := a.bare(w, id, "list tags")
 	if repo == nil {
-		notFound(w, noSuchRepository)
 		return
 	}
 	tags, err := readTags(r.Context(), repo)

@@ -121,7 +121,11 @@ func TestPushesAreDebouncedAndTheSweepFindsUnpackedRepositories(t *testing.T) {
 	// The sweep at start repacks both; then three quick pushes make one more.
 	go r.Run(ctx)
 	waitFor(t, func() bool { mu.Lock(); defer mu.Unlock(); return done["swept"] == 1 && done["pushed"] == 1 })
-	commits(t, s.Open("pushed"), 1, "")
+	pushed, err := s.Open("pushed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits(t, pushed, 1, "")
 	for i := 0; i < 3; i++ {
 		r.Pushed("pushed", nil)
 		time.Sleep(50 * time.Millisecond)

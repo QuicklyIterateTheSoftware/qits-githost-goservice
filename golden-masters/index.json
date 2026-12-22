@@ -2425,6 +2425,32 @@
       ]
     },
     {
+      "name": "no project with the given id",
+      "slug": "no-project-with-the-given-id",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteProjectRepositories",
+          "method": "DELETE",
+          "path": "/githost/api/projects/{projectId}/repositories",
+          "body": {
+            "confirm": "contract"
+          },
+          "status": 404,
+          "file": "no-project-with-the-given-id/deleteProjectRepositories.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "no repository with the given id",
       "slug": "no-repository-with-the-given-id",
       "params": {
@@ -2514,6 +2540,32 @@
           "path": "/git/{repositoryId}/names",
           "status": 404,
           "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "getRepositoryRecord",
+          "method": "GET",
+          "path": "/githost/api/repository-records/{repositoryId}",
+          "status": 404,
+          "file": "no-repository-with-the-given-id/getRepositoryRecord.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "listRepositoryBranches",
+          "method": "GET",
+          "path": "/githost/api/repositories/{repositoryId}/branches",
+          "status": 404,
+          "file": "no-repository-with-the-given-id/listRepositoryBranches.json",
           "frozen": {
             "ids": [],
             "instants": [],

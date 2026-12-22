@@ -171,7 +171,7 @@ func (f *fx) bare(t *testing.T, id string) (main string) {
 
 func (f *fx) repository(t *testing.T) *gitrepo.Repo {
 	t.Helper()
-	r := f.repos.Open(repoID)
+	r := testkit.Repo(t, f.repos, repoID)
 	if r == nil {
 		t.Fatal("no bare")
 	}
@@ -358,6 +358,14 @@ func TestBackupFailures(t *testing.T) {
 		if b := f.lastBackup(t); b == nil || b.Outcome != forge.Failed {
 			t.Fatalf("%+v", b)
 		}
+	})
+	t.Run("unreadable directory", func(t *testing.T) {
+		f := setup(t)
+		f.bare(t, repoID)
+		f.row(t, repoID, f.twin, "main")
+		testkit.Unreadable(t, f.repos, repoID)
+		f.svc.BackupNow(ctx, repoID)
+		f.wantOutcome(t, forge.Failed, gitrepo.ErrUnreadable.Error())
 	})
 	t.Run("no twin and no row record nothing", func(t *testing.T) {
 		f := setup(t)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
@@ -124,7 +125,7 @@ func TestAProjectsRepositoriesAreDeleted(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	for _, id := range []string{ciID, wrapperID} {
-		if k.env.Deps.Repos.Exists(id) {
+		if testkit.Repo(t, k.env.Deps.Repos, id) != nil {
 			t.Fatalf("%s still on disk", id)
 		}
 		if _, err := k.rows().Get(ctx, id); err == nil {
@@ -135,7 +136,7 @@ func TestAProjectsRepositoriesAreDeleted(t *testing.T) {
 		t.Fatal("the name is still held")
 	}
 	for _, id := range []string{"other-w", "other-ci"} {
-		if !k.env.Deps.Repos.Exists(id) {
+		if testkit.Repo(t, k.env.Deps.Repos, id) == nil {
 			t.Fatalf("%s is gone", id)
 		}
 		if _, err := k.rows().Get(ctx, id); err != nil {
@@ -174,7 +175,7 @@ func TestAProjectStillReferencedIsKept(t *testing.T) {
 		}
 	}
 	for _, id := range []string{ciID, wrapperID} {
-		if !k.env.Deps.Repos.Exists(id) {
+		if testkit.Repo(t, k.env.Deps.Repos, id) == nil {
 			t.Fatalf("%s deleted", id)
 		}
 	}

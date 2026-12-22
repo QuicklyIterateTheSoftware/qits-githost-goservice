@@ -43,9 +43,8 @@ func (a *api) deleteBranch(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "has-child-workspaces", "Branch has child workspaces: "+branch)
 		return
 	}
-	repo := a.d.Repos.Open(rep.ID)
+	repo := a.bare(w, rep.ID, "This host holds no repository "+rep.ID+".")
 	if repo == nil {
-		fail(w, http.StatusNotFound, "no-such-repository", "This host holds no repository "+rep.ID+".")
 		return
 	}
 	ref := "refs/heads/" + branch
@@ -99,7 +98,11 @@ func (a *api) member(w http.ResponseWriter, r *http.Request, rep repositories.Re
 	if c.wrapperRow == nil || c.wrapperRow.ID == rep.ID {
 		return true
 	}
-	if c.repo = a.d.Repos.Open(c.wrapperRow.ID); c.repo == nil {
+	c.repo, err = a.d.Repos.Open(c.wrapperRow.ID)
+	if err != nil {
+		a.d.Log.Warn("could not open the wrapper; letting the write through", "project", rep.ProjectID, "error", err)
+	}
+	if c.repo == nil {
 		return true
 	}
 	content, _, err := wrapper.Gitmodules(ctx, c.repo, wrapper.BranchOf(*c.wrapperRow))

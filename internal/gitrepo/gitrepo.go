@@ -56,20 +56,86 @@ func NewStore(root, git string) (*Store, error) {
 // Path is the directory of repository id.
 func (s *Store) Path(id string) string { return filepath.Join(s.Root, id+".git") }
 
-// Open returns the repository, or nil when there is none at id.
-func (s *Store) Open(id string) *Repo {
-	if !ValidID(id) {
-		return nil
-	}
-	dir := s.Path(id)
-	if fi, err := os.Stat(filepath.Join(dir, "HEAD")); err != nil || !fi.Mode().IsRegular() {
-		return nil
-	}
-	return &Repo{ID: id, Dir: dir, git: s.Git}
+// ErrUnreadable is a repository whose directory cannot be read, so nobody
+// can tell what it holds, or whether it is there. It is never "no such
+// repository" (qits-4667). Its text names no path and no cause, so an answer
+// may carry it; the error Open returns has both, for the log.
+var ErrUnreadable = errors.New("the repository's directory cannot be read")
+
+type unreadableError struct {
+	id    string
+	cause error
 }
 
-// Exists reports whether repository id is on disk.
-func (s *Store) Exists(id string) bool { return s.Open(id) != nil }
+func (e *unreadableError) Error() string {
+	return "repository " + e.id + " cannot be read: " + e.cause.Error()
+}
+
+func (e *unreadableError) Is(target error) bool { return target == ErrUnreadable }
+
+func (e *unreadableError) Unwrap() error { return e.cause }
+
+// Open returns the repository, or nil and no error when there is none at id.
+// There is none only when the store itself is there and <id>.git is not in
+// it. Everything else is ErrUnreadable: a missing store (its volume is not
+// mounted), a permission or I/O error, and a directory that is no git
+// repository.
+func (s *Store) Open(id string) (*Repo, error) {
+	if !ValidID(id) {
+		return nil, nil
+	}
+	dir := s.Path(id)
+	var err error
+	// Twice, because a repository can be placed or removed (one rename)
+	// between two of these reads.
+	for range 2 {
+		if err = probe(dir); err == nil {
+			return &Repo{ID: id, Dir: dir, git: s.Git}, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			break
+		}
+		if _, derr := os.Lstat(dir); derr == nil {
+			continue // it is there, and a part of it is missing
+		} else if !errors.Is(derr, fs.ErrNotExist) {
+			err = derr
+			break
+		}
+		if _, err = os.Stat(s.Root); err == nil {
+			return nil, nil
+		}
+		break
+	}
+	return nil, &unreadableError{id, err}
+}
+
+// headForm is what git takes as a HEAD: a ref below refs/, or an object id.
+var headForm = regexp.MustCompile(`^(ref:\s*refs/|[0-9a-f]{40})`)
+
+// probe checks what git itself checks before it takes dir for a repository:
+// HEAD, objects/ and refs/. Without them git http-backend answers 404.
+func probe(dir string) error {
+	head, err := os.ReadFile(filepath.Join(dir, "HEAD"))
+	if err != nil {
+		return err
+	}
+	if !headForm.Match(head) {
+		return errors.New("its HEAD names no ref and no commit")
+	}
+	for _, sub := range []string{"objects", "refs"} {
+		// The trailing "/." needs a directory this process may enter.
+		if _, err := os.Stat(filepath.Join(dir, sub) + "/."); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Exists reports whether repository id is on disk. Its error is Open's.
+func (s *Store) Exists(id string) (bool, error) {
+	repo, err := s.Open(id)
+	return repo != nil, err
+}
 
 // ErrExists is returned by Create when the repository is already there.
 var ErrExists = errors.New("gitrepo: repository exists")
@@ -81,7 +147,9 @@ func (s *Store) Create(ctx context.Context, id, defaultBranch string) (*Repo, er
 	if !ValidID(id) {
 		return nil, fmt.Errorf("gitrepo: %q is not a repository id", id)
 	}
-	if s.Exists(id) {
+	if there, err := s.Exists(id); err != nil {
+		return nil, err
+	} else if there {
 		return nil, ErrExists
 	}
 	tmp := filepath.Join(s.Root, ".create-"+id+"-"+random())
@@ -90,18 +158,18 @@ func (s *Store) Create(ctx context.Context, id, defaultBranch string) (*Repo, er
 		return nil, fmt.Errorf("gitrepo: git init %s: %v: %s", id, err, bytes.TrimSpace(out))
 	}
 	if err := os.Rename(tmp, s.Path(id)); err != nil {
-		if s.Exists(id) {
+		if there, _ := s.Exists(id); there {
 			return nil, ErrExists
 		}
 		return nil, fmt.Errorf("gitrepo: placing %s: %w", id, err)
 	}
-	return s.Open(id), nil
+	return s.Open(id)
 }
 
 // Delete removes repository id. It reports false when there was none.
 func (s *Store) Delete(id string) (bool, error) {
-	if !s.Exists(id) {
-		return false, nil
+	if there, err := s.Exists(id); err != nil || !there {
+		return false, err
 	}
 	trash := filepath.Join(s.Root, ".delete-"+id+"-"+random())
 	if err := os.Rename(s.Path(id), trash); err != nil {
@@ -113,7 +181,8 @@ func (s *Store) Delete(id string) (bool, error) {
 	return true, os.RemoveAll(trash)
 }
 
-// List returns every repository id on disk, sorted.
+// List returns every repository id on disk, sorted. What cannot be opened is
+// left out.
 func (s *Store) List() ([]string, error) {
 	entries, err := os.ReadDir(s.Root)
 	if err != nil {
@@ -125,7 +194,7 @@ func (s *Store) List() ([]string, error) {
 		if !ok || !e.IsDir() || !ValidID(id) {
 			continue
 		}
-		if s.Exists(id) {
+		if there, _ := s.Exists(id); there {
 			ids = append(ids, id)
 		}
 	}

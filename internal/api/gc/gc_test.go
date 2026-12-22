@@ -95,7 +95,7 @@ func (k *kit) call(t *testing.T, bearer, body string, want int, code string) tag
 
 func (k *kit) tagged(t *testing.T, tag string) bool {
 	t.Helper()
-	sha, err := k.env.Deps.Repos.Open(repoID).RefSHA(context.Background(), "refs/tags/"+tag)
+	sha, err := testkit.Repo(t, k.env.Deps.Repos, repoID).RefSHA(context.Background(), "refs/tags/"+tag)
 	if err != nil {
 		t.Fatal(err)
 	}

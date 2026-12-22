@@ -79,6 +79,8 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 		return Reset{}, refuse(http.StatusBadRequest, "bad-request", "A reason is required: say why the twin's main may be replaced.")
 	case errors.Is(err, errNothing):
 		return Reset{}, refuse(http.StatusConflict, "no-backup-twin", "The repository has no backup twin; there is nothing to reset.")
+	case errors.Is(err, gitrepo.ErrUnreadable):
+		return Reset{}, err
 	case err != nil:
 		return Reset{}, refuse(http.StatusConflict, "no-backup-target", err.Error())
 	}
@@ -266,12 +268,16 @@ func (s *Service) SyncStatus(ctx context.Context, id string) (Status, error) {
 	switch {
 	case t.row.ID == "" && errors.Is(err, errNothing):
 		return Status{}, repositories.ErrNotFound
-	case t.row.ID == "":
+	case t.row.ID == "", errors.Is(err, gitrepo.ErrUnreadable):
 		return Status{}, err
 	}
 	st := Status{Branch: t.branch, RemoteReachable: true}
 	if t.repo == nil {
-		t.repo = s.Repos.Open(id)
+		repo, oerr := s.Repos.Open(id)
+		if oerr != nil {
+			return Status{}, oerr
+		}
+		t.repo = repo
 	}
 	if t.repo != nil && st.Branch == "" {
 		st.Branch, _ = mainBranch(ctx, t.repo, t.row)

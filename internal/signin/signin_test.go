@@ -299,12 +299,17 @@ func TestOpenRefusals(t *testing.T) {
 		t.Fatalf("bad branch: %v", err)
 	}
 	f.row(t, &f.twin, "")
-	if err := os.WriteFile(filepath.Join(f.repos.Open(repoID).Dir, "HEAD"), []byte("garbage\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(testkit.Repo(t, f.repos, repoID).Dir, "HEAD"), []byte(strings.Repeat("a", 40)+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := open(); err == nil || !strings.Contains(err.Error(), "main branch could not be read") {
-		t.Fatalf("unreadable HEAD: %v", err)
+		t.Fatalf("a HEAD that names no branch: %v", err)
 	}
+	restore := testkit.Unreadable(t, f.repos, repoID)
+	if err := open(); err == nil || !strings.Contains(err.Error(), "cannot read repository") || strings.Contains(err.Error(), f.repos.Root) {
+		t.Fatalf("an unreadable repository: %v", err)
+	}
+	restore()
 	if _, err := f.repos.Delete(repoID); err != nil {
 		t.Fatal(err)
 	}

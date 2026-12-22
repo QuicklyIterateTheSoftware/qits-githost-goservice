@@ -120,7 +120,7 @@ func scanRepo(t *testing.T, git string) (*gitrepo.Repo, string) {
 	}
 	commit := testkit.Commit(t, repo, "", testkit.Text(map[string]string{".gitattributes": "x.go linguist-generated\n", "a.go": "package a\n"}), nil, "x")
 	s.Git = git
-	return s.Open("r1"), commit
+	return testkit.Repo(t, s, "r1"), commit
 }
 
 func TestScanFaults(t *testing.T) {

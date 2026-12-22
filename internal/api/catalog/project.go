@@ -298,7 +298,10 @@ func (a *api) referenced(ctx context.Context, p repositories.Project, rows []rep
 		if other.ProjectID == p.ID || !same(other.Archetype, ptr(repositories.WrapperArchetype)) || other.CloneURL == nil {
 			continue
 		}
-		repo := a.d.Repos.Open(other.ID)
+		repo, err := a.d.Repos.Open(other.ID)
+		if err != nil {
+			return "", err
+		}
 		if repo == nil {
 			continue
 		}

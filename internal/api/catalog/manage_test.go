@@ -266,7 +266,7 @@ func TestDeleteRefusesHistoryThatWasNotArchived(t *testing.T) {
 		t.Fatal(err)
 	}
 	k.refused(t, "DELETE", repoBase+"u1", k.system, "", 409, "archive-first")
-	if k.env.Deps.Repos.Open(ciID) == nil || k.env.Deps.Repos.Open("u1") == nil || k.tip(t, ciID) != ciHead ||
+	if testkit.Repo(t, k.env.Deps.Repos, ciID) == nil || testkit.Repo(t, k.env.Deps.Repos, "u1") == nil || k.tip(t, ciID) != ciHead ||
 		k.tip(t, wrapperID) != tip || k.gitlink(t, ciPath) != ciHead || len(k.env.Bus.Take()) != 0 {
 		t.Fatal("a refused delete changed something")
 	}
@@ -292,7 +292,7 @@ func TestDeleteRemovesAnArchivedOrEmptyRepository(t *testing.T) {
 	k.row(t, "e1", "qits-blank-service", ptr("SERVICE"))
 	k.call(t, "DELETE", repoBase+"e1", k.admin, "", 200)
 	for _, id := range []string{"a1", "e1"} {
-		if k.env.Deps.Repos.Open(id) != nil {
+		if testkit.Repo(t, k.env.Deps.Repos, id) != nil {
 			t.Fatalf("the bare %s stayed", id)
 		}
 		if _, err := k.rows().Get(context.Background(), id); err == nil {
@@ -328,7 +328,7 @@ func TestDelete(t *testing.T) {
 		deletedPayload["name"] != "qits-ci-service" || !strings.HasSuffix(deletedPayload["deletedAt"].(string), "Z") || len(deletedPayload) != 4 {
 		t.Fatalf("RepositoryDeleted event: %+v (all: %+v)", deletedPayload, evs)
 	}
-	if k.env.Deps.Repos.Open(ciID) != nil || k.gitmodules(t) != "" || k.gitlink(t, ciPath) != "" ||
+	if testkit.Repo(t, k.env.Deps.Repos, ciID) != nil || k.gitmodules(t) != "" || k.gitlink(t, ciPath) != "" ||
 		k.subject(t, wrapperID) != "chore(platform): remove "+ciPath+" from the project" {
 		t.Fatal("left something")
 	}
@@ -362,7 +362,7 @@ func TestDeleteFaults(t *testing.T) {
 	unlock := k.lock(t)
 	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.admin, "", 500)
 	unlock()
-	if k.env.Deps.Repos.Open(ciID) == nil {
+	if testkit.Repo(t, k.env.Deps.Repos, ciID) == nil {
 		t.Fatal("the bare went")
 	}
 	k.setGitmodules(t, "[x\n")

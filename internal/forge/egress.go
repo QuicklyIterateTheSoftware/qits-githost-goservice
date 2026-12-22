@@ -170,7 +170,10 @@ func (r *EgressResolver) Resolve(ctx context.Context, projectID, targetURL strin
 	if !ok {
 		return "", false
 	}
-	repo := r.Repos.Open(wrapperID)
+	repo, err := r.Repos.Open(wrapperID)
+	if err != nil {
+		r.warn("could not open the project wrapper for egress resolution", "project", projectID, "error", err)
+	}
 	if repo == nil {
 		return "", false
 	}

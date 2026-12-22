@@ -222,7 +222,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	repo := h.seedRepo(repoID, projectID, "qits", "qits-foo-service", "SERVICE",
 		map[string]string{".config/qits/deployments.yml": "host: foo\n"},
 		ptr("https://github.com/org/qits-foo-service.git"))
-	repoTip, _ := h.repos.Open(repoID).RefSHA(ctx, "refs/heads/main")
+	repoTip, _ := testkit.Repo(t, h.repos, repoID).RefSHA(ctx, "refs/heads/main")
 	gm := "[submodule \"qits-foo-service\"]\n\tpath = " + subPath + "\n\turl = ../qits-foo-service.git\n\tbranch = main\n"
 	h.seedWrapper(wrapperID, projectID, "qits", "qits-qits", gm, map[string]string{subPath: repoTip})
 	h.bus.Take()
@@ -265,7 +265,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	}
 
 	// Verify wrapper branch removed both .gitmodules section and gitlink.
-	wRepo := h.repos.Open(wrapperID)
+	wRepo := testkit.Repo(t, h.repos, wrapperID)
 	onBranch, _, err := wrapper.Gitmodules(ctx, wRepo, "archive/qits-foo-service")
 	if err != nil || strings.Contains(onBranch, "qits-foo-service") {
 		t.Fatalf("wrapper .gitmodules on branch: %q %v", onBranch, err)
@@ -479,13 +479,13 @@ func TestArchiveAnnouncesEventsEvenWhenWrapperBranchDiverged(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	repo := h.seedRepo("r1", "p1", "qits", "qits-div-service", "SERVICE", nil, nil)
-	tip, _ := h.repos.Open("r1").RefSHA(ctx, "refs/heads/main")
+	tip, _ := testkit.Repo(t, h.repos, "r1").RefSHA(ctx, "refs/heads/main")
 	const subPath = "components/qits-div/qits-div-service"
 	gm := "[submodule \"qits-div-service\"]\n\tpath = " + subPath + "\n\turl = ../qits-div-service.git\n"
 	h.seedWrapper("w1", "p1", "qits", "qits-qits", gm, map[string]string{subPath: tip})
 
 	// Diverge archive/qits-div-service from main on the wrapper.
-	wRepo := h.repos.Open("w1")
+	wRepo := testkit.Repo(t, h.repos, "w1")
 	wMain, _ := wRepo.RefSHA(ctx, "refs/heads/main")
 	nextMain := testkit.Commit(t, wRepo, wMain, testkit.Text(map[string]string{"A": "1\n"}), nil, "chore(platform): main\n")
 	testkit.SetRef(t, wRepo, "refs/heads/main", nextMain)
@@ -530,4 +530,27 @@ func statusOf(err error) int {
 		return f.Status
 	}
 	return 0
+}
+
+// A bare that cannot be read stops the archive before anything changes: the
+// purge needs the repository, the last step the project's wrapper.
+func TestArchiveChangesNothingWhenABareCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	repo := h.seedRepo("r1", "p1", "qits", "qits-foo-service", "SERVICE", map[string]string{"x": "x\n"}, nil)
+	h.seedWrapper("w1", "p1", "qits", "qits-qits", "", nil)
+	h.bus.Take()
+	for _, id := range []string{"r1", "w1"} {
+		restore := testkit.Unreadable(t, h.repos, id)
+		if _, err := h.svc.Archive(ctx, repo, true); !errors.Is(err, gitrepo.ErrUnreadable) {
+			t.Fatalf("%s: %v", id, err)
+		}
+		restore()
+		if row, err := h.rows.Get(ctx, "r1"); err != nil || row.Archived {
+			t.Fatalf("%s: %+v %v", id, row, err)
+		}
+		if got := h.bus.Take(); len(got) != 0 {
+			t.Fatalf("%s: published %+v", id, got)
+		}
+	}
 }

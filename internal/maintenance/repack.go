@@ -153,7 +153,7 @@ func (r *Repacker) sweep() {
 		return
 	}
 	for _, id := range ids {
-		if repo := r.Store.Open(id); repo != nil && NeedsRepack(repo) {
+		if repo, _ := r.Store.Open(id); repo != nil && NeedsRepack(repo) {
 			r.Mark(id, 0)
 		}
 	}
@@ -164,7 +164,11 @@ func (r *Repacker) sweep() {
 // CruftExpiration), and the refs into packed-refs. A repository that is gone
 // or has no objects is left alone.
 func (r *Repacker) Repack(ctx context.Context, id string) error {
-	repo := r.Store.Open(id)
+	repo, err := r.Store.Open(id)
+	if err != nil {
+		r.log().Warn("repack failed", "repo", id, "err", err)
+		return err
+	}
 	if repo == nil {
 		return nil
 	}

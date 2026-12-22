@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
@@ -158,11 +159,15 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 	// never claimed because its storage id equals the declared name: storage
 	// ids are row ids (UUIDs), and a bare found by name alone may belong to
 	// another project.
-	switch {
-	case !found:
+	if !found {
 		return skipped(e, &p.Component, "No repository of this project answers to '"+p.Name+"' on this host, so there is no repository to register."+
 			" The wrapper declares it, but it is missing here.")
-	case !x.a.d.Repos.Exists(id):
+	}
+	there, err := x.a.d.Repos.Exists(id)
+	switch {
+	case err != nil:
+		return x.failed(e, p, err)
+	case !there:
 		return skipped(e, &p.Component, "Nothing is served as '"+p.Name+"' on this host, so there is no repository to register.")
 	}
 	return x.adopt(ctx, e, id, p, target, targetWarning)
@@ -170,16 +175,20 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 
 func (x *reconcileRun) failed(e wrapper.Entry, p wrapper.Path, err error) outcome {
 	x.a.d.Log.Error("reconcile of a wrapper entry failed", "path", e.Path, "error", err)
-	return skipped(e, &p.Component, "The entry could not be reconciled: "+err.Error())
+	why := err.Error()
+	if errors.Is(err, gitrepo.ErrUnreadable) {
+		why = gitrepo.ErrUnreadable.Error() // the log has the path and the cause
+	}
+	return skipped(e, &p.Component, "The entry could not be reconciled: "+why)
 }
 
 // committed reads what the repository states about itself. A file that is
 // not valid is the row's configuration warning; a fault reading it keeps
 // the row as it is.
 func (x *reconcileRun) committed(ctx context.Context, id, branch string) (cfg wrapper.Config, warning *string, err error) {
-	repo := x.a.d.Repos.Open(id)
-	if repo == nil {
-		return wrapper.Config{}, nil, nil
+	repo, err := x.a.d.Repos.Open(id)
+	if err != nil || repo == nil {
+		return wrapper.Config{}, nil, err
 	}
 	cfg, err = wrapper.ReadConfig(ctx, repo, branch)
 	if errors.Is(err, wrapper.ErrConfig) {
@@ -230,7 +239,11 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 
 // adopt writes the row of a repository this host holds and no row has.
 func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p wrapper.Path, target, targetWarning string) outcome {
-	head, err := x.a.d.Repos.Open(id).DefaultBranch(ctx)
+	repo, err := x.a.d.Repos.Open(id)
+	if err != nil {
+		return x.failed(e, p, err)
+	}
+	head, err := repo.DefaultBranch(ctx)
 	if err != nil {
 		return x.failed(e, p, err)
 	}

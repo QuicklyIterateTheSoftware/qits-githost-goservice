@@ -234,8 +234,19 @@ func (h *handler) personOf(a *author) person {
 	return person{identPart(h.d.Config.AuthorName), identPart(h.d.Config.AuthorEmail)}
 }
 
-// open returns the repository the path names, or nil when there is none.
-func (h *handler) open(r *http.Request) *gitrepo.Repo { return h.d.Repos.Open(r.PathValue("repoId")) }
+// open opens the repository the path names. It answers the request and
+// returns nil when there is none (404) or its directory cannot be read (500).
+func (h *handler) open(w http.ResponseWriter, r *http.Request, what string) *gitrepo.Repo {
+	id := r.PathValue("repoId")
+	repo, err := h.d.Repos.Open(id)
+	switch {
+	case err != nil:
+		h.d.Fail(w, what, err)
+	case repo == nil:
+		notFound(w, "no-such-repository", id)
+	}
+	return repo
+}
 
 // moveRef moves ref from expectedOld ("" for none) to to as a
 // compare-and-swap, and announces the move. It returns a refusal body when
@@ -320,9 +331,8 @@ func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "sha must match "+revPattern)
 		return
 	}
-	repo := h.open(r)
+	repo := h.open(w, r, "tag")
 	if repo == nil {
-		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
 	existing, err := exactRef(ctx, repo, ref)
@@ -502,9 +512,8 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo := h.open(r)
+	repo := h.open(w, r, "commit")
 	if repo == nil {
-		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
 	tip, err := exactRef(ctx, repo, req.Ref)
@@ -630,9 +639,8 @@ func (h *handler) branch(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "name must be a valid branch name or a refs/heads/… ref name")
 		return
 	}
-	repo := h.open(r)
+	repo := h.open(w, r, "branch read")
 	if repo == nil {
-		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
 	sha, err := exactRef(ctx, repo, ref)
@@ -683,9 +691,8 @@ func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "name must be a valid branch name or a refs/heads/… ref name")
 		return
 	}
-	repo := h.open(r)
+	repo := h.open(w, r, "branch delete")
 	if repo == nil {
-		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
 	// symbolic-ref exits 1 for a detached HEAD, which names no branch;
@@ -753,9 +760,8 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "in must match "+revPattern)
 		return
 	}
-	repo := h.open(r)
+	repo := h.open(w, r, "contains")
 	if repo == nil {
-		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
 	o := &odb{repo: repo}

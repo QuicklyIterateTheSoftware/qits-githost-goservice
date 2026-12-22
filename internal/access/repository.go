@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
 // RepositoryClaim binds a token to one repository (qits-3509): the
@@ -109,6 +111,12 @@ func (a *Authenticator) resolved(w http.ResponseWriter, r *http.Request, id *Ide
 		return true
 	}
 	var unresolved *Unresolved
+	if errors.Is(err, gitrepo.ErrUnreadable) {
+		// This host's fault, and no other try will tell more: 500, as every
+		// API answers it.
+		w.WriteHeader(http.StatusInternalServerError)
+		return false
+	}
 	if !errors.As(err, &unresolved) {
 		http.Error(w, "cannot look the repository up now", http.StatusServiceUnavailable)
 		return false

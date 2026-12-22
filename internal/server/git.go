@@ -80,6 +80,10 @@ type gitHandler struct {
 type opened struct {
 	repo    *gitrepo.Repo
 	address events.Address
+	// fault is why the repository's directory cannot be read; repo is nil
+	// then. It is answered only after reach, so that a token bound to
+	// another repository learns nothing of it.
+	fault error
 }
 
 func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -214,14 +218,14 @@ func (g *gitHandler) reach(w http.ResponseWriter, r *http.Request, o *opened) bo
 		g.refuse(w, r, "", "the name or id leads to no repository")
 		return false
 	}
-	ok, err := g.d.Reaches(r.Context(), id, o.repo.ID)
+	ok, err := g.d.Reaches(r.Context(), id, o.address.RepoID)
 	if err != nil {
 		g.d.Log.Warn("git request refused: the token's repository cannot be checked now", "path", r.URL.Path, "error", err)
 		app.Text(w, http.StatusServiceUnavailable, "cannot check the token's repository now")
 		return false
 	}
 	if !ok {
-		g.refuse(w, r, o.repo.ID, "not the claimed repository, a claim that names none, or a project the token does not cover")
+		g.refuse(w, r, o.address.RepoID, "not the claimed repository, a claim that names none, or a project the token does not cover")
 	}
 	return ok
 }
@@ -254,11 +258,11 @@ func trimGit(s string) string { return strings.TrimSuffix(s, ".git") }
 // byID opens the repository at an id-addressed segment, or returns nil.
 func (g *gitHandler) byID(seg string) *opened {
 	id := trimGit(unescape(seg))
-	repo := g.d.Repos.Open(id)
-	if repo == nil {
+	repo, err := g.d.Repos.Open(id)
+	if err == nil && repo == nil {
 		return nil
 	}
-	return &opened{repo: repo, address: events.Address{RepoID: id}}
+	return &opened{repo: repo, address: events.Address{RepoID: id}, fault: err}
 }
 
 // resolution is the outcome of a name lookup.
@@ -281,11 +285,11 @@ func (g *gitHandler) byName(r *http.Request, projectSeg, nameSeg string) (*opene
 	if !ok {
 		return nil, miss, nil
 	}
-	repo := g.d.Repos.Open(id)
-	if repo == nil {
+	repo, fault := g.d.Repos.Open(id)
+	if fault == nil && repo == nil {
 		return nil, absent, nil
 	}
-	return &opened{repo: repo, address: events.Address{RepoID: id, ProjectID: project, RepoName: name}}, found, nil
+	return &opened{repo: repo, address: events.Address{RepoID: id, ProjectID: project, RepoName: name}, fault: fault}, found, nil
 }
 
 func (g *gitHandler) unavailable(w http.ResponseWriter, r *http.Request, err error) {
@@ -310,6 +314,10 @@ func (g *gitHandler) smart(w http.ResponseWriter, r *http.Request, o *opened, op
 	}
 	if o == nil {
 		http.NotFound(w, r)
+		return
+	}
+	if o.fault != nil {
+		g.d.Fail(w, "git-"+op, o.fault)
 		return
 	}
 	id := access.From(r.Context())
@@ -401,7 +409,11 @@ type repositoryBody struct {
 }
 
 func (g *gitHandler) respondRepository(w http.ResponseWriter, r *http.Request, status int, id string) {
-	repo := g.d.Repos.Open(id)
+	repo, err := g.d.Repos.Open(id)
+	if err != nil {
+		g.d.Fail(w, "git-lifecycle", err)
+		return
+	}
 	if repo == nil {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -460,11 +472,22 @@ func (g *gitHandler) head(w http.ResponseWriter, id string) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if g.d.Repos.Exists(id) {
+	if g.exists(w, id, "git-lifecycle") {
 		w.WriteHeader(http.StatusOK)
-	} else {
+	}
+}
+
+// exists reports whether repository id is on disk. It answers the request
+// when it is not (404) or cannot be read (500).
+func (g *gitHandler) exists(w http.ResponseWriter, id, what string) bool {
+	there, err := g.d.Repos.Exists(id)
+	switch {
+	case err != nil:
+		g.d.Fail(w, what, err)
+	case !there:
 		w.WriteHeader(http.StatusNotFound)
 	}
+	return there
 }
 
 func (g *gitHandler) delete(w http.ResponseWriter, r *http.Request, id string) {
@@ -511,8 +534,7 @@ func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string)
 		app.Text(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !g.d.Repos.Exists(id) {
-		w.WriteHeader(http.StatusNotFound)
+	if !g.exists(w, id, "git-names") {
 		return
 	}
 	state, applied, err := g.d.Names.Apply(r.Context(), id, st.projectID, st.projectSlug, st.names, st.revision)
@@ -530,8 +552,7 @@ func (g *gitHandler) getNames(w http.ResponseWriter, r *http.Request, id string)
 		badID(w)
 		return
 	}
-	if !g.d.Repos.Exists(id) {
-		w.WriteHeader(http.StatusNotFound)
+	if !g.exists(w, id, "git-names") {
 		return
 	}
 	state, err := g.d.Names.Of(r.Context(), id)

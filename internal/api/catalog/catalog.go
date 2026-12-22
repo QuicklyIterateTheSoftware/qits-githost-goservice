@@ -165,6 +165,19 @@ func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Reposito
 	return rep, true
 }
 
+// bare opens the bare of row id. It answers the request and returns nil when
+// this host has none (404, detail) or cannot read it (500).
+func (a *api) bare(w http.ResponseWriter, id, detail string) *gitrepo.Repo {
+	repo, err := a.d.Repos.Open(id)
+	switch {
+	case err != nil:
+		a.d.Fail(w, "open a repository", err)
+	case repo == nil:
+		fail(w, http.StatusNotFound, "no-such-repository", detail)
+	}
+	return repo
+}
+
 // catalogOf is a project's wrapper row and bare, and its .gitmodules at the
 // wrapper's main branch. wrapperRow is nil for a project without a wrapper
 // on this host.
@@ -183,7 +196,12 @@ func (a *api) readCatalog(w http.ResponseWriter, ctx context.Context, rows []rep
 	if c.wrapperRow == nil {
 		return c, true
 	}
-	c.repo = a.d.Repos.Open(c.wrapperRow.ID)
+	repo, err := a.d.Repos.Open(c.wrapperRow.ID)
+	if err != nil {
+		a.d.Fail(w, "open the project's wrapper", err)
+		return c, false
+	}
+	c.repo = repo
 	if c.repo == nil {
 		c.wrapperRow = nil
 		return c, true

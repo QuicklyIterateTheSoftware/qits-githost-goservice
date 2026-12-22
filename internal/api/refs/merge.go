@@ -162,9 +162,8 @@ func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 		}
 		directed[res.Path] = res.Gitlink
 	}
-	repo := h.open(r)
+	repo := h.open(w, r, "merge")
 	if repo == nil {
-		notFound(w, "no-such-repository", r.PathValue("repoId"))
 		return
 	}
 	a, err := h.fold(r.Context(), repo, req, directed)

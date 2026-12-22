@@ -71,7 +71,11 @@ func Recover(ctx context.Context, d *app.Deps, stateDir string) int {
 		var rec Record
 		if err == nil && json.Unmarshal(raw, &rec) == nil {
 			moves, err := hooks.Received(dir)
-			repo := d.Repos.Open(rec.RepoID)
+			repo, unreadable := d.Repos.Open(rec.RepoID)
+			if unreadable != nil && err == nil && len(moves) > 0 {
+				keep = true
+				d.Log.Error("a crashed push's repository cannot be read; its events are kept", "push", filepath.Base(dir), "error", unreadable)
+			}
 			if err == nil && len(moves) > 0 && repo != nil {
 				got := transport.Received{PushID: filepath.Base(dir), Moves: moves}
 				if err := rec.announce(ctx, d, repo, got); err != nil {

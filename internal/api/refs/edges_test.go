@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
 // corruptRefs writes a packed-refs file git cannot parse: every ref read
@@ -34,7 +36,7 @@ func (f *fixture) readOnly(id, dir string) {
 // rawObject writes an object into repository id unchecked.
 func (f *fixture) rawObject(id, kind, content string) string {
 	f.t.Helper()
-	out, err := f.Deps.Repos.Open(id).Run(f.t.Context(), strings.NewReader(content), "hash-object", "-w", "--literally", "-t", kind, "--stdin")
+	out, err := testkit.Repo(f.t, f.Deps.Repos, id).Run(f.t.Context(), strings.NewReader(content), "hash-object", "-w", "--literally", "-t", kind, "--stdin")
 	if err != nil {
 		f.t.Fatal(err)
 	}

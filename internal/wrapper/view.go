@@ -57,9 +57,9 @@ func BranchOf(r repositories.Repository) string {
 // the reason comes back as the error: a listing goes on without them.
 func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.Repository, resolve Resolver) (*View, error) {
 	v := &View{RepositoryID: wrapper.ID, Branch: BranchOf(wrapper), Entries: []ViewEntry{}}
-	repo := repos.Open(wrapper.ID)
-	if repo == nil {
-		return v, nil
+	repo, err := repos.Open(wrapper.ID)
+	if err != nil || repo == nil {
+		return v, err
 	}
 	content, _, err := Gitmodules(ctx, repo, v.Branch)
 	if err != nil {

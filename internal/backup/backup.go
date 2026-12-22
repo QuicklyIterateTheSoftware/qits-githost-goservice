@@ -173,6 +173,10 @@ func (s *Service) BackupNow(ctx context.Context, id string) {
 		return
 	case err == nil:
 		s.succeeded(ctx, id, sha)
+	case errors.Is(err, gitrepo.ErrUnreadable):
+		// The row's detail is shown to its readers: the cause is the log's.
+		s.Log.Error("a backup could not read the repository", "repository", id, "error", err)
+		s.failed(ctx, id, forge.Failed, gitrepo.ErrUnreadable.Error(), nil)
 	default:
 		text := err.Error()
 		outcome := forge.Classify(text)
@@ -259,7 +263,10 @@ func (s *Service) target(ctx context.Context, id string) (target, error) {
 	if s.Git.Check(t.url) != nil {
 		return t, errors.New("the stored backup url is not one this host pushes to")
 	}
-	if t.repo = s.Repos.Open(id); t.repo == nil {
+	if t.repo, err = s.Repos.Open(id); err != nil {
+		return t, err
+	}
+	if t.repo == nil {
 		return t, fmt.Errorf("the git host holds no repository %s", id)
 	}
 	if t.branch, err = mainBranch(ctx, t.repo, row); err != nil {

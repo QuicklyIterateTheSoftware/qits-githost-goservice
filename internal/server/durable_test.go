@@ -14,6 +14,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
 )
 
@@ -147,6 +148,50 @@ func TestRecoverFinishesWhatACrashLeft(t *testing.T) {
 	}
 	if _, err := os.Stat(fresh); err != nil {
 		t.Error("a fresh scratch directory was removed")
+	}
+}
+
+// A crashed push whose repository cannot be read keeps its record: its events
+// go out once the repository is back.
+func TestRecoverKeepsAPushItsRepositoryCannotAnswerFor(t *testing.T) {
+	f := start(t, nil)
+	f.provision(t)
+	tip := f.seed(t)
+	f.Bus.Take()
+	state := f.Deps.Config.StateDir()
+	dir := filepath.Join(state, "push-crashed")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	past := time.Now().Add(-2 * server.PushGrace)
+	for name, text := range map[string]string{
+		transport.RecordFile: `{"repoId":"` + repoID + `","projectId":"contract","repoName":"contract-service","at":"2026-12-04T12:00:00Z"}`,
+		"received":           strings.Repeat("0", 40) + " " + tip + " refs/heads/main\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	age := func() {
+		files, _ := filepath.Glob(filepath.Join(dir, "*"))
+		for _, path := range append(files, dir) {
+			if err := os.Chtimes(path, past, past); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	restore := testkit.Unreadable(t, f.Deps.Repos, repoID)
+	age()
+	if n := server.Recover(context.Background(), f.Deps, state); n != 0 {
+		t.Fatalf("announced %d", n)
+	}
+	if _, err := os.Stat(filepath.Join(dir, transport.RecordFile)); err != nil {
+		t.Fatalf("the record is gone: %v", err)
+	}
+	restore()
+	age()
+	if n := server.Recover(context.Background(), f.Deps, state); n != 1 || len(f.Bus.Take()) == 0 {
+		t.Fatalf("announced %d once the repository was back", n)
 	}
 }
 

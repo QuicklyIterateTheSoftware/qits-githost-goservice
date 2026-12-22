@@ -142,7 +142,7 @@ func (k *kit) rows() *repositories.Rows {
 
 func (k *kit) repo(t *testing.T, id string) *gitrepo.Repo {
 	t.Helper()
-	r := k.env.Deps.Repos.Open(id)
+	r := testkit.Repo(t, k.env.Deps.Repos, id)
 	if r == nil {
 		t.Fatalf("no repository %s", id)
 	}
