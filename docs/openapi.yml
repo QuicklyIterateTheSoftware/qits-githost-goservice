@@ -1716,6 +1716,7 @@ paths:
         - "The table has the number of languages; -o json has the lines of each."
         - "Lists every project's repositories."
         examples:
+        - "qits repositories loc"
         - "qits repositories loc -o json"
         output:
           rows: entries
@@ -1794,6 +1795,8 @@ paths:
         - "--component places the wrapper entry at components/<component>/<name>; without it, <component> is the repository's name."
         - "Needs qits:admin, qits:admin-agent, qits:desk-admin or qits:agent."
         examples:
+        - "qits repositories create qits-payments-service --project qits --component qits-payments --archetype service"
+        - "qits repositories --project qits create qits-docs-app -o json"
         - "qits repositories --project qits create qits-docs-app --component qits-docs --archetype app"
         - "qits repositories create qits-payments-service --project qits --component qits-payments --archetype service -o json"
         args:
@@ -2692,6 +2695,7 @@ paths:
         - "The forms: MERGE (any merge commit), BUMP (bump(<group>): N dependencies), RELEASE (release(<version>): ...), PLATFORM (chore(platform): ...), and SUBJECT (term(<project>-<n>[, <project>-<n>]): message, for example feat(qits-1337): add the export). The git host refuses a new commit that fits none of them; a commit made before the rule may still show here."
         - "The table lists the commits that fit none. -o json has the counts of each form too."
         examples:
+        - "qits repositories --project qits commit-subjects --repository qits-ci-service --branch ticket/x --limit 20"
         - "qits repositories --project qits commit-subjects --repository qits-ci-service"
         - "qits repositories --project qits commit-subjects --repository qits-ci-service --branch ticket/x --limit 20 -o json"
         args:
@@ -3646,6 +3650,7 @@ paths:
         - "The reset is recorded with who decided it and --reason."
         - "Only a person (qits:admin, signed in as a person) or the project's own delivery desk may reset a twin. Agents, CI and another project's desk are refused (HTTP 403)."
         examples:
+        - 'qits repositories backup reset --project qits --repository qits-ci-service --reason "Seed commit" -o json'
         - "qits repositories --project qits backup reset --repository qits-ci-service --reason \"The forge seeded the twin with a README commit.\""
         args:
           repoId: { option: "--repository" }
