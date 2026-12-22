@@ -16,6 +16,23 @@ import (
 // releases. Only these are judged; every other tag is kept.
 var calver = regexp.MustCompile(`^\d{4}\.\d{3,4}\.\d{1,6}$`)
 
+// goRelease is a release as a go.mod names it: v0.YYYYMMDD.HHMMSS for the tag YYYY.MMDD.HHMMSS.
+var goRelease = regexp.MustCompile(`^v0\.(\d{4})(\d{4})\.(\d{1,6})$`)
+
+// releaseOf is the release tag a pinned version names, in the tag's own spelling or in Go's; "" when
+// it names none. MMDD is a number in a tag: v0.20270105.81632 is 2027.105.81632.
+func releaseOf(version string) string {
+	if IsCalVer(version) {
+		return version
+	}
+	if m := goRelease.FindStringSubmatch(version); m != nil {
+		if tag := m[1] + "." + strings.TrimPrefix(m[2], "0") + "." + m[3]; IsCalVer(tag) {
+			return tag
+		}
+	}
+	return ""
+}
+
 // IsCalVer reports a release tag's name.
 func IsCalVer(name string) bool { return calver.MatchString(name) }
 
@@ -234,15 +251,15 @@ func MakePlan(reads []Read, base Facts, gitlinks GitlinkReader) Plan {
 }
 
 // PinnedVersions are the release versions anywhere in pins: every string
-// that is one, at any depth.
+// that is one, at any depth, by its tag's name also where a go.mod spells it (qits-4788).
 func PinnedVersions(pins any) map[string]bool {
 	out := map[string]bool{}
 	var walk func(any)
 	walk = func(v any) {
 		switch x := v.(type) {
 		case string:
-			if t := strings.TrimSpace(x); IsCalVer(t) {
-				out[t] = true
+			if tag := releaseOf(strings.TrimSpace(x)); tag != "" {
+				out[tag] = true
 			}
 		case []any:
 			for _, e := range x {

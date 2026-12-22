@@ -138,6 +138,27 @@ func TestPinnedVersions(t *testing.T) {
 	}
 }
 
+// A go.mod spells a release v0.YYYYMMDD.HHMMSS; its tag is YYYY.MMDD.HHMMSS (qits-4788).
+func TestAPinInGoSpellingKeepsItsReleaseTag(t *testing.T) {
+	pinned := PinnedVersions(map[string]any{"dependencies": map[string]any{"pins": []any{
+		map[string]any{"ecosystem": "go", "version": "v0.20261212.95021"},
+		map[string]any{"ecosystem": "go", "version": "v0.20270105.81632"},
+		map[string]any{"ecosystem": "go", "version": "v0.0.0"},
+		map[string]any{"ecosystem": "go", "version": "v0.0.0-20261212095021-5e52122d30ab"},
+		map[string]any{"ecosystem": "go", "version": "v1.20261212.95021"},
+	}}})
+	if want := map[string]bool{"2026.1212.95021": true, "2027.105.81632": true}; !reflect.DeepEqual(pinned, want) {
+		t.Fatal(pinned)
+	}
+	now := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
+	old := now.AddDate(0, 0, -20)
+	v := JudgeHost([]HostTag{{Name: "2026.1212.95021", Created: old}, {Name: "2027.105.81632", Created: old}, {Name: "2027.105.81633", Created: old}},
+		Facts{Pinned: pinned, Now: now, MinAge: time.Hour})
+	if v.Kept["2026.1212.95021"] != PinnedVersion || v.Kept["2027.105.81632"] != PinnedVersion || !reflect.DeepEqual(v.Deleted, []string{"2027.105.81633"}) {
+		t.Fatalf("%+v", v)
+	}
+}
+
 func TestOneLine(t *testing.T) {
 	if oneLine(" ") != "no detail" || oneLine("a\n  b ") != "a / b" || len([]rune(oneLine(strings.Repeat("é", 600)))) != 501 {
 		t.Fatal("oneLine")
