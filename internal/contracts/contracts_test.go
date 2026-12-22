@@ -17,11 +17,13 @@ import (
 	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/certificate"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	idpgoldenmasters "qits.wohlben.eu/qits-idp-golden-masters"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
@@ -30,7 +32,10 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 )
 
-func TestMain(m *testing.M) { testkit.Main(m) }
+func TestMain(m *testing.M) {
+	contracts.RoleFindingsFail = true
+	testkit.Main(m)
+}
 
 // start runs the service with the provider states and a bearer that holds
 // every role a consumer's call may need.
@@ -72,29 +77,66 @@ func TestConsumerPacts(t *testing.T) {
 // each operation publishes (qits-3411), as the fake bus hears them.
 func TestGoldenMasters(t *testing.T) {
 	env, s, prepare := start(t)
-	handlers := s.handlers()
 	recorder := &publishes.Recorder{}
 	env.Bus.Observe = recorder.Observe
 	contracts.CheckGoldenMasters(t, contracts.GoldenOptions{
 		BaseURL:   env.URL,
 		Prepare:   prepare,
 		Publishes: recorder,
-		Setup: func(t *testing.T, state string) map[string]any {
-			setup, ok := handlers[state]
-			if !ok {
-				t.Fatalf("no provider state %q", state)
+		Setup:     s.setUp,
+	})
+}
+
+// setUp empties the host and brings it into one state of the golden masters.
+func (s *states) setUp(t *testing.T, state string) map[string]any {
+	setup, ok := s.handlers()[state]
+	if !ok {
+		t.Fatalf("no provider state %q", state)
+	}
+	s.reset()
+	return setup()
+}
+
+// TestRoles holds the roles docs/openapi.yml names to the running service. A
+// token that is bound by its claims gets those of the state's own project and
+// repository, as qits-idp mints them.
+func TestRoles(t *testing.T) {
+	env, s, _ := start(t)
+	var state params
+	contracts.CheckRoles(t, contracts.RolesOptions{
+		Golden: contracts.GoldenOptions{BaseURL: env.URL, Setup: func(t *testing.T, name string) map[string]any {
+			state = s.setUp(t, name)
+			return state
+		}},
+		Authorization: func(t *testing.T, roles ...string) string {
+			claims := map[string]any{}
+			if len(roles) == 1 {
+				switch roles[0] {
+				case access.AdminRole, access.AdminAgentRole:
+					claims[access.CredentialTypeClaim] = access.CLICredential
+				case access.DeskRole:
+					claims[access.ContextKindClaim] = access.DeskContextKind
+					claims[access.ProjectClaim] = state["projectId"]
+				case access.ReadRole:
+					claims[access.ProjectClaim] = state["projectId"]
+					claims[access.RepositoryClaim] = state["repositoryId"]
+				}
 			}
-			s.reset()
-			return setup()
+			return "Bearer " + env.Idp.Mint(t, roles, claims)
+		},
+		Exceptions: map[string]string{
+			"backupResetRepository qits:desk":       "the delivery desk decides with a token that holds qits:agent too",
+			"backupResetRepository qits:desk-admin": "the route admits it, but only a person, the project's delivery desk and qits:system may decide",
 		},
 	})
 }
 
 // TestOpenAPI keeps docs/openapi.yml in step with the routes. A route
 // qits-projects leaves out of its own document (the sign-in websocket) is
-// left out here too, as qits-workspaces-goservice does (app.Documented).
+// left out here too, as qits-workspaces-goservice does (app.Documented). The
+// cold boot's ingress is switched on: the document has it.
 func TestOpenAPI(t *testing.T) {
-	env, _, _ := start(t)
+	env := testkit.Start(t, testkit.Options{Routes: api.Routes, Config: func(c *config.Config) { c.Bootstrap.Enabled = true }})
 	contracts.CheckOpenAPI(t, contracts.OpenAPIOptions{Register: func(m contracts.Mux) {
 		env.Register(app.Documented(app.Mux(m), backups.RemoteLoginRoute))
 	}})
