@@ -2215,6 +2215,20 @@ paths:
     get:
       summary: "Every repository, with its protection"
       operationId: listRepositories
+      x-qits-action:
+        version: 1
+        command: repositories stored
+        summary: "List what the git host stores: every repository's id, and whether
+          its default branch is protected."
+        notes:
+        - "`qits repositories list --all` shows the records of the repositories: name,
+          project and archetype."
+        examples:
+        - qits repositories stored
+        - qits repositories stored -o json
+        output:
+          rows: repositories
+          columns: [id, protectDefaultBranch]
       x-qits-open: It answers only the ids and whether the default branch is protected.
       responses:
         "200":
@@ -4060,6 +4074,16 @@ paths:
       - SecurityScheme:
         - qits:admin
         - qits:system
+x-qits-action-groups:
+  repositories:
+    summary: "The repositories of one project: list shows them, create stands a new one
+      up, archive retires one, delete removes an archived one (or one with no history)
+      for good, reconcile brings the rows in line with the wrapper."
+    notes:
+    - "Release requests take a repository's id or name as --repository."
+    - "To retire a repository, archive it. delete refuses a repository that has history
+      and is not archived (HTTP 409, archive-first), and on an archived one it destroys
+      the history for good."
 x-qits-subtrees:
   /git/:
     get:
