@@ -1863,7 +1863,7 @@ paths:
         "401":
           description: Not Authorized
         "403":
-          description: "Not Allowed, or a desk outside its own project (forbidden)"
+          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
       tags:
       - Repository Catalog Resource
       security:
@@ -2031,7 +2031,7 @@ paths:
         "401":
           description: Not Authorized
         "403":
-          description: "Not Allowed, or a desk outside its own project (forbidden)"
+          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
       tags:
       - Repository Catalog Resource
       security:
@@ -2201,7 +2201,7 @@ paths:
         "401":
           description: Not Authorized
         "403":
-          description: "Not Allowed, or a desk outside its own project (forbidden)"
+          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
       tags:
       - Repository Archive Resource
       security:
@@ -2269,7 +2269,7 @@ paths:
         "401":
           description: Not Authorized
         "403":
-          description: "Not Allowed, or a desk outside its own project (forbidden)"
+          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
       tags:
       - Repository Catalog Resource
       security:
@@ -2425,7 +2425,7 @@ paths:
         "401":
           description: Not Authorized
         "403":
-          description: "Not Allowed, or a desk outside its own project (forbidden)"
+          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
       tags:
       - Repository Catalog Resource
       security:
@@ -3363,7 +3363,7 @@ paths:
         "401":
           description: Not Authorized
         "403":
-          description: "Not Allowed, or a desk outside its own project (forbidden)"
+          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
       tags:
       - Repository Catalog Resource
       security:
@@ -3650,7 +3650,7 @@ paths:
         \ with ours has its main force-updated under a lease on the sha read, tags without\
         \ force (UNRELATED_RESET). A twin ahead of ours or diverged from a common base is\
         \ refused and nothing is pushed. Only a person (a person's qits CLI token holding\
-        \ qits:admin or qits:admin-agent), the project's own delivery desk (recorded under\
+        \ qits:admin or qits:admin-agent), the platform's delivery desk (recorded under\
         \ its subject) or qits:system. Other bearers answer 403."
       operationId: backupResetRepository
       x-qits-action:
@@ -3660,7 +3660,7 @@ paths:
         notes:
         - "The git host reads the twin's main and decides. A twin with no main, at ours or behind ours is fast-forwarded, with no force (kind FAST_FORWARD). A twin whose main shares no commit with ours has its main replaced by ours (kind UNRELATED_RESET); only main is ever forced. A twin that is ahead of ours or diverged from a common base holds work the platform does not have: it is refused (HTTP 409, naming both shas) and nothing is pushed."
         - "The reset is recorded with who decided it and --reason."
-        - "Only a person (qits:admin, signed in as a person) or the project's own delivery desk may reset a twin. Agents, CI and another project's desk are refused (HTTP 403)."
+        - "Only a person (qits:admin, signed in as a person) or the platform's delivery desk may reset a twin. Agents, CI and another project's desk are refused (HTTP 403)."
         examples:
         - 'qits repositories backup reset --project qits --repository qits-ci-service --reason "Seed commit" -o json'
         - "qits repositories --project qits backup reset --repository qits-ci-service --reason \"The forge seeded the twin with a README commit.\""
@@ -3693,7 +3693,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "403":
-          description: "None of the roles, or (forbidden) neither a verified person, this project's delivery desk nor qits:system. A person is a qits CLI token with qits:admin or qits:admin-agent. The desk's token holds qits:desk and qits:agent. qits:desk-admin alone is always refused."
+          description: "None of the roles, or (forbidden) neither a verified person, the platform's delivery desk nor qits:system. A person is a qits CLI token with qits:admin or qits:admin-agent. The desk's token holds qits:desk and qits:agent. qits:desk-admin alone is always refused."
           content:
             application/json:
               schema:
@@ -3823,8 +3823,8 @@ paths:
         \ and renames the repository to archived_<name> in the catalog, opens a wrapper\
         \ release request on archive/<oldName> when the wrapper still declares the submodule,\
         \ and publishes RepositoryArchived and RepositoryRenamed. Idempotent (outcome\
-        \ unchanged) when already archived and purge is false. The delivery desk acts\
-        \ in its own project only."
+        \ unchanged) when already archived and purge is false. The platform's delivery\
+        \ desk acts in every project, any other in its own only."
       operationId: archiveRepository
       x-qits-action:
         version: 1
@@ -3834,7 +3834,7 @@ paths:
         - "Runs safety checks first: wrapper and agent-config repositories cannot be archived, no active deployments, open release requests or live pact or artifact-pin dependents may exist, and archived_<name> must be free (HTTP 409). Then it renames any GitHub backup twin to archived_<name>, archives the repository, and opens a wrapper release request on archive/<name> to remove the submodule entry when the wrapper declares it."
         - "Published packages are kept. Pass --purge to also purge them from qits-artifacts (irreversible)."
         - "Changes nothing (outcome unchanged) when it is already archived and --purge is not set."
-        - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or qits:desk in its own project; qits:agent alone is refused (HTTP 403)."
+        - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or the platform's delivery desk (qits:desk) in every project; qits:agent alone is refused (HTTP 403)."
         examples:
         - "qits repositories --project qits archive --repository qits-ci-service"
         - "qits repositories --project qits archive --repository qits-ci-service --purge"
@@ -3867,7 +3867,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "403":
-          description: The delivery desk naming another project's repository
+          description: A desk that is not the platform's, naming another project's repository
           content:
             application/json:
               schema:
@@ -3925,7 +3925,7 @@ paths:
         \ and restoring the name in the catalog, and publishing RepositoryUnarchived and\
         \ RepositoryRenamed. Does not modify the project wrapper and cannot restore purged\
         \ packages. Idempotent (outcome unchanged) when the repository is not archived.\
-        \ The delivery desk acts in its own project only."
+        \ The platform's delivery desk acts in every project, any other in its own only."
       operationId: unarchiveRepository
       x-qits-action:
         version: 1
@@ -3933,7 +3933,7 @@ paths:
         summary: "Take a repository out of the archive: strip the archived_ prefix, rename any GitHub backup twin back, and show it in default lists again."
         notes:
         - "Does not change the project's wrapper; add the submodule there again if needed. Changes nothing (outcome unchanged) when the repository is not archived."
-        - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or qits:desk in its own project; qits:agent alone is refused (HTTP 403)."
+        - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or the platform's delivery desk (qits:desk) in every project; qits:agent alone is refused (HTTP 403)."
         examples:
         - "qits repositories --project qits unarchive --repository archived_qits-ci-service"
         args:
@@ -3958,7 +3958,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "403":
-          description: The delivery desk naming another project's repository
+          description: A desk that is not the platform's, naming another project's repository
           content:
             application/json:
               schema:

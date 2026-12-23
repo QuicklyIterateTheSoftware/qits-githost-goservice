@@ -102,12 +102,11 @@ func badRequest(w http.ResponseWriter, detail string) {
 	fail(w, http.StatusBadRequest, "bad-request", detail)
 }
 
-// desk answers 403 and reports false for a delivery desk acting outside its
-// own project (qits-projects' AgentAccess.requireDeskProject).
-func desk(w http.ResponseWriter, r *http.Request, projectID string) bool {
-	id := access.From(r.Context())
-	if id.IsDesk() && !id.CoversProject(projectID) {
-		fail(w, http.StatusForbidden, "forbidden", "The delivery desk may act only in its own project, and this belongs to another.")
+// desk answers 403 and reports false for a delivery desk acting where it may
+// not (app.DeskMayActIn).
+func (a *api) desk(w http.ResponseWriter, r *http.Request, projectID string) bool {
+	if !a.d.DeskMayActIn(r.Context(), access.From(r.Context()), projectID) {
+		fail(w, http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
 		return false
 	}
 	return true

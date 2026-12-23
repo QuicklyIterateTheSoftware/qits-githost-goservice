@@ -50,7 +50,7 @@ type reconcileResponse struct {
 func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, ok := a.project(w, r)
-	if !ok || !desk(w, r, p.ID) {
+	if !ok || !a.desk(w, r, p.ID) {
 		return
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)

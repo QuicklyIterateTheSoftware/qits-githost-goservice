@@ -93,7 +93,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, ok := a.project(w, r)
-	if !ok || !desk(w, r, p.ID) || !a.free(w, p.Slug, name) {
+	if !ok || !a.desk(w, r, p.ID) || !a.free(w, p.Slug, name) {
 		return
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
@@ -371,7 +371,7 @@ type deletedPayload struct {
 func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rep, ok := a.row(w, r)
-	if !ok || !desk(w, r, rep.ProjectID) {
+	if !ok || !a.desk(w, r, rep.ProjectID) {
 		return
 	}
 	var body renameBody
@@ -507,7 +507,7 @@ type oneResponse struct {
 func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	rep, ok := a.row(w, r)
-	if !ok || !desk(w, r, rep.ProjectID) {
+	if !ok || !a.desk(w, r, rep.ProjectID) {
 		return
 	}
 	var body mainBranchBody

@@ -156,7 +156,9 @@ adopt, the reconcile) the backup twin check is asked; its refusal is the same SK
 (create: `backup-twin-refused`). The check is the backup feature's (below).
 
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
-project of its `project` claim (403). The wrapper repository itself cannot be renamed or deleted.
+project of its `project` claim (403), except the platform's one delivery desk: that of the project
+with the slug `qits` acts in every project (qits-5058, `app.IsPlatformDesk`). While the project with
+that slug cannot be read, it is held to its own like any other. The wrapper repository itself cannot be renamed or deleted.
 Two names are reserved: the wrapper's, `<slug>-<slug>`, and the agent configuration's,
 `qits-agent-config`. Create, adopt and rename refuse them (400 `reserved-name`), the reconcile skips
 an entry under one, and no path but their own APIs gives a row the archetype `PROJECT` or
@@ -189,7 +191,7 @@ call each of them.
 |---|---|---|
 | `POST /githost/api/repositories/<id>/backup-sync` | `qits:admin`, `qits:admin-agent` | Queues a backup of the repository: 202 `{repositoryId, scheduled}`. |
 | `POST /githost/api/projects/<project>/repositories/backup-sync` | the same | Queues every repository of the project with a twin: 202 `{projectId, scheduled}` (a count). |
-| `POST /githost/api/repositories/<id>/backup-reset` | a verified person, the repository's own project's desk, `qits:system` | `{"reason"?}`: pushes our main over a twin the backup cannot push to. A twin behind, absent or equal is fast-forwarded; one with no common history is overwritten under a lease (`UNRELATED_RESET`); a twin ahead or diverged is 409 (`twin-ahead`, `twin-diverged`), never overwritten. Recorded in `repository_backup_reset`. |
+| `POST /githost/api/repositories/<id>/backup-reset` | a verified person, the platform's delivery desk, `qits:system` | `{"reason"?}`: pushes our main over a twin the backup cannot push to. A twin behind, absent or equal is fast-forwarded; one with no common history is overwritten under a lease (`UNRELATED_RESET`); a twin ahead or diverged is 409 (`twin-ahead`, `twin-diverged`), never overwritten. Recorded in `repository_backup_reset`. |
 | `GET /githost/api/repositories/<id>/backup-resets` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | The resets, newest first. |
 | `GET /githost/api/repositories/<id>/sync-status` | the same | Main against the twin's main: `{branch, remoteReachable, remoteExists, ahead, behind}`. |
 | `GET /githost/api/repositories/<id>/remote-login` | a verified person, `qits:system` | The sign-in terminal, a websocket: an interactive push to the twin, so a person types the forge's login once and git's `store` helper keeps it. Not in the OpenAPI document. Its contract is below. |

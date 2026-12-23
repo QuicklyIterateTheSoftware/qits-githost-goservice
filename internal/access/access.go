@@ -68,7 +68,8 @@ func (i *Identity) IsReadOnly() bool {
 const ProjectClaim = "project"
 
 // IsDesk reports a delivery desk: qits:desk without a wider role
-// (qits-projects' AgentAccess.isDesk). A desk acts in its own project only.
+// (qits-projects' AgentAccess.isDesk). A desk acts in its own project
+// only, the platform's in every one (app.DeskMayActIn).
 func (i *Identity) IsDesk() bool {
 	return i.HasRole(DeskRole) && !i.HasAny([]string{AdminRole, AdminAgentRole, MachineRole})
 }

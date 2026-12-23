@@ -29,7 +29,7 @@ var errNameTaken = errors.New("catalog: the name is taken")
 func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	p, ok := a.project(w, r)
-	if !ok || !desk(w, r, p.ID) {
+	if !ok || !a.desk(w, r, p.ID) {
 		return
 	}
 	if rep, found, err := a.named(ctx, p.ID, repositories.AgentConfigName); err != nil {

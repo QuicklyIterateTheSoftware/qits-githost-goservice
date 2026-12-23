@@ -256,14 +256,28 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 	// An admin's bearer that is no person's CLI token, another project's
 	// desk, and the roles qits-projects does not name, are refused.
 	k.refused(t, "POST", base+"/backup-reset", k.admin, body, 403, "forbidden")
-	if raw := k.refused(t, "POST", base+"/backup-reset", k.outsideDesk, body, 403, "forbidden"); !strings.Contains(raw, "project another") {
+	if raw := k.refused(t, "POST", base+"/backup-reset", k.outsideDesk, body, 403, "forbidden"); !strings.Contains(raw, "platform's delivery desk") {
 		t.Fatal(raw)
 	}
 	k.refused(t, "POST", base+"/backup-reset", k.deskAdmin, body, 403, "forbidden")
+	// The repository's project is another than the platform's now: its own
+	// desk decides nothing, the platform's decides here too (qits-5058).
+	for _, sql := range []string{"update project set slug = 'names'", "insert into project (project_id, slug) values ('platform', 'qits')"} {
+		if _, err := k.env.Deps.DB.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	k.refused(t, "POST", base+"/backup-reset", k.desk, body, 403, "forbidden")
+	desk := map[string]any{"context_kind": "desk-delivery", "project": "platform", "sub": "desk-platform"}
+	k.call(t, "POST", base+"/backup-reset", k.env.Idp.Mint(t, []string{"qits:agent"}, desk), body, 403)
+	_ = json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.env.Idp.Mint(t, []string{"qits:desk", "qits:agent"}, desk), body, 200)), &r)
+	if r.DecidedBy != "desk-platform" {
+		t.Fatalf("%+v", r)
+	}
 	k.call(t, "POST", base+"/backup-reset", k.agent, body, 403)
 	var list backups.Resets
-	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)), &list); err != nil || len(list.Resets) != 3 ||
-		list.Resets[0].DecidedBy != "dev-qits-ci" {
+	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)), &list); err != nil || len(list.Resets) != 4 ||
+		list.Resets[0].DecidedBy != "desk-platform" {
 		t.Fatalf("%+v %v", list, err)
 	}
 }

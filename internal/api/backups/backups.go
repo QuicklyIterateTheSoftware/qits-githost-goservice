@@ -143,7 +143,7 @@ func (a *api) reset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	actor, ok := decider(w, r, rep.ProjectID)
+	actor, ok := a.decider(w, r)
 	if !ok {
 		return
 	}
@@ -169,9 +169,10 @@ func (a *api) reset(w http.ResponseWriter, r *http.Request) {
 }
 
 // decider is who decides a reset (qits-projects' PersonCheck.requireAdminOrDesk):
-// a verified person, else the system, else the delivery desk of the
-// repository's own project, named by its subject. Anyone else answers 403.
-func decider(w http.ResponseWriter, r *http.Request, projectID string) (string, bool) {
+// a verified person, else the system, else the platform's delivery desk, in
+// every project (qits-5058), named by its subject. Anyone else answers 403,
+// another project's desk too.
+func (a *api) decider(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := access.From(r.Context())
 	if name, ok := id.Person(); ok {
 		return name, true
@@ -179,16 +180,10 @@ func decider(w http.ResponseWriter, r *http.Request, projectID string) (string, 
 	if id.HasRole(access.MachineRole) {
 		return id.Name(), true
 	}
-	desk := id.DeskOf()
-	switch {
-	case desk == "":
-		fail(w, http.StatusForbidden, "forbidden", "Only a person or the project's delivery desk may make this decision, verified here:"+
-			" a person's qits CLI holding qits:admin, or the desk's own delivery token. Service clients, agents, CI and"+
-			" workstation tokens do not count.")
-		return "", false
-	case desk != projectID:
-		fail(w, http.StatusForbidden, "forbidden", "The delivery desk of project "+desk+" decides only in its own project,"+
-			" and this belongs to project "+projectID+".")
+	if id.DeskOf() == "" || !a.d.IsPlatformDesk(r.Context(), id) {
+		fail(w, http.StatusForbidden, "forbidden", "Only a person or the platform's delivery desk may make this decision, verified here:"+
+			" a person's qits CLI holding qits:admin, or the desk's own delivery token. Service clients, agents, CI, workstation"+
+			" tokens and another project's desk do not count.")
 		return "", false
 	}
 	return id.Subject(), true

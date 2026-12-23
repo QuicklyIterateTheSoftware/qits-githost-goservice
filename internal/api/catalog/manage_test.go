@@ -374,3 +374,20 @@ func TestDeleteFaults(t *testing.T) {
 	}
 	k.db.broken.Store("")
 }
+
+// The platform's delivery desk writes in another project; that project's own
+// desk still does, a third one's never (qits-5058).
+func TestThePlatformsDeskManagesEveryProject(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	for _, sql := range []string{"update project set slug = 'names'", "insert into project (project_id, slug) values ('platform', 'qits')"} {
+		if _, err := k.env.Deps.DB.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	roles := []string{"qits:desk", "qits:desk-admin", "qits:agent"}
+	k.refused(t, "PATCH", repoBase+ciID, k.outside, `{"name":"x"}`, 403, "forbidden")
+	k.call(t, "PATCH", repoBase+ciID, k.env.Idp.Mint(t, []string{"qits:agent"}, map[string]any{"project": "platform"}), `{"name":"x"}`, 403)
+	k.call(t, "PATCH", repoBase+ciID, k.desk, `{"name":"names-a-service"}`, http.StatusOK)
+	k.call(t, "PATCH", repoBase+ciID, k.env.Idp.Mint(t, roles, map[string]any{"project": "platform"}), `{"name":"names-b-service"}`, http.StatusOK)
+}

@@ -117,11 +117,8 @@ func (a *api) loadTarget(w http.ResponseWriter, r *http.Request) (repositories.R
 		a.d.Fail(w, r, "read a repository row", err)
 		return repositories.Repository{}, false
 	}
-	// The delivery desk acts in its own project only
-	// (qits-projects' AgentAccess.requireDeskProject).
-	who := access.From(r.Context())
-	if who.IsDesk() && !who.CoversProject(rep.ProjectID) {
-		fail(w, http.StatusForbidden, "forbidden", "The delivery desk may act only in its own project, and this belongs to another.")
+	if !a.d.DeskMayActIn(r.Context(), access.From(r.Context()), rep.ProjectID) {
+		fail(w, http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
 		return repositories.Repository{}, false
 	}
 	return rep, true
@@ -246,9 +243,8 @@ func (a *api) restore(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, r, "read a project", err)
 		return
 	}
-	who := access.From(ctx)
-	if who.IsDesk() && !who.CoversProject(p.ID) {
-		fail(w, http.StatusForbidden, "forbidden", "The delivery desk may act only in its own project, and this belongs to another.")
+	if !a.d.DeskMayActIn(ctx, access.From(ctx), p.ID) {
+		fail(w, http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
 		return
 	}
 	req := archive.RestoreRequest{Project: p, Name: *body.Name, Component: blankNil(body.Component), Archetype: blankNil(body.Archetype)}
