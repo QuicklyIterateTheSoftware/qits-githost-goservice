@@ -43,8 +43,8 @@ func (d *Deps) ResolveRepository(r *http.Request) error {
 	}
 	if err != nil {
 		var unresolved *access.Unresolved
-		if !errors.As(err, &unresolved) && !errors.Is(err, context.Canceled) {
-			d.Log.Error("look up a repository by its name failed", "error", err)
+		if !errors.As(err, &unresolved) {
+			d.LogFailure(r, "look up a repository by its name failed", err)
 		}
 		return err
 	}

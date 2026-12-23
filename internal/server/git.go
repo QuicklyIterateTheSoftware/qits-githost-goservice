@@ -143,7 +143,7 @@ func (g *gitHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.describe(w, r, id) })
 			return
 		case http.MethodHead:
-			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.head(w, id) })
+			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.head(w, r, id) })
 			return
 		case http.MethodDelete:
 			g.guarded(w, r, false, func(w http.ResponseWriter, r *http.Request) { g.delete(w, r, id) })
@@ -317,7 +317,7 @@ func (g *gitHandler) smart(w http.ResponseWriter, r *http.Request, o *opened, op
 		return
 	}
 	if o.fault != nil {
-		g.d.Fail(w, "git-"+op, o.fault)
+		g.d.Fail(w, r, "git-"+op, o.fault)
 		return
 	}
 	id := access.From(r.Context())
@@ -349,7 +349,7 @@ func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op
 		}
 		raw, err := json.Marshal(rec)
 		if err != nil {
-			g.d.Fail(w, "push-record", err)
+			g.d.Fail(w, r, "push-record", err)
 			return
 		}
 		push.Record = raw
@@ -401,7 +401,7 @@ type repositoryList struct {
 func (g *gitHandler) list(w http.ResponseWriter, r *http.Request) {
 	ids, unreadable, err := g.d.ListRepositories()
 	if err != nil {
-		g.d.Fail(w, "git-list", err)
+		g.d.Fail(w, r, "git-list", err)
 		return
 	}
 	out := repositoryList{Repositories: append([]string{}, ids...)}
@@ -421,7 +421,7 @@ type repositoryBody struct {
 func (g *gitHandler) respondRepository(w http.ResponseWriter, r *http.Request, status int, id string) {
 	repo, err := g.d.Repos.Open(id)
 	if err != nil {
-		g.d.Fail(w, "git-lifecycle", err)
+		g.d.Fail(w, r, "git-lifecycle", err)
 		return
 	}
 	if repo == nil {
@@ -430,7 +430,7 @@ func (g *gitHandler) respondRepository(w http.ResponseWriter, r *http.Request, s
 	}
 	branch, err := repo.DefaultBranch(r.Context())
 	if err != nil {
-		g.d.Fail(w, "git-lifecycle", err)
+		g.d.Fail(w, r, "git-lifecycle", err)
 		return
 	}
 	app.JSON(w, status, repositoryBody{RepoID: id, DefaultBranch: branch})
@@ -460,7 +460,7 @@ func (g *gitHandler) create(w http.ResponseWriter, r *http.Request, id string) {
 	case errors.Is(err, gitrepo.ErrExists):
 		g.respondRepository(w, r, http.StatusOK, id)
 	default:
-		g.d.Fail(w, "git-create", err)
+		g.d.Fail(w, r, "git-create", err)
 	}
 }
 
@@ -477,23 +477,23 @@ func (g *gitHandler) describe(w http.ResponseWriter, r *http.Request, id string)
 	g.respondRepository(w, r, http.StatusOK, id)
 }
 
-func (g *gitHandler) head(w http.ResponseWriter, id string) {
+func (g *gitHandler) head(w http.ResponseWriter, r *http.Request, id string) {
 	if !gitrepo.ValidID(id) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	if g.exists(w, id, "git-lifecycle") {
+	if g.exists(w, r, id, "git-lifecycle") {
 		w.WriteHeader(http.StatusOK)
 	}
 }
 
 // exists reports whether repository id is on disk. It answers the request
 // when it is not (404) or cannot be read (500).
-func (g *gitHandler) exists(w http.ResponseWriter, id, what string) bool {
+func (g *gitHandler) exists(w http.ResponseWriter, r *http.Request, id, what string) bool {
 	there, err := g.d.Repos.Exists(id)
 	switch {
 	case err != nil:
-		g.d.Fail(w, what, err)
+		g.d.Fail(w, r, what, err)
 	case !there:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -507,7 +507,7 @@ func (g *gitHandler) delete(w http.ResponseWriter, r *http.Request, id string) {
 	}
 	gone, err := g.d.Repos.Delete(id)
 	if err != nil {
-		g.d.Fail(w, "git-delete", err)
+		g.d.Fail(w, r, "git-delete", err)
 		return
 	}
 	if !gone {
@@ -544,12 +544,12 @@ func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string)
 		app.Text(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !g.exists(w, id, "git-names") {
+	if !g.exists(w, r, id, "git-names") {
 		return
 	}
 	state, applied, err := g.d.Names.Apply(r.Context(), id, st.projectID, st.projectSlug, st.names, st.revision)
 	if err != nil {
-		g.d.Fail(w, "git-names", err)
+		g.d.Fail(w, r, "git-names", err)
 		return
 	}
 	b := body(id, state)
@@ -562,12 +562,12 @@ func (g *gitHandler) getNames(w http.ResponseWriter, r *http.Request, id string)
 		badID(w)
 		return
 	}
-	if !g.exists(w, id, "git-names") {
+	if !g.exists(w, r, id, "git-names") {
 		return
 	}
 	state, err := g.d.Names.Of(r.Context(), id)
 	if err != nil {
-		g.d.Fail(w, "git-names", err)
+		g.d.Fail(w, r, "git-names", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, body(id, state))

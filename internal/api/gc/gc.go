@@ -88,7 +88,7 @@ func (a *api) tags(w http.ResponseWriter, r *http.Request) {
 	dryRun := req.DryRun == nil || *req.DryRun
 	rep, err := a.collector.Collect(r.Context(), pinned, dryRun)
 	if err != nil {
-		a.d.Log.Error("tag collection: the repositories could not be listed", "err", err)
+		a.d.LogFailure(r, "tag collection: the repositories could not be listed", err)
 		fail(w, http.StatusInternalServerError, "database", "The repositories could not be listed.")
 		return
 	}

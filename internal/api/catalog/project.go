@@ -33,7 +33,7 @@ func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if rep, found, err := a.named(ctx, p.ID, repositories.AgentConfigName); err != nil {
-		a.d.Fail(w, "read the agent configuration repository", err)
+		a.d.Fail(w, r, "read the agent configuration repository", err)
 		return
 	} else if found {
 		a.existingAgentConfig(w, rep)
@@ -48,7 +48,7 @@ func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
-		a.d.Fail(w, "create the agent configuration repository", err)
+		a.d.Fail(w, r, "create the agent configuration repository", err)
 		return
 	}
 	app.JSON(w, http.StatusCreated, rep)
@@ -146,12 +146,12 @@ func (a *api) createWrapper(w http.ResponseWriter, r *http.Request) {
 	}
 	slug := *body.Slug
 	name := repositories.WrapperName(slug)
-	if !a.slugFree(w, ctx, projectID, slug) {
+	if !a.slugFree(w, r, projectID, slug) {
 		return
 	}
 	rows, err := a.rows.ListProject(ctx, projectID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return
 	}
 	if wr := wrapper.WrapperOf(rows); wr != nil {
@@ -168,7 +168,7 @@ func (a *api) createWrapper(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
 		return
 	case err != nil:
-		a.d.Fail(w, "create a wrapper repository", err)
+		a.d.Fail(w, r, "create a wrapper repository", err)
 		return
 	}
 	app.JSON(w, http.StatusCreated, rep)
@@ -177,12 +177,13 @@ func (a *api) createWrapper(w http.ResponseWriter, r *http.Request) {
 // slugFree answers 409 and reports false when the slug cannot be the
 // project's: the project is known under another slug, or another project
 // with repositories holds it (taking it would move their clone urls).
-func (a *api) slugFree(w http.ResponseWriter, ctx context.Context, projectID, slug string) bool {
+func (a *api) slugFree(w http.ResponseWriter, r *http.Request, projectID, slug string) bool {
+	ctx := r.Context()
 	if p, err := a.rows.Project(ctx, projectID); err == nil && p.ID == projectID && p.Slug != slug {
 		fail(w, http.StatusConflict, "slug-mismatch", "This host knows the project under the slug '"+p.Slug+"'.")
 		return false
 	} else if err != nil && !errors.Is(err, repositories.ErrNoProject) {
-		a.d.Fail(w, "read a project", err)
+		a.d.Fail(w, r, "read a project", err)
 		return false
 	}
 	other, err := a.rows.Project(ctx, slug)
@@ -190,12 +191,12 @@ func (a *api) slugFree(w http.ResponseWriter, ctx context.Context, projectID, sl
 	case errors.Is(err, repositories.ErrNoProject) || err == nil && other.ID == projectID:
 		return true
 	case err != nil:
-		a.d.Fail(w, "read a project", err)
+		a.d.Fail(w, r, "read a project", err)
 		return false
 	}
 	rows, err := a.rows.ListProject(ctx, other.ID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return false
 	}
 	if len(rows) > 0 {
@@ -236,11 +237,11 @@ func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return
 	}
 	if why, err := a.referenced(ctx, p, rows); err != nil {
-		a.d.Fail(w, "look for what uses a project's repositories", err)
+		a.d.Fail(w, r, "look for what uses a project's repositories", err)
 		return
 	} else if why != "" {
 		fail(w, http.StatusConflict, "still-referenced", why)
@@ -257,15 +258,15 @@ func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
 	out := deletedResponse{Deleted: []string{}}
 	for _, rep := range rows {
 		if _, err := a.d.Repos.Delete(rep.ID); err != nil {
-			a.d.Fail(w, "delete a bare repository", err)
+			a.d.Fail(w, r, "delete a bare repository", err)
 			return
 		}
 		if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
-			a.d.Fail(w, "forget a repository's names", err)
+			a.d.Fail(w, r, "forget a repository's names", err)
 			return
 		}
 		if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
-			a.d.Fail(w, "delete a repository row", err)
+			a.d.Fail(w, r, "delete a repository row", err)
 			return
 		}
 		out.Deleted = append(out.Deleted, rep.ID)

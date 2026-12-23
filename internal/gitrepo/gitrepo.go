@@ -155,7 +155,7 @@ func (s *Store) Create(ctx context.Context, id, defaultBranch string) (*Repo, er
 	tmp := filepath.Join(s.Root, ".create-"+id+"-"+random())
 	defer os.RemoveAll(tmp)
 	if out, err := s.command(ctx, "", nil, "init", "--quiet", "--bare", "--initial-branch="+defaultBranch, tmp).CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("gitrepo: git init %s: %v: %s", id, err, bytes.TrimSpace(out))
+		return nil, fmt.Errorf("gitrepo: git init %s: %w: %s", id, ended(ctx, err), bytes.TrimSpace(out))
 	}
 	if err := os.Rename(tmp, s.Path(id)); err != nil {
 		if there, _ := s.Exists(id); there {
@@ -321,12 +321,18 @@ func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args .
 		if errors.As(err, &exit) {
 			return stdout.Bytes(), &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String(), Err: ctx.Err()}
 		}
-		if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
-			err = fmt.Errorf("%w: %w", cerr, err)
-		}
-		return stdout.Bytes(), err
+		return stdout.Bytes(), ended(ctx, err)
 	}
 	return stdout.Bytes(), nil
+}
+
+// ended is err with the context error in it when ctx has ended: a git that was
+// killed for it says only "signal: killed".
+func ended(ctx context.Context, err error) error {
+	if cerr := ctx.Err(); cerr != nil && !errors.Is(err, cerr) {
+		return fmt.Errorf("%w: %w", cerr, err)
+	}
+	return err
 }
 
 // ExitCode is the exit code of a failed git command, or -1.

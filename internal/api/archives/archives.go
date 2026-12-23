@@ -114,7 +114,7 @@ func (a *api) loadTarget(w http.ResponseWriter, r *http.Request) (repositories.R
 		fail(w, http.StatusNotFound, "no-such-repository", "")
 		return repositories.Repository{}, false
 	case err != nil:
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return repositories.Repository{}, false
 	}
 	// The delivery desk acts in its own project only
@@ -142,7 +142,7 @@ func (a *api) archive(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &f):
 		fail(w, f.Status, f.Code, f.Detail)
 	case err != nil:
-		a.d.Fail(w, "archive a repository", err)
+		a.d.Fail(w, r, "archive a repository", err)
 	default:
 		app.JSON(w, http.StatusOK, answer)
 	}
@@ -159,7 +159,7 @@ func (a *api) unarchive(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &f):
 		fail(w, f.Status, f.Code, f.Detail)
 	case err != nil:
-		a.d.Fail(w, "unarchive a repository", err)
+		a.d.Fail(w, r, "unarchive a repository", err)
 	default:
 		app.JSON(w, http.StatusOK, answer)
 	}
@@ -243,7 +243,7 @@ func (a *api) restore(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no-such-project", "")
 		return
 	case err != nil:
-		a.d.Fail(w, "read a project", err)
+		a.d.Fail(w, r, "read a project", err)
 		return
 	}
 	who := access.From(ctx)
@@ -261,7 +261,7 @@ func (a *api) restore(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &f):
 		fail(w, f.Status, f.Code, f.Detail)
 	case err != nil:
-		a.d.Fail(w, "restore a repository", err)
+		a.d.Fail(w, r, "restore a repository", err)
 	case created:
 		app.JSON(w, http.StatusCreated, restoreResponse{row, p.ID})
 	default:

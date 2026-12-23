@@ -55,10 +55,10 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return
 	}
-	c, ok := a.readCatalog(w, ctx, rows)
+	c, ok := a.readCatalog(w, r, rows)
 	if !ok {
 		return
 	}
@@ -66,7 +66,7 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "The project has no wrapper repository on this host, so there is no catalog to reconcile against.")
 		return
 	}
-	run := &reconcileRun{a: a, project: p, wrapper: *c.wrapperRow, byID: map[string]repositories.Repository{},
+	run := &reconcileRun{r: r, a: a, project: p, wrapper: *c.wrapperRow, byID: map[string]repositories.Repository{},
 		matched: map[string]bool{c.wrapperRow.ID: true}, seen: map[string]bool{}}
 	for _, row := range rows {
 		run.byID[row.ID] = row
@@ -96,6 +96,7 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 }
 
 type reconcileRun struct {
+	r       *http.Request
 	a       *api
 	project repositories.Project
 	wrapper repositories.Repository
@@ -174,7 +175,7 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 }
 
 func (x *reconcileRun) failed(e wrapper.Entry, p wrapper.Path, err error) outcome {
-	x.a.d.Log.Error("reconcile of a wrapper entry failed", "path", e.Path, "error", err)
+	x.a.d.LogFailure(x.r, "reconcile of a wrapper entry failed", err, "path", e.Path)
 	why := err.Error()
 	if errors.Is(err, gitrepo.ErrUnreadable) {
 		why = gitrepo.ErrUnreadable.Error() // the log has the path and the cause

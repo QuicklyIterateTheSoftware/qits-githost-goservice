@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,20 @@ func TestCancelledContextIsCanceled(t *testing.T) {
 	_, err = repo.Run(ctx, nil, "symbolic-ref", "HEAD")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("already cancelled: %v", err)
+	}
+
+	if _, err := s.Create(ctx, "r2", "main"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a create, cancelled: %v", err)
+	}
+	// Cancelled between two blobs: git dies, and the read of the next breaks off.
+	oneBlob := filepath.Join(t.TempDir(), "git")
+	if err := os.WriteFile(oneBlob, []byte("#!/bin/sh\nprintf 'a blob 1\\nx\\n'\nexec sleep 30\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	err = (&Repo{ID: "r1", Dir: repo.Dir, git: oneBlob}).EachBlob(ctx, []string{"a", "b"}, func(string, []byte) error { cancel(); return nil })
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("a batch, cancelled between two blobs: %v", err)
 	}
 
 	// Cancelled mid-run: git blocks reading stdin until the context ends.

@@ -98,10 +98,10 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return
 	}
-	c, ok := a.readCatalog(w, ctx, rows)
+	c, ok := a.readCatalog(w, r, rows)
 	if !ok {
 		return
 	}
@@ -111,11 +111,11 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := wrapper.ComponentDir(component)
 	if _, err := wrapper.Add(c.content, name, dir); err != nil {
-		a.commitFailed(w, err)
+		a.commitFailed(w, r, err)
 		return
 	}
 	if _, held, err := a.d.Names.Resolve(ctx, p.ID, name); err != nil {
-		a.d.Fail(w, "resolve a repository name", err)
+		a.d.Fail(w, r, "resolve a repository name", err)
 		return
 	} else if held {
 		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
@@ -136,7 +136,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	id := repositories.NewID()
 	repo, err := a.d.Repos.Create(ctx, id, mainBranch)
 	if err != nil {
-		a.d.Fail(w, "create a bare repository", err)
+		a.d.Fail(w, r, "create a bare repository", err)
 		return
 	}
 	undo := func() {
@@ -147,7 +147,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	seed, err := a.writer.Seed(ctx, repo, events.Address{RepoID: id, ProjectID: p.ID, RepoName: name}, mainBranch, wrapper.Template(wrapper.RepositoryTemplate), wrapper.SeedMessage)
 	if err != nil {
 		undo()
-		a.d.Fail(w, "seed a repository", err)
+		a.d.Fail(w, r, "seed a repository", err)
 		return
 	}
 	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: &name, MainBranch: ptr(mainBranch),
@@ -162,7 +162,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		undo()
-		a.d.Fail(w, "write a repository row", err)
+		a.d.Fail(w, r, "write a repository row", err)
 		return
 	}
 	path := dir + "/" + name
@@ -174,12 +174,12 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.forget(ctx, id)
 		undo()
-		a.commitFailed(w, err)
+		a.commitFailed(w, r, err)
 		return
 	}
 	rep, err := a.rows.Get(ctx, id)
 	if err != nil {
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, createResponse{rep, p.ID, path})
@@ -257,7 +257,7 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 	answer := func() {
 		rep, err := a.rows.Get(ctx, id)
 		if err != nil {
-			a.d.Fail(w, "read a repository row", err)
+			a.d.Fail(w, r, "read a repository row", err)
 			return
 		}
 		app.JSON(w, http.StatusOK, adoptResponse{rep, p.ID})
@@ -266,16 +266,16 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		answer()
 		return
 	} else if !errors.Is(err, repositories.ErrNotFound) {
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
-	repo := a.bare(w, id, "This host holds no repository "+id+"; nothing to adopt.")
+	repo := a.bare(w, r, id, "This host holds no repository "+id+"; nothing to adopt.")
 	if repo == nil {
 		return
 	}
 	head, err := repo.DefaultBranch(ctx)
 	if err != nil {
-		a.d.Fail(w, "read a repository's default branch", err)
+		a.d.Fail(w, r, "read a repository's default branch", err)
 		return
 	}
 	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: body.Name, MainBranch: &head, Archetype: body.Archetype}
@@ -287,7 +287,7 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "name-taken", "The name '"+*body.Name+"' already addresses another repository in this project.")
 		return
 	case err != nil && !errors.Is(err, repositories.ErrExists):
-		a.d.Fail(w, "write a repository row", err)
+		a.d.Fail(w, r, "write a repository row", err)
 		return
 	}
 	answer()
@@ -304,7 +304,7 @@ func (a *api) adoptBackupURL(w http.ResponseWriter, r *http.Request, projectID s
 	}
 	rows, err := a.rows.ListProject(r.Context(), projectID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return "", false
 	}
 	wrapperURL := ""
@@ -392,10 +392,10 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.rows.ListProject(ctx, rep.ProjectID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return
 	}
-	c, ok := a.readCatalog(w, ctx, rows)
+	c, ok := a.readCatalog(w, r, rows)
 	if !ok {
 		return
 	}
@@ -408,7 +408,7 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, err := wrapper.Rename(c.content, entry.Name, name, dir); err != nil {
-			a.commitFailed(w, err)
+			a.commitFailed(w, r, err)
 			return
 		}
 	}
@@ -421,7 +421,7 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no-such-project", "")
 		return
 	case err != nil:
-		a.d.Fail(w, "rename a repository", err)
+		a.d.Fail(w, r, "rename a repository", err)
 		return
 	}
 	if renamed.Changed && moves {
@@ -429,7 +429,7 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 			if rerr := a.rows.Restore(ctx, rep.ID, renamed); rerr != nil {
 				a.d.Log.Error("could not put back the names of a rename that failed", "repository", rep.ID, "error", rerr)
 			}
-			a.commitFailed(w, err)
+			a.commitFailed(w, r, err)
 			return
 		}
 	}
@@ -438,7 +438,7 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := a.rows.Get(ctx, rep.ID)
 	if err != nil {
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, renameResponse{out, renamed.Previous, renamed.Changed})
@@ -511,13 +511,13 @@ func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "branch must be a branch name")
 		return
 	}
-	repo := a.bare(w, rep.ID, "This host holds no repository "+rep.ID+".")
+	repo := a.bare(w, r, rep.ID, "This host holds no repository "+rep.ID+".")
 	if repo == nil {
 		return
 	}
 	tip, err := wrapper.Tip(ctx, repo, *body.Branch)
 	if err != nil {
-		a.d.Fail(w, "read a branch", err)
+		a.d.Fail(w, r, "read a branch", err)
 		return
 	}
 	if tip == "" {
@@ -525,12 +525,12 @@ func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.rows.SetMainBranch(ctx, rep.ID, *body.Branch); err != nil {
-		a.d.Fail(w, "set a main branch", err)
+		a.d.Fail(w, r, "set a main branch", err)
 		return
 	}
 	out, err := a.rows.Get(ctx, rep.ID)
 	if err != nil {
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, oneResponse{out})
@@ -564,7 +564,7 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 	if !rep.Archived {
 		history, err := a.hasHistory(ctx, rep.ID)
 		if err != nil {
-			a.d.Fail(w, "read a repository's refs", err)
+			a.d.Fail(w, r, "read a repository's refs", err)
 			return
 		}
 		if history {
@@ -580,10 +580,10 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 	if repositories.Member(rep.Archetype) {
 		rows, err := a.rows.ListProject(ctx, rep.ProjectID)
 		if err != nil {
-			a.d.Fail(w, "list a project's repository rows", err)
+			a.d.Fail(w, r, "list a project's repository rows", err)
 			return
 		}
-		c, ok := a.readCatalog(w, ctx, rows)
+		c, ok := a.readCatalog(w, r, rows)
 		if !ok {
 			return
 		}
@@ -603,21 +603,21 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 				Message:  "chore(platform): remove " + entry.Path + " from the project",
 			})
 			if err != nil {
-				a.commitFailed(w, err)
+				a.commitFailed(w, r, err)
 				return
 			}
 		}
 	}
 	if _, err := a.d.Repos.Delete(rep.ID); err != nil {
-		a.d.Fail(w, "delete a bare repository", err)
+		a.d.Fail(w, r, "delete a bare repository", err)
 		return
 	}
 	if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
-		a.d.Fail(w, "forget a repository's names", err)
+		a.d.Fail(w, r, "forget a repository's names", err)
 		return
 	}
 	if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
-		a.d.Fail(w, "delete a repository row", err)
+		a.d.Fail(w, r, "delete a repository row", err)
 		return
 	}
 	a.announceDeleted(ctx, rep)

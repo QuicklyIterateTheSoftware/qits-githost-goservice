@@ -58,7 +58,7 @@ func (a *api) repository(w http.ResponseWriter, r *http.Request) *gitrepo.Repo {
 		badRequest(w, "repoId must match "+gitrepo.IDPattern)
 		return nil
 	}
-	return a.bare(w, id, "open the repository")
+	return a.bare(w, r, id, "open the repository")
 }
 
 // mainBranch is the repository row's main branch, else the branch HEAD
@@ -125,12 +125,12 @@ func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	main, err := a.mainBranch(ctx, repo)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	out, err := repo.ForEachRef(ctx, "--format=%(refname)%00%(objectname)", "refs/heads/")
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	type head struct{ name, sha string }
@@ -156,7 +156,7 @@ func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 			if mainSHA != "" {
 				ahead, behind, ok, err := aheadBehind(ctx, repo, mainSHA, h.sha)
 				if err != nil {
-					a.d.Fail(w, what, err)
+					a.d.Fail(w, r, what, err)
 					return
 				}
 				if ok {
@@ -260,7 +260,7 @@ func (a *api) commits(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	tip, found, err := repo.ResolveCommit(ctx, branch)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	if !found {
@@ -272,7 +272,7 @@ func (a *api) commits(w http.ResponseWriter, r *http.Request) {
 	if parent != "" {
 		sha, found, err := repo.ResolveCommit(ctx, parent)
 		if err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return
 		}
 		if !found {
@@ -283,13 +283,13 @@ func (a *api) commits(w http.ResponseWriter, r *http.Request) {
 	} else {
 		main, err := a.mainBranch(ctx, repo)
 		if err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return
 		}
 		if main != "" && main != branch {
 			sha, found, err := repo.ResolveCommit(ctx, main)
 			if err != nil {
-				a.d.Fail(w, what, err)
+				a.d.Fail(w, r, what, err)
 				return
 			}
 			if found {
@@ -299,7 +299,7 @@ func (a *api) commits(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Commits, out.Truncated, err = readLog(ctx, repo, base, tip, limit)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	send(w, http.StatusOK, out)
@@ -445,7 +445,7 @@ func (a *api) openChange(w http.ResponseWriter, r *http.Request, what string) *c
 	ctx := r.Context()
 	sha, found, err := repo.ResolveCommit(ctx, commit)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return nil
 	}
 	if !found {
@@ -456,7 +456,7 @@ func (a *api) openChange(w http.ResponseWriter, r *http.Request, what string) *c
 	if parent != "" {
 		base, found, err := resolveBase(ctx, repo, parent)
 		if err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return nil
 		}
 		if !found {
@@ -468,7 +468,7 @@ func (a *api) openChange(w http.ResponseWriter, r *http.Request, what string) *c
 	}
 	first, err := firstParent(ctx, repo, sha)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return nil
 	}
 	if first != "" {
@@ -508,14 +508,14 @@ func (a *api) changes(w http.ResponseWriter, r *http.Request) {
 	}
 	files, err := diffTree(r.Context(), c.repo, c.base, c.commit, "")
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	out := changesResponse{Commit: c.asked, Parent: c.parent, Total: len(files)}
 	files = files[min(offset, len(files)):]
 	out.Files, out.Truncated = capFiles(files)
 	if err := a.labelGitlinks(r.Context(), c, out.Files); err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	send(w, http.StatusOK, out)
@@ -623,7 +623,7 @@ func (a *api) diff(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := fileDiff(r.Context(), c.repo, c.base, c.commit, path, oldPath)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	send(w, http.StatusOK, out)
@@ -829,14 +829,14 @@ func (a *api) commitSubjects(w http.ResponseWriter, r *http.Request) {
 	if branch == "" {
 		main, err := a.mainBranch(ctx, repo)
 		if err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return
 		}
 		branch = main
 	}
 	tip, found, err := repo.ResolveCommit(ctx, branch)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	if !found {
@@ -845,7 +845,7 @@ func (a *api) commitSubjects(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := repo.Run(ctx, nil, "log", subjectFormat, "-n", strconv.Itoa(limit), tip, "--")
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	answer := subjectsResponse{RepositoryID: repo.ID, Branch: branch, Limit: limit,

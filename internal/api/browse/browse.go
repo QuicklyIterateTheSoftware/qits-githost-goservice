@@ -124,7 +124,7 @@ func (a *api) open(w http.ResponseWriter, r *http.Request, what string) *opened 
 }
 
 func (a *api) openRev(w http.ResponseWriter, r *http.Request, id, rev, what string) *opened {
-	repo := a.bare(w, id, what)
+	repo := a.bare(w, r, id, what)
 	if repo == nil {
 		return nil
 	}
@@ -132,7 +132,7 @@ func (a *api) openRev(w http.ResponseWriter, r *http.Request, id, rev, what stri
 	if rev == "" {
 		branch, err := defaultBranch(r.Context(), repo)
 		if err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return nil
 		}
 		o.rev = branch
@@ -142,11 +142,11 @@ func (a *api) openRev(w http.ResponseWriter, r *http.Request, id, rev, what stri
 
 // bare opens repository id. It answers the request and returns nil when there
 // is none (404) or its directory cannot be read (500).
-func (a *api) bare(w http.ResponseWriter, id, what string) *gitrepo.Repo {
+func (a *api) bare(w http.ResponseWriter, r *http.Request, id, what string) *gitrepo.Repo {
 	repo, err := a.d.Repos.Open(id)
 	switch {
 	case err != nil:
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 	case repo == nil:
 		notFound(w, noSuchRepository)
 	}
@@ -162,7 +162,7 @@ func (a *api) commit(w http.ResponseWriter, r *http.Request, o *opened, what str
 	}
 	sha, ok, err := o.repo.ResolveCommit(r.Context(), o.rev)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return ""
 	}
 	if !ok {

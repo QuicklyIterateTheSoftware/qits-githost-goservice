@@ -168,7 +168,7 @@ func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 	}
 	a, err := h.fold(r.Context(), repo, req, directed)
 	if err != nil {
-		h.d.Fail(w, "merge into "+req.Target+" of repository "+repo.ID, err)
+		h.d.Fail(w, r, "merge into "+req.Target+" of repository "+repo.ID, err)
 		return
 	}
 	app.JSON(w, a.status, a.body)

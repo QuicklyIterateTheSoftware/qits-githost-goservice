@@ -241,7 +241,7 @@ func (h *handler) open(w http.ResponseWriter, r *http.Request, what string) *git
 	repo, err := h.d.Repos.Open(id)
 	switch {
 	case err != nil:
-		h.d.Fail(w, what, err)
+		h.d.Fail(w, r, what, err)
 	case repo == nil:
 		notFound(w, "no-such-repository", id)
 	}
@@ -337,7 +337,7 @@ func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
 	}
 	existing, err := exactRef(ctx, repo, ref)
 	if err != nil {
-		h.d.Fail(w, "tag", err)
+		h.d.Fail(w, r, "tag", err)
 		return
 	}
 	if existing != "" {
@@ -347,7 +347,7 @@ func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
 	o := &odb{repo: repo}
 	id, found, err := resolve(ctx, o, req.SHA)
 	if err != nil {
-		h.d.Fail(w, "tag", err)
+		h.d.Fail(w, r, "tag", err)
 		return
 	}
 	if !found {
@@ -356,7 +356,7 @@ func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
 	}
 	commit, kind, err := commitOf(ctx, o, id)
 	if err != nil {
-		h.d.Fail(w, "tag", err)
+		h.d.Fail(w, r, "tag", err)
 		return
 	}
 	if kind != isCommit {
@@ -370,12 +370,12 @@ func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
 	}
 	tagID, err := writeTag(ctx, o, commit, name, h.personOf(req.Author), message)
 	if err != nil {
-		h.d.Fail(w, "tag", err)
+		h.d.Fail(w, r, "tag", err)
 		return
 	}
 	refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), ref, "", tagID, "tag "+name)
 	if err != nil {
-		h.d.Fail(w, "tag", err)
+		h.d.Fail(w, r, "tag", err)
 		return
 	}
 	if refused != nil {
@@ -518,7 +518,7 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	tip, err := exactRef(ctx, repo, req.Ref)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	// expectedOld is a compare-and-swap on the ref (qits-3550): the ref must
@@ -533,7 +533,7 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	o, s, err := newScratch(repo)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	defer s.discard()
@@ -543,7 +543,7 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	parent, kind, err := commitOf(ctx, o, parentID)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	switch kind {
@@ -556,7 +556,7 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	parentTree, err := treeOf(ctx, o, parent)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	contents := map[string][]byte{}
@@ -565,12 +565,12 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	blobs, err := writeBlobs(ctx, o, contents)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	tree, err := editTree(ctx, o, parentTree, blobs, gitlinks, req.DeletePaths)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	if tree == parentTree {
@@ -578,7 +578,7 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 			// Nothing to commit, but the ref the caller asked for is created on its parent.
 			refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), req.Ref, "", parent, "create "+req.Ref)
 			if err != nil {
-				h.d.Fail(w, "commit", err)
+				h.d.Fail(w, r, "commit", err)
 				return
 			}
 			if refused != nil {
@@ -594,12 +594,12 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 		err = s.migrate()
 	}
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), req.Ref, tip, committed, "commit onto "+req.Ref)
 	if err != nil {
-		h.d.Fail(w, "commit", err)
+		h.d.Fail(w, r, "commit", err)
 		return
 	}
 	if refused != nil {
@@ -645,7 +645,7 @@ func (h *handler) branch(w http.ResponseWriter, r *http.Request) {
 	}
 	sha, err := exactRef(ctx, repo, ref)
 	if err != nil {
-		h.d.Fail(w, "branch read", err)
+		h.d.Fail(w, r, "branch read", err)
 		return
 	}
 	if sha == "" {
@@ -655,16 +655,16 @@ func (h *handler) branch(w http.ResponseWriter, r *http.Request) {
 	o := &odb{repo: repo}
 	tip, kind, err := commitOf(ctx, o, sha)
 	if err != nil {
-		h.d.Fail(w, "branch read", err)
+		h.d.Fail(w, r, "branch read", err)
 		return
 	}
 	if kind != isCommit {
-		h.d.Fail(w, "branch read", errors.New(ref+" names no commit"))
+		h.d.Fail(w, r, "branch read", errors.New(ref+" names no commit"))
 		return
 	}
 	c, err := events.ReadCommit(ctx, repo, tip)
 	if err != nil {
-		h.d.Fail(w, "branch read", err)
+		h.d.Fail(w, r, "branch read", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, branchResponse{ref, tip, c.Parents, c.Message})
@@ -699,7 +699,7 @@ func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
 	// anything else is a fault, never a reason to delete.
 	head, err := repo.HeadRef(ctx)
 	if err != nil && gitrepo.ExitCode(err) != 1 {
-		h.d.Fail(w, "branch delete", err)
+		h.d.Fail(w, r, "branch delete", err)
 		return
 	}
 	if err == nil && head == ref {
@@ -708,7 +708,7 @@ func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
 	}
 	sha, err := exactRef(ctx, repo, ref)
 	if err != nil {
-		h.d.Fail(w, "branch delete", err)
+		h.d.Fail(w, r, "branch delete", err)
 		return
 	}
 	if sha == "" {
@@ -724,7 +724,7 @@ func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
 			conflictBody(w, "ref-moved", ref+": LOCK_FAILURE")
 			return
 		}
-		h.d.Fail(w, "branch delete", err)
+		h.d.Fail(w, r, "branch delete", err)
 		return
 	}
 	projectID, repoName := q.Get("projectId"), q.Get("repoName")
@@ -767,7 +767,7 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 	o := &odb{repo: repo}
 	contained, ok, err := resolve(ctx, o, commit)
 	if err != nil {
-		h.d.Fail(w, "contains", err)
+		h.d.Fail(w, r, "contains", err)
 		return
 	}
 	if !ok {
@@ -776,7 +776,7 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 	}
 	container, ok, err := resolve(ctx, o, in)
 	if err != nil {
-		h.d.Fail(w, "contains", err)
+		h.d.Fail(w, r, "contains", err)
 		return
 	}
 	if !ok {
@@ -785,7 +785,7 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 	}
 	a, kind, err := commitOf(ctx, o, contained)
 	if err != nil {
-		h.d.Fail(w, "contains", err)
+		h.d.Fail(w, r, "contains", err)
 		return
 	}
 	switch kind {
@@ -798,7 +798,7 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 	}
 	b, kind, err := commitOf(ctx, o, container)
 	if err != nil {
-		h.d.Fail(w, "contains", err)
+		h.d.Fail(w, r, "contains", err)
 		return
 	}
 	switch kind {
@@ -811,7 +811,7 @@ func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
 	}
 	yes, err := isAncestor(ctx, o, a, b)
 	if err != nil {
-		h.d.Fail(w, "contains", err)
+		h.d.Fail(w, r, "contains", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, containsResponse{repo.ID, a, b, yes})

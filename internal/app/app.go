@@ -117,16 +117,28 @@ func Text(w http.ResponseWriter, status int, msg string) {
 	_, _ = w.Write([]byte(msg))
 }
 
-// Fail logs err and answers 500. A cancelled request is logged at debug, since
-// the caller went away; every other error, a deadline included, is logged at
-// error.
-func (d *Deps) Fail(w http.ResponseWriter, what string, err error) {
-	if errors.Is(err, context.Canceled) {
-		d.Log.Debug(what+" failed", "error", err)
-	} else {
-		d.Log.Error(what+" failed", "error", err)
-	}
+// Fail logs why r failed and answers 500.
+func (d *Deps) Fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	d.LogFailure(r, what+" failed", err)
 	w.WriteHeader(http.StatusInternalServerError)
+}
+
+// LogFailure logs err, why r or a part of it failed: at debug when r's own
+// caller went away and err is that cancellation, else at error. A call beneath
+// that was cancelled or timed out while the caller waits is an error
+// (qits-4800).
+func (d *Deps) LogFailure(r *http.Request, msg string, err error, args ...any) {
+	level := slog.LevelError
+	if callerGone(r, err) {
+		level = slog.LevelDebug
+	}
+	d.Log.Log(r.Context(), level, msg, append(args, "error", err)...)
+}
+
+// callerGone is httpx.CallerGone of qits-integrations-golib, to be replaced by
+// it once this service has the release that brings it.
+func callerGone(r *http.Request, err error) bool {
+	return context.Cause(r.Context()) == context.Canceled && errors.Is(err, context.Canceled)
 }
 
 // Documented is mux without the hidden routes: what the OpenAPI document

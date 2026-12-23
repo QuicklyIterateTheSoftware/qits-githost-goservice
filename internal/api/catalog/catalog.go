@@ -140,7 +140,7 @@ func (a *api) project(w http.ResponseWriter, r *http.Request) (repositories.Proj
 		fail(w, http.StatusNotFound, "no-such-project", "")
 		return p, false
 	case err != nil:
-		a.d.Fail(w, "read a project", err)
+		a.d.Fail(w, r, "read a project", err)
 		return p, false
 	}
 	return p, true
@@ -159,7 +159,7 @@ func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Reposito
 		fail(w, http.StatusNotFound, "no-such-repository", "")
 		return rep, false
 	case err != nil:
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return rep, false
 	}
 	return rep, true
@@ -167,11 +167,11 @@ func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Reposito
 
 // bare opens the bare of row id. It answers the request and returns nil when
 // this host has none (404, detail) or cannot read it (500).
-func (a *api) bare(w http.ResponseWriter, id, detail string) *gitrepo.Repo {
+func (a *api) bare(w http.ResponseWriter, r *http.Request, id, detail string) *gitrepo.Repo {
 	repo, err := a.d.Repos.Open(id)
 	switch {
 	case err != nil:
-		a.d.Fail(w, "open a repository", err)
+		a.d.Fail(w, r, "open a repository", err)
 	case repo == nil:
 		fail(w, http.StatusNotFound, "no-such-repository", detail)
 	}
@@ -191,14 +191,14 @@ type catalogOf struct {
 
 // readCatalog reads the project's wrapper and its catalog. A .gitmodules
 // that cannot be read as one is a 422 it answers itself.
-func (a *api) readCatalog(w http.ResponseWriter, ctx context.Context, rows []repositories.Repository) (catalogOf, bool) {
+func (a *api) readCatalog(w http.ResponseWriter, r *http.Request, rows []repositories.Repository) (catalogOf, bool) {
 	c := catalogOf{wrapperRow: wrapper.WrapperOf(rows)}
 	if c.wrapperRow == nil {
 		return c, true
 	}
 	repo, err := a.d.Repos.Open(c.wrapperRow.ID)
 	if err != nil {
-		a.d.Fail(w, "open the project's wrapper", err)
+		a.d.Fail(w, r, "open the project's wrapper", err)
 		return c, false
 	}
 	c.repo = repo
@@ -207,12 +207,12 @@ func (a *api) readCatalog(w http.ResponseWriter, ctx context.Context, rows []rep
 		return c, true
 	}
 	c.branch = wrapper.BranchOf(*c.wrapperRow)
-	content, _, err := wrapper.Gitmodules(ctx, c.repo, c.branch)
+	content, _, err := wrapper.Gitmodules(r.Context(), c.repo, c.branch)
 	if err == nil {
 		c.content = content
 		c.entries, err = wrapper.Parse(content)
 	}
-	if a.unreadable(w, err) {
+	if a.unreadable(w, r, err) {
 		return c, false
 	}
 	return c, true
@@ -220,14 +220,14 @@ func (a *api) readCatalog(w http.ResponseWriter, ctx context.Context, rows []rep
 
 // unreadable answers a .gitmodules that cannot be read: 422 when it is not
 // one this host reads, 500 for a fault. It reports whether it answered.
-func (a *api) unreadable(w http.ResponseWriter, err error) bool {
+func (a *api) unreadable(w http.ResponseWriter, r *http.Request, err error) bool {
 	switch {
 	case err == nil:
 		return false
 	case errors.Is(err, wrapper.ErrMalformed), errors.Is(err, wrapper.ErrNotAFile), errors.Is(err, wrapper.ErrTooLarge):
 		fail(w, http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper's .gitmodules cannot be read: "+err.Error())
 	default:
-		a.d.Fail(w, "read the wrapper's .gitmodules", err)
+		a.d.Fail(w, r, "read the wrapper's .gitmodules", err)
 	}
 	return true
 }
@@ -246,7 +246,7 @@ func (c catalogOf) declaring(rep repositories.Repository) (wrapper.Entry, bool) 
 }
 
 // commitFailed answers a wrapper commit that did not go through.
-func (a *api) commitFailed(w http.ResponseWriter, err error) {
+func (a *api) commitFailed(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, wrapper.ErrMoved):
 		fail(w, http.StatusConflict, "wrapper-moved", "The wrapper's main branch kept moving under the commit; try again.")
@@ -255,7 +255,7 @@ func (a *api) commitFailed(w http.ResponseWriter, err error) {
 	case errors.Is(err, wrapper.ErrNameTaken), errors.Is(err, wrapper.ErrPathTaken):
 		fail(w, http.StatusConflict, "wrapper-entry-taken", err.Error())
 	default:
-		a.unreadable(w, err)
+		a.unreadable(w, r, err)
 	}
 }
 

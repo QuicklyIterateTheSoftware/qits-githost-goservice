@@ -31,7 +31,7 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 				return true
 			}
 			if o.fault != nil {
-				g.d.Fail(w, "git-"+segs[2], o.fault)
+				g.d.Fail(w, r, "git-"+segs[2], o.fault)
 				return true
 			}
 			rev, path := unescape(segs[3]), tail(segs[4:])
@@ -62,7 +62,7 @@ func (g *gitHandler) content(w http.ResponseWriter, r *http.Request, segs []stri
 				return
 			}
 			if o.fault != nil {
-				g.d.Fail(w, "git-"+segs[1], o.fault)
+				g.d.Fail(w, r, "git-"+segs[1], o.fault)
 				return
 			}
 			if blob {
@@ -115,7 +115,7 @@ func (g *gitHandler) blob(w http.ResponseWriter, r *http.Request, repo *gitrepo.
 	ctx := r.Context()
 	commit, ok, err := repo.ResolveCommit(ctx, rev)
 	if err != nil {
-		g.d.Fail(w, "git-blob", err)
+		g.d.Fail(w, r, "git-blob", err)
 		return
 	}
 	if !ok {
@@ -124,7 +124,7 @@ func (g *gitHandler) blob(w http.ResponseWriter, r *http.Request, repo *gitrepo.
 	}
 	e, ok, err := repo.Lookup(ctx, commit, path)
 	if err != nil {
-		g.d.Fail(w, "git-blob", err)
+		g.d.Fail(w, r, "git-blob", err)
 		return
 	}
 	if !ok || !e.IsFile() {
@@ -133,7 +133,7 @@ func (g *gitHandler) blob(w http.ResponseWriter, r *http.Request, repo *gitrepo.
 	}
 	data, tooBig, err := repo.Cat(ctx, e.SHA, e.Size, MaxBlobBytes)
 	if err != nil {
-		g.d.Fail(w, "git-blob", err)
+		g.d.Fail(w, r, "git-blob", err)
 		return
 	}
 	if tooBig {
@@ -180,7 +180,7 @@ func (g *gitHandler) tree(w http.ResponseWriter, r *http.Request, repo *gitrepo.
 	ctx := r.Context()
 	commit, ok, err := repo.ResolveCommit(ctx, rev)
 	if err != nil {
-		g.d.Fail(w, "git-tree", err)
+		g.d.Fail(w, r, "git-tree", err)
 		return
 	}
 	if !ok {
@@ -189,7 +189,7 @@ func (g *gitHandler) tree(w http.ResponseWriter, r *http.Request, repo *gitrepo.
 	}
 	e, ok, err := repo.Lookup(ctx, commit, path)
 	if err != nil {
-		g.d.Fail(w, "git-tree", err)
+		g.d.Fail(w, r, "git-tree", err)
 		return
 	}
 	if !ok || e.Type != "tree" {
@@ -199,7 +199,7 @@ func (g *gitHandler) tree(w http.ResponseWriter, r *http.Request, repo *gitrepo.
 	recursive := r.URL.Query().Get("recursive") == "true"
 	list, err := repo.List(ctx, e.SHA, recursive)
 	if err != nil {
-		g.d.Fail(w, "git-tree", err)
+		g.d.Fail(w, r, "git-tree", err)
 		return
 	}
 	out := treeBody{Entries: []TreeEntry{}, Recursive: recursive}

@@ -29,7 +29,7 @@ func (a *api) repositoryLoc(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		var err error
 		if payload, err = loc.Count(ctx, o.repo, commit); err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return
 		}
 		a.loc.SaveQuietly(ctx, o.repo.ID, commit, payload)
@@ -83,7 +83,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 	}
 	all, _, err := a.d.Repos.List() // each is opened below, which tells the unreadable ones
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	ctx := r.Context()
@@ -110,7 +110,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		}
 		sha, _, err := repo.Resolve(ctx, "HEAD")
 		if err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return
 		}
 		tips = append(tips, tip{id: id, sha: sha})
@@ -120,7 +120,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 	}
 	stored, err := a.loc.FindAll(ctx, wanted)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	for _, k := range wanted {
@@ -130,13 +130,13 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 	}
 	newest, err := a.loc.Newest(ctx, uncounted)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 
 	rows, err := a.d.Queries().ListRepositoryNames(ctx)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	nameOf := map[string]*string{}
@@ -172,7 +172,7 @@ func (a *api) locList(w http.ResponseWriter, r *http.Request) {
 		}
 		var summary loc.Summary
 		if err := json.Unmarshal([]byte(payload), &summary); err != nil {
-			a.d.Fail(w, what, err)
+			a.d.Fail(w, r, what, err)
 			return
 		}
 		if summary.Languages == nil {

@@ -64,7 +64,7 @@ func TestResponses(t *testing.T) {
 	var logs bytes.Buffer
 	d := &app.Deps{Log: slog.New(slog.NewTextHandler(&logs, nil))}
 	w = httptest.NewRecorder()
-	d.Fail(w, "count lines", errors.New("disk gone"))
+	d.Fail(w, httptest.NewRequest(http.MethodGet, "/", nil), "count lines", errors.New("disk gone"))
 	if w.Code != http.StatusInternalServerError || w.Body.Len() != 0 {
 		t.Fatalf("fail: %d %q", w.Code, w.Body)
 	}
@@ -137,24 +137,37 @@ func TestReaches(t *testing.T) {
 	}
 }
 
+// A request its caller cancelled is no fault of the service, whatever wraps the
+// cancellation; a call beneath that was cancelled while the caller waits is one
+// (qits-4800).
 func TestFailLevels(t *testing.T) {
 	cases := []struct {
 		name  string
+		left  bool
 		err   error
 		level string
 	}{
-		{"canceled", context.Canceled, "level=DEBUG"},
-		{"wrapped canceled", fmt.Errorf("x: %w", context.Canceled), "level=DEBUG"},
-		{"git canceled", &gitrepo.Error{Args: []string{"log"}, Code: -1, Err: context.Canceled}, "level=DEBUG"},
-		{"deadline", context.DeadlineExceeded, "level=ERROR"},
-		{"other", errors.New("boom"), "level=ERROR"},
+		{"the caller left", true, context.Canceled, "level=DEBUG"},
+		{"the caller left, wrapped", true, fmt.Errorf("x: %w", context.Canceled), "level=DEBUG"},
+		{"the caller left, git", true, &gitrepo.Error{Args: []string{"log"}, Code: -1, Err: context.Canceled}, "level=DEBUG"},
+		{"cancelled beneath, the caller waits", false, context.Canceled, "level=ERROR"},
+		{"cancelled git, the caller waits", false, &gitrepo.Error{Args: []string{"log"}, Code: -1, Err: context.Canceled}, "level=ERROR"},
+		{"deadline", false, context.DeadlineExceeded, "level=ERROR"},
+		{"deadline beneath, then the caller left", true, context.DeadlineExceeded, "level=ERROR"},
+		{"other", false, errors.New("boom"), "level=ERROR"},
+		{"other, and the caller left", true, errors.New("boom"), "level=ERROR"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			var logs bytes.Buffer
 			d := &app.Deps{Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+			ctx, leave := context.WithCancel(context.Background())
+			defer leave()
+			if c.left {
+				leave()
+			}
 			w := httptest.NewRecorder()
-			d.Fail(w, "read", c.err)
+			d.Fail(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/", nil), "read", c.err)
 			if w.Code != http.StatusInternalServerError {
 				t.Fatalf("status %d", w.Code)
 			}

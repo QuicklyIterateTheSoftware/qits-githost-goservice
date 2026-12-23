@@ -1,13 +1,20 @@
 package app_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -144,6 +151,46 @@ func TestNamesWhenTheDatabaseIsDown(t *testing.T) {
 	} {
 		if res, body := env.Request(t, "GET", routes+path, agent, ""); res.StatusCode != status {
 			t.Errorf("%s: %d %s", path, res.StatusCode, body)
+		}
+	}
+}
+
+// cancelledDB fails every read as cancelled.
+type cancelledDB struct{ app.DB }
+
+func (cancelledDB) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	return nil, context.Canceled
+}
+
+func (cancelledDB) QueryRow(context.Context, string, ...any) pgx.Row { return cancelledRow{} }
+
+type cancelledRow struct{}
+
+func (cancelledRow) Scan(...any) error { return context.Canceled }
+
+// A look-up its caller cancelled is no fault; one cancelled beneath a caller
+// who waits is, and is not kept silent (qits-4800).
+func TestACancelledLookUpOfANameIsLogged(t *testing.T) {
+	repos, err := gitrepo.NewStore(t.TempDir(), "git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for level, left := range map[string]bool{"DEBUG": true, "ERROR": false} {
+		var logs bytes.Buffer
+		d := &app.Deps{Repos: repos, DB: cancelledDB{}, Log: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))}
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		if left {
+			leave()
+		}
+		r := httptest.NewRequestWithContext(ctx, "GET", routes+"far-app/branches", nil)
+		r.Pattern = "GET " + routes + "{repoId}/branches"
+		r.SetPathValue("repoId", "far-app")
+		if err := d.ResolveRepository(r); !errors.Is(err, context.Canceled) {
+			t.Fatalf("err %v", err)
+		}
+		if !strings.Contains(logs.String(), "level="+level) {
+			t.Errorf("the caller left: %v, want %s: %q", left, level, &logs)
 		}
 	}
 }

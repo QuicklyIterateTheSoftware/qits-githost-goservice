@@ -121,7 +121,7 @@ func (a *api) list(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	list, err := a.rows.List(ctx)
 	if err != nil {
-		a.d.Fail(w, "list repository rows", err)
+		a.d.Fail(w, r, "list repository rows", err)
 		return
 	}
 	byProject := map[string][]repositories.Repository{}
@@ -161,7 +161,7 @@ func (a *api) view(ctx context.Context, rows []repositories.Repository) *wrapper
 func (a *api) listProject(w http.ResponseWriter, r *http.Request) {
 	list, err := a.rows.ListProject(r.Context(), r.PathValue("project"))
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return
 	}
 	out := projectListResponse{Repositories: list, Entries: []projectEntry{}, Wrapper: a.view(r.Context(), list)}
@@ -193,7 +193,7 @@ func (a *api) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, oneResponse{rep})
@@ -209,7 +209,7 @@ func (a *api) byName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.d.Fail(w, "resolve a repository name", err)
+		a.d.Fail(w, r, "resolve a repository name", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, resolvedResponse{rep.ID, rep})
@@ -226,7 +226,7 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		a.d.Fail(w, "delete a repository row", err)
+		a.d.Fail(w, r, "delete a repository row", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -258,7 +258,7 @@ func (a *api) setShortSlug(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "short-slug-taken", "another repository holds the short slug "+*body.ShortSlug)
 		return
 	case err != nil:
-		a.d.Fail(w, "set a short slug", err)
+		a.d.Fail(w, r, "set a short slug", err)
 		return
 	}
 	a.answer(w, r, http.StatusOK, repoID)
@@ -268,7 +268,7 @@ func (a *api) setShortSlug(w http.ResponseWriter, r *http.Request) {
 func (a *api) answer(w http.ResponseWriter, r *http.Request, status int, repoID string) {
 	rep, err := a.rows.Get(r.Context(), repoID)
 	if err != nil {
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
 	app.JSON(w, status, oneResponse{rep})
@@ -312,7 +312,7 @@ func (a *api) upsert(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := a.rows.Upsert(r.Context(), repoID, in)
 	if err != nil {
-		a.d.Fail(w, "write a repository row", err)
+		a.d.Fail(w, r, "write a repository row", err)
 		return
 	}
 	status := http.StatusOK

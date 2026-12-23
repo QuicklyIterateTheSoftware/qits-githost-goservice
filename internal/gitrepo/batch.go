@@ -49,13 +49,14 @@ func (r *Repo) EachBlob(ctx context.Context, shas []string, fn func(sha string, 
 	}()
 	readErr := readBatch(bufio.NewReader(stdout), shas, fn)
 	if readErr != nil {
+		readErr = ended(ctx, readErr)
 		cancel()
 		_, _ = io.Copy(io.Discard, stdout)
 		_ = cmd.Wait()
 		return readErr
 	}
 	if err := cmd.Wait(); err != nil {
-		return fmt.Errorf("git cat-file --batch: %v: %s", err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("git cat-file --batch: %w: %s", ended(ctx, err), strings.TrimSpace(stderr.String()))
 	}
 	return nil
 }

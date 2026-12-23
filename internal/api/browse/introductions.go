@@ -106,12 +106,12 @@ func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	tip, _, err := o.repo.ResolveCommit(ctx, o.rev)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	at, err := readOperations(ctx, o.repo, []string{e.SHA})
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	recorded, parsed := at[e.SHA]
@@ -136,7 +136,7 @@ func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
 	}
 	found, truncated, err := trace(ctx, o.repo, tip, path, pending)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	answer.Truncated = truncated

@@ -33,12 +33,12 @@ type repositoriesResponse struct {
 func (a *api) catalogue(w http.ResponseWriter, r *http.Request) {
 	ids, unreadable, err := a.d.ListRepositories()
 	if err != nil {
-		a.d.Fail(w, "list repositories", err)
+		a.d.Fail(w, r, "list repositories", err)
 		return
 	}
 	rows, err := a.d.Queries().ProtectionOverrides(r.Context())
 	if err != nil {
-		a.d.Fail(w, "read the protection overrides", err)
+		a.d.Fail(w, r, "read the protection overrides", err)
 		return
 	}
 	overrides := map[string]bool{}
@@ -70,19 +70,19 @@ func (a *api) describe(w http.ResponseWriter, r *http.Request) {
 		badRequest(w, "repoId must match "+gitrepo.IDPattern)
 		return
 	}
-	repo := a.bare(w, id, "describe repository")
+	repo := a.bare(w, r, id, "describe repository")
 	if repo == nil {
 		return
 	}
 	ctx := r.Context()
 	branch, err := defaultBranch(ctx, repo)
 	if err != nil {
-		a.d.Fail(w, "describe repository", err)
+		a.d.Fail(w, r, "describe repository", err)
 		return
 	}
 	out, err := repo.ForEachRef(ctx, "--format=%(refname)", "refs/heads/")
 	if err != nil {
-		a.d.Fail(w, "describe repository", err)
+		a.d.Fail(w, r, "describe repository", err)
 		return
 	}
 	branches := []string{}
@@ -126,13 +126,13 @@ func (a *api) tags(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	repo := a.bare(w, id, "list tags")
+	repo := a.bare(w, r, id, "list tags")
 	if repo == nil {
 		return
 	}
 	tags, err := readTags(r.Context(), repo)
 	if err != nil {
-		a.d.Fail(w, "list tags", err)
+		a.d.Fail(w, r, "list tags", err)
 		return
 	}
 	slices.SortStableFunc(tags, func(x, y datedTag) int {

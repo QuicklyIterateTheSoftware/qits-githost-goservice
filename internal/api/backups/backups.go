@@ -76,7 +76,7 @@ func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Reposito
 		fail(w, http.StatusNotFound, "no-such-repository", "")
 		return rep, false
 	case err != nil:
-		a.d.Fail(w, "read a repository row", err)
+		a.d.Fail(w, r, "read a repository row", err)
 		return rep, false
 	}
 	return rep, true
@@ -118,12 +118,12 @@ func (a *api) syncProject(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no-such-project", "")
 		return
 	case err != nil:
-		a.d.Fail(w, "read a project", err)
+		a.d.Fail(w, r, "read a project", err)
 		return
 	}
 	ids, err := store.New(a.d.DB).ProjectRepositoriesWithBackupTwin(r.Context(), p.ID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repositories with a backup twin", err)
+		a.d.Fail(w, r, "list a project's repositories with a backup twin", err)
 		return
 	}
 	for _, id := range ids {
@@ -161,7 +161,7 @@ func (a *api) reset(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &refusal):
 		fail(w, refusal.Status, refusal.Code, refusal.Detail)
 	case err != nil:
-		a.d.Fail(w, "reset a backup twin", err)
+		a.d.Fail(w, r, "reset a backup twin", err)
 	default:
 		out.Repository = rep.Name
 		app.JSON(w, http.StatusOK, out)
@@ -230,7 +230,7 @@ func (a *api) resets(w http.ResponseWriter, r *http.Request) {
 	}
 	list, err := a.d.Backups.Resets(r.Context(), rep.ID)
 	if err != nil {
-		a.d.Fail(w, "list a repository's backup resets", err)
+		a.d.Fail(w, r, "list a repository's backup resets", err)
 		return
 	}
 	for i := range list {
@@ -246,7 +246,7 @@ func (a *api) status(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := a.d.Backups.SyncStatus(r.Context(), rep.ID)
 	if err != nil {
-		a.d.Fail(w, "read a repository's sync status", err)
+		a.d.Fail(w, r, "read a repository's sync status", err)
 		return
 	}
 	app.JSON(w, http.StatusOK, st)

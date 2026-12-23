@@ -37,20 +37,20 @@ func (a *api) deleteBranch(w http.ResponseWriter, r *http.Request) {
 			"This host cannot ask qits-workspaces yet whether a workspace forks from '"+branch+"', so it deletes no branch for a person.")
 		return
 	case err != nil:
-		a.d.Fail(w, "ask qits-workspaces about a branch", err)
+		a.d.Fail(w, r, "ask qits-workspaces about a branch", err)
 		return
 	case children:
 		fail(w, http.StatusBadRequest, "has-child-workspaces", "Branch has child workspaces: "+branch)
 		return
 	}
-	repo := a.bare(w, rep.ID, "This host holds no repository "+rep.ID+".")
+	repo := a.bare(w, r, rep.ID, "This host holds no repository "+rep.ID+".")
 	if repo == nil {
 		return
 	}
 	ref := "refs/heads/" + branch
 	head, err := repo.HeadRef(ctx)
 	if err != nil && gitrepo.ExitCode(err) != 1 {
-		a.d.Fail(w, "read a repository's HEAD", err)
+		a.d.Fail(w, r, "read a repository's HEAD", err)
 		return
 	}
 	if (err == nil && head == ref) || (rep.MainBranch != nil && *rep.MainBranch == branch) {
@@ -59,7 +59,7 @@ func (a *api) deleteBranch(w http.ResponseWriter, r *http.Request) {
 	}
 	sha, err := wrapper.Tip(ctx, repo, branch)
 	if err != nil {
-		a.d.Fail(w, "read a branch", err)
+		a.d.Fail(w, r, "read a branch", err)
 		return
 	}
 	if sha == "" {
@@ -71,7 +71,7 @@ func (a *api) deleteBranch(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusConflict, "ref-moved", ref+" moved while it was being deleted; try again.")
 			return
 		}
-		a.d.Fail(w, "delete a branch", err)
+		a.d.Fail(w, r, "delete a branch", err)
 		return
 	}
 	a.d.Announcer.Announce(ctx, repo, a.address(rep), []refrules.Command{{Old: sha, New: gitrepo.ZeroSHA, Ref: ref}})
@@ -91,7 +91,7 @@ func (a *api) member(w http.ResponseWriter, r *http.Request, rep repositories.Re
 	ctx := r.Context()
 	rows, err := a.rows.ListProject(ctx, rep.ProjectID)
 	if err != nil {
-		a.d.Fail(w, "list a project's repository rows", err)
+		a.d.Fail(w, r, "list a project's repository rows", err)
 		return false
 	}
 	c := catalogOf{wrapperRow: wrapper.WrapperOf(rows)}

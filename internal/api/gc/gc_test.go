@@ -1,10 +1,13 @@
 package gc_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -162,5 +165,42 @@ func TestBadBodies(t *testing.T) {
 	k.call(t, admin, `{"pins":`+pins+`,"x":"`+strings.Repeat("x", 4<<20)+`"}`, http.StatusRequestEntityTooLarge, "too-large")
 	if !k.tagged(t, "2026.101.1") {
 		t.Fatal("a refused body deleted")
+	}
+}
+
+// cancelling fails the listing of the repositories as cancelled, after leave.
+type cancelling struct {
+	app.DB
+	leave func()
+}
+
+func (c *cancelling) Query(context.Context, string, ...any) (pgx.Rows, error) {
+	c.leave()
+	return nil, context.Canceled
+}
+
+// A collection its caller cancelled is no ERROR; one cancelled beneath a
+// caller who waits is (qits-4800).
+func TestOnlyTheCallersOwnCancellationIsNoError(t *testing.T) {
+	k := start(t)
+	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
+	k.call(t, admin, `{"pins":`+pins+`}`, http.StatusOK, "") // so the idp's keys are held
+	mux := http.NewServeMux()
+	k.env.Register(mux)
+	for level, leaves := range map[string]bool{"DEBUG": true, "ERROR": false} {
+		var logs bytes.Buffer
+		k.env.Deps.Log = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		ctx, leave := context.WithCancel(context.Background())
+		defer leave()
+		if !leaves {
+			leave = func() {}
+		}
+		k.db.DB = &cancelling{k.env.Deps.DB, leave}
+		r := httptest.NewRequestWithContext(ctx, "POST", path, strings.NewReader(`{"pins":`+pins+`}`))
+		r.Header.Set("Authorization", "Bearer "+admin)
+		mux.ServeHTTP(httptest.NewRecorder(), r)
+		if !strings.Contains(logs.String(), "level="+level+` msg="tag collection: the repositories could not be listed"`) {
+			t.Errorf("the caller left: %v, want %s: %s", leaves, level, &logs)
+		}
 	}
 }

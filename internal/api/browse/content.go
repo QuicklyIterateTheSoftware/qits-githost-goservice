@@ -57,7 +57,7 @@ func (a *api) tree(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := o.repo.List(r.Context(), commit, true)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	out := treeResponse{Rev: o.rev, CommitSHA: commit, Paths: []string{}}
@@ -109,7 +109,7 @@ func (a *api) entry(w http.ResponseWriter, r *http.Request, what string) (o *ope
 	}
 	e, found, err := o.repo.Lookup(r.Context(), commit, path)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return nil, e, false
 	}
 	if !found || !readable(e) {
@@ -130,7 +130,7 @@ func (a *api) file(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Query().Get("path")
 	data, tooBig, err := o.repo.Cat(r.Context(), e.SHA, e.Size, MaxContentBytes)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	if tooBig || loc.IsBinary(data, true) {
@@ -166,7 +166,7 @@ func (a *api) raw(w http.ResponseWriter, r *http.Request) {
 	}
 	data, tooBig, err := o.repo.Cat(r.Context(), e.SHA, e.Size, MaxRawBytes)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	if tooBig {

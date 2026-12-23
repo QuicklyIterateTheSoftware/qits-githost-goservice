@@ -77,7 +77,7 @@ func (a *api) submoduleChanges(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	target, err := a.submoduleTarget(ctx, c, path)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	out := target.answer()
@@ -148,7 +148,7 @@ func (a *api) submoduleDiff(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	target, err := a.submoduleTarget(ctx, c, path)
 	if err != nil {
-		a.d.Fail(w, what, err)
+		a.d.Fail(w, r, what, err)
 		return
 	}
 	empty := fileDiffResponse{Path: file, ChangeType: "MODIFIED", Diff: ""}
