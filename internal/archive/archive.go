@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -47,6 +48,22 @@ var closedReleaseStates = map[string]bool{
 	"WITHDRAWN": true,
 	"OBSOLETE":  true,
 }
+
+// openWrapperReleaseStates are the qits-release states in which a wrapper
+// release request still folds its branches. An archive/* branch carried by
+// such a request is the base the next archive branch is cut from.
+var openWrapperReleaseStates = map[string]bool{
+	"QUEUED":         true,
+	"PENDING":        true,
+	"FOLDED":         true,
+	"CONFLICTED":     true,
+	"SOURCE_MISSING": true,
+	"REJECTED":       true,
+	"READY":          true,
+	"FAILED":         true,
+}
+
+const archiveBranchPrefix = "archive/"
 
 // Answer is what the archive and unarchive doors answer (matching
 // qits-projects' RepositoryArchiveDto and the qits CLI).
@@ -103,6 +120,28 @@ type Service struct {
 	BackupsEnabled bool
 	Log            *slog.Logger
 	Now            func() time.Time
+
+	// wrapperLocks serialises the wrapper removal per wrapper repository id,
+	// so two archives in one project cut their branches one after the other.
+	// The zero value is ready to use.
+	wrapperLocksMu sync.Mutex
+	wrapperLocks   map[string]*sync.Mutex
+}
+
+// lockWrapper takes the per-wrapper lock for wrapperID and returns its unlock.
+func (s *Service) lockWrapper(wrapperID string) func() {
+	s.wrapperLocksMu.Lock()
+	if s.wrapperLocks == nil {
+		s.wrapperLocks = map[string]*sync.Mutex{}
+	}
+	mu, ok := s.wrapperLocks[wrapperID]
+	if !ok {
+		mu = &sync.Mutex{}
+		s.wrapperLocks[wrapperID] = mu
+	}
+	s.wrapperLocksMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
 }
 
 type wrapperRemoval struct {
@@ -151,7 +190,9 @@ type renamedPayload struct {
 //  1. Optional artifact purge via qits-artifacts.
 //  2. GitHub backup twin rename (when BackupURL is a GitHub HTTPS URL).
 //  3. Atomic catalog DB update (archived=true, archived_at, archived_<name>, backup_url, name index).
-//  4. Wrapper .gitmodules + gitlink removal on archive/<oldName> and wrapper release request (when declared).
+//  4. Wrapper .gitmodules + gitlink removal on archive/<oldName> and wrapper release request
+//     (when declared). The branch is cut from the head of the archive/* branches the wrapper's
+//     open release requests carry, else from main.
 //  5. Publish RepositoryArchived + RepositoryRenamed (guaranteed once step 3 commits).
 func (s *Service) Archive(ctx context.Context, row repositories.Repository, purge bool) (Answer, error) {
 	if sameStr(row.Archetype, repositories.WrapperArchetype) {
@@ -543,8 +584,15 @@ func (s *Service) wrapperBare(ctx context.Context, row repositories.Repository) 
 
 // removeFromWrapperOnBranch removes the submodule entry for oldName from the
 // project wrapper's .gitmodules (and its gitlink) on branch archive/<oldName>
-// and opens a release request on qits-release. Returns nil when the project has
-// no wrapper or the wrapper's main .gitmodules does not declare oldName.
+// and opens (or joins) a release request on qits-release. Returns nil when the
+// project has no wrapper or the wrapper's main .gitmodules does not declare
+// oldName.
+//
+// The branch is cut from the head of the archive/* branches the wrapper's open
+// release requests already carry (see archiveBase), not from main: removals of
+// adjacent .gitmodules sections on sibling branches conflict in qits-release's
+// fold, stacked ones merge cleanly. The whole step runs under the wrapper's
+// lock, so concurrent archives in one project stack rather than race.
 func (s *Service) removeFromWrapperOnBranch(ctx context.Context, row repositories.Repository, oldName string) (*wrapperRemoval, error) {
 	if s.Repos == nil || s.Writer == nil {
 		return nil, nil
@@ -553,6 +601,8 @@ func (s *Service) removeFromWrapperOnBranch(ctx context.Context, row repositorie
 	if err != nil || wRepo == nil {
 		return nil, err
 	}
+	defer s.lockWrapper(wr.ID)()
+
 	wMain := mainBranchOf(*wr)
 	onMain, wMainTip, err := wrapper.Gitmodules(ctx, wRepo, wMain)
 	if err != nil {
@@ -574,10 +624,11 @@ func (s *Service) removeFromWrapperOnBranch(ctx context.Context, row repositorie
 		return nil, nil
 	}
 
-	branch := "archive/" + oldName
+	branch := archiveBranchPrefix + oldName
 	ref := "refs/heads/" + branch
 	wAddr := events.Address{RepoID: wr.ID, ProjectID: wr.ProjectID, RepoName: deref(wr.Name)}
-	tip, err := s.branchAt(ctx, wRepo, wAddr, ref, branch, wMain, wMainTip)
+	base, baseTip := s.archiveBase(ctx, wRepo, wr.ID, branch, wMain, wMainTip)
+	tip, err := s.branchAt(ctx, wRepo, wAddr, ref, branch, base, baseTip)
 	if err != nil {
 		return nil, err
 	}
@@ -658,10 +709,76 @@ func relativeRepoName(rawURL string) string {
 	return strings.TrimSuffix(base, ".git")
 }
 
-// branchAt ensures branch exists at or ahead of mainTip: created at mainTip
-// when absent, fast-forwarded when mainTip is ahead of it. A diverged branch
-// is refused with 409.
-func (s *Service) branchAt(ctx context.Context, repo *gitrepo.Repo, addr events.Address, ref, branch, main, mainTip string) (string, error) {
+// archiveBase is the branch and tip a new archive branch is cut from: the head
+// of the chain of archive/* branches (other than branch) carried by the
+// wrapper's open release requests whose tips main does not contain yet, or
+// main itself when there are none. When the open archive branches do not form
+// a chain, or qits-release cannot be asked, it logs and answers main: the
+// archive itself has passed every check by now, and a branch cut from main is
+// what it did before stacking existed — at worst a fold conflict a person
+// resolves, not a failed archive.
+func (s *Service) archiveBase(ctx context.Context, repo *gitrepo.Repo, wrapperID, branch, main, mainTip string) (string, string) {
+	reqs, err := s.Releases.ListRequests(ctx, wrapperID)
+	if err != nil {
+		s.log().Warn("could not list the wrapper's release requests; cutting the archive branch from main",
+			"wrapper", wrapperID, "branch", branch, "error", err)
+		return main, mainTip
+	}
+	type candidate struct{ name, tip string }
+	var open []candidate
+	seen := map[string]bool{}
+	for _, r := range reqs {
+		if !openWrapperReleaseStates[strings.ToUpper(strings.TrimSpace(r.State))] {
+			continue
+		}
+		for _, src := range r.Sources {
+			name := strings.TrimSpace(src.Name)
+			if !strings.EqualFold(strings.TrimSpace(src.Kind), "BRANCH") ||
+				!strings.HasPrefix(name, archiveBranchPrefix) || name == branch || seen[name] {
+				continue
+			}
+			seen[name] = true
+			tip, err := repo.RefSHA(ctx, "refs/heads/"+name)
+			if err != nil {
+				s.log().Warn("could not read an open archive branch; ignoring it as a base",
+					"wrapper", wrapperID, "branch", name, "error", err)
+				continue
+			}
+			if tip == "" || ancestor(ctx, repo, tip, mainTip) {
+				continue
+			}
+			open = append(open, candidate{name, tip})
+		}
+	}
+	if len(open) == 0 {
+		return main, mainTip
+	}
+	for _, head := range open {
+		chained := true
+		for _, other := range open {
+			if !ancestor(ctx, repo, other.tip, head.tip) {
+				chained = false
+				break
+			}
+		}
+		if chained {
+			return head.name, head.tip
+		}
+	}
+	names := make([]string, 0, len(open))
+	for _, c := range open {
+		names = append(names, c.name)
+	}
+	s.log().Warn("open archive branches do not form a chain; cutting the archive branch from main",
+		"wrapper", wrapperID, "branch", branch, "open", names)
+	return main, mainTip
+}
+
+// branchAt ensures branch exists at or ahead of baseTip, the tip of branch
+// base: created at baseTip when absent, kept when it already contains baseTip,
+// fast-forwarded when baseTip is ahead of it. A diverged branch is refused with
+// 409.
+func (s *Service) branchAt(ctx context.Context, repo *gitrepo.Repo, addr events.Address, ref, branch, base, baseTip string) (string, error) {
 	tip, err := repo.RefSHA(ctx, ref)
 	if err != nil {
 		return "", err
@@ -669,28 +786,28 @@ func (s *Service) branchAt(ctx context.Context, repo *gitrepo.Repo, addr events.
 	moved := failure(http.StatusConflict, "branch-moved",
 		"Could not create or update "+branch+": the branch moved meanwhile; ask again.")
 	if tip == "" {
-		if err := s.Writer.MoveRef(ctx, repo, addr, ref, "", mainTip, "chore(platform): start "+branch); err != nil {
+		if err := s.Writer.MoveRef(ctx, repo, addr, ref, "", baseTip, "chore(platform): start "+branch); err != nil {
 			if errors.Is(err, wrapper.ErrMoved) {
 				return "", moved
 			}
 			return "", err
 		}
-		return mainTip, nil
+		return baseTip, nil
 	}
-	if ancestor(ctx, repo, mainTip, tip) {
+	if ancestor(ctx, repo, baseTip, tip) {
 		return tip, nil
 	}
-	if ancestor(ctx, repo, tip, mainTip) {
-		if err := s.Writer.MoveRef(ctx, repo, addr, ref, tip, mainTip, "chore(platform): bring "+branch+" up to date with "+main); err != nil {
+	if ancestor(ctx, repo, tip, baseTip) {
+		if err := s.Writer.MoveRef(ctx, repo, addr, ref, tip, baseTip, "chore(platform): bring "+branch+" up to date with "+base); err != nil {
 			if errors.Is(err, wrapper.ErrMoved) {
 				return "", moved
 			}
 			return "", err
 		}
-		return mainTip, nil
+		return baseTip, nil
 	}
 	return "", failure(http.StatusConflict, "branch-diverged",
-		fmt.Sprintf("%s exists and has diverged from %s; delete the branch or bring it up to date with %s, and ask again.", branch, main, main))
+		fmt.Sprintf("%s exists and has diverged from %s; delete the branch or bring it up to date with %s, and ask again.", branch, base, base))
 }
 
 func ancestor(ctx context.Context, repo *gitrepo.Repo, a, b string) bool {

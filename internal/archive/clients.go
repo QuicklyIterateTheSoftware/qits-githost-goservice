@@ -72,6 +72,16 @@ type ReleaseRequestSummary struct {
 	ID          string `json:"id"`
 	QualifiedID string `json:"qualifiedId"`
 	State       string `json:"state"`
+	// Sources are what the request folds; a BRANCH source names a branch of
+	// the repository.
+	Sources []ReleaseRequestSource `json:"sources"`
+}
+
+// ReleaseRequestSource is one source of a release request on qits-release
+// (kind BRANCH names the branch in Name).
+type ReleaseRequestSource struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
 }
 
 // OpenedReleaseRequest identifies a release request created or joined on qits-release.

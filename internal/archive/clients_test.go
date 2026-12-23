@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -62,8 +63,12 @@ func TestReleaseClient(t *testing.T) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/release/api/repositories/r1/release-requests" && r.URL.RawQuery == "state=all":
 			_ = json.NewEncoder(w).Encode(map[string]any{
-				"requests": []map[string]string{
+				"requests": []map[string]any{
 					{"id": "req-1", "qualifiedId": "qfoo-rr-1", "state": "PENDING"},
+					{"id": "req-2", "qualifiedId": "qfoo-rr-2", "state": "FOLDED", "sources": []map[string]string{
+						{"kind": "BRANCH", "name": "archive/foo"},
+						{"kind": "VERSION", "name": "2026.1223.1"},
+					}},
 				},
 			})
 		case r.Method == http.MethodPost && r.URL.Path == "/release/api/repositories/w1/release-requests":
@@ -85,8 +90,12 @@ func TestReleaseClient(t *testing.T) {
 
 	c := &archive.ReleaseClient{URL: srv.URL, HTTP: srv.Client()}
 	list, err := c.ListRequests(ctx, "r1")
-	if err != nil || len(list) != 1 || list[0].QualifiedID != "qfoo-rr-1" {
+	if err != nil || len(list) != 2 || list[0].QualifiedID != "qfoo-rr-1" || len(list[0].Sources) != 0 {
 		t.Fatalf("list: %+v %v", list, err)
+	}
+	wantSources := []archive.ReleaseRequestSource{{Kind: "BRANCH", Name: "archive/foo"}, {Kind: "VERSION", Name: "2026.1223.1"}}
+	if list[1].State != "FOLDED" || !slices.Equal(list[1].Sources, wantSources) {
+		t.Fatalf("list sources: %+v", list[1])
 	}
 	opened, err := c.OpenRequest(ctx, "w1", "archive/foo")
 	if err != nil || opened.ID != "rr-9" || opened.QualifiedID != "qqit-rr-9" {

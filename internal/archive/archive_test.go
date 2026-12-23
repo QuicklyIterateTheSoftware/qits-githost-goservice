@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -30,27 +31,80 @@ func (f *fakeDeployments) Check(context.Context, string) (archive.DeploymentActi
 	return f.res, f.err
 }
 
+// fakeReleases answers like qits-release for the archive flow. reqs and
+// listErr answer every repository; OpenRequest records each branch into one
+// open request per repository (state settable with setState, PENDING by
+// default), which ListRequests answers for that repository alone, with the
+// branches as BRANCH sources. listErrFor fails the listing of one repository.
 type fakeReleases struct {
-	reqs      []archive.ReleaseRequestSummary
-	listErr   error
-	opened    archive.OpenedReleaseRequest
-	openErr   error
-	openCalls []string
+	mu         sync.Mutex
+	reqs       []archive.ReleaseRequestSummary
+	listErr    error
+	listErrFor map[string]error
+	opened     archive.OpenedReleaseRequest
+	openErr    error
+	openCalls  []string
+	recorded   map[string]*archive.ReleaseRequestSummary
 }
 
-func (f *fakeReleases) ListRequests(context.Context, string) ([]archive.ReleaseRequestSummary, error) {
-	return f.reqs, f.listErr
+func (f *fakeReleases) ListRequests(_ context.Context, repoID string) ([]archive.ReleaseRequestSummary, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.listErr != nil {
+		return nil, f.listErr
+	}
+	if err := f.listErrFor[repoID]; err != nil {
+		return nil, err
+	}
+	out := slices.Clone(f.reqs)
+	if r := f.recorded[repoID]; r != nil {
+		c := *r
+		c.Sources = slices.Clone(r.Sources)
+		out = append(out, c)
+	}
+	return out, nil
 }
 
 func (f *fakeReleases) OpenRequest(_ context.Context, repoID, branch string) (archive.OpenedReleaseRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.openCalls = append(f.openCalls, repoID+":"+branch)
 	if f.openErr != nil {
 		return archive.OpenedReleaseRequest{}, f.openErr
 	}
-	if f.opened.ID == "" {
-		return archive.OpenedReleaseRequest{ID: "rr-wrapper-1", QualifiedID: "qqit-rr-1"}, nil
+	opened := f.opened
+	if opened.ID == "" {
+		opened = archive.OpenedReleaseRequest{ID: "rr-wrapper-1", QualifiedID: "qqit-rr-1"}
 	}
-	return f.opened, nil
+	if f.recorded == nil {
+		f.recorded = map[string]*archive.ReleaseRequestSummary{}
+	}
+	r := f.recorded[repoID]
+	if r == nil {
+		r = &archive.ReleaseRequestSummary{ID: opened.ID, QualifiedID: opened.QualifiedID, State: "PENDING"}
+		f.recorded[repoID] = r
+	}
+	src := archive.ReleaseRequestSource{Kind: "BRANCH", Name: branch}
+	if !slices.Contains(r.Sources, src) {
+		r.Sources = append(r.Sources, src)
+	}
+	return opened, nil
+}
+
+// record seeds the open request of repoID, as if opened before the test.
+func (f *fakeReleases) record(repoID string, r archive.ReleaseRequestSummary) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.recorded == nil {
+		f.recorded = map[string]*archive.ReleaseRequestSummary{}
+	}
+	f.recorded[repoID] = &r
+}
+
+func (f *fakeReleases) setState(repoID, state string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.recorded[repoID].State = state
 }
 
 type fakeBlockers struct {
@@ -553,4 +607,250 @@ func TestArchiveChangesNothingWhenABareCannotBeRead(t *testing.T) {
 			t.Fatalf("%s: published %+v", id, got)
 		}
 	}
+}
+
+// --- stacked archive branches (qits-5042) -----------------------------------
+
+// seedAdjacent seeds one wrapper w1 whose .gitmodules declares one section per
+// name, adjacent and in that order, each with its gitlink, and the component
+// repositories r-<name>. It answers the rows by name and the component paths.
+func (h *harness) seedAdjacent(names ...string) (map[string]repositories.Repository, map[string]string) {
+	h.t.Helper()
+	ctx := context.Background()
+	rows := map[string]repositories.Repository{}
+	paths := map[string]string{}
+	gitlinks := map[string]string{}
+	var gm strings.Builder
+	for _, n := range names {
+		rows[n] = h.seedRepo("r-"+n, "p1", "qits", n, "SERVICE", nil, nil)
+		tip, err := testkit.Repo(h.t, h.repos, "r-"+n).RefSHA(ctx, "refs/heads/main")
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		paths[n] = "components/" + n + "/" + n
+		gitlinks[paths[n]] = tip
+		gm.WriteString("[submodule \"" + n + "\"]\n\tpath = " + paths[n] + "\n\turl = ../" + n + ".git\n\tbranch = main\n\tignore = all\n\tupdate = merge\n")
+	}
+	h.seedWrapper("w1", "p1", "qits", "qits-qits", gm.String(), gitlinks)
+	h.bus.Take()
+	return rows, paths
+}
+
+func (h *harness) archiveOK(row repositories.Repository) archive.Answer {
+	h.t.Helper()
+	ans, err := h.svc.Archive(context.Background(), row, false)
+	if err != nil {
+		h.t.Fatalf("Archive %s: %v", label(row), err)
+	}
+	if ans.Branch == nil || ans.Commit == nil {
+		h.t.Fatalf("Archive %s opened no wrapper removal: %+v", label(row), ans)
+	}
+	return ans
+}
+
+func label(row repositories.Repository) string { return *row.Name }
+
+func isAncestor(t *testing.T, repo *gitrepo.Repo, a, b string) bool {
+	t.Helper()
+	_, err := repo.Run(context.Background(), nil, "merge-base", "--is-ancestor", a, b)
+	return err == nil
+}
+
+func refTip(t *testing.T, repo *gitrepo.Repo, ref string) string {
+	t.Helper()
+	tip, err := repo.RefSHA(context.Background(), ref)
+	if err != nil || tip == "" {
+		t.Fatalf("%s: %q %v", ref, tip, err)
+	}
+	return tip
+}
+
+// fold merges commits in order the way qits-release folds a request: each
+// step is a real 3-way merge (merge-tree --write-tree) of the fold so far with
+// the next source, recorded as a merge commit. A conflict fails the test.
+func fold(t *testing.T, repo *gitrepo.Repo, commits ...string) string {
+	t.Helper()
+	ctx := context.Background()
+	ident := []string{"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@local", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@local"}
+	acc := commits[0]
+	for _, next := range commits[1:] {
+		out, err := repo.Run(ctx, nil, "merge-tree", "--write-tree", "--name-only", acc, next)
+		if err != nil {
+			t.Fatalf("fold of %s and %s conflicts: %v\n%s", acc, next, err, out)
+		}
+		tree := strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])
+		c, err := repo.RunEnv(ctx, ident, nil, "commit-tree", tree, "-p", acc, "-p", next, "-m", "fold")
+		if err != nil {
+			t.Fatalf("commit-tree: %v", err)
+		}
+		acc = strings.TrimSpace(string(c))
+	}
+	return acc
+}
+
+// assertRemoved fails unless commit declares none of names in .gitmodules and
+// holds none of their gitlinks.
+func assertRemoved(t *testing.T, repo *gitrepo.Repo, commit string, paths map[string]string, names ...string) {
+	t.Helper()
+	ctx := context.Background()
+	raw, _, err := wrapper.ReadFile(ctx, repo, commit, wrapper.GitmodulesPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if strings.Contains(string(raw), "\""+n+"\"") || strings.Contains(string(raw), paths[n]) {
+			t.Errorf("%s: .gitmodules still declares %s:\n%s", commit, n, raw)
+		}
+		if gl, err := wrapper.GitlinkAt(ctx, repo, commit, paths[n]); err != nil || gl != "" {
+			t.Errorf("%s: gitlink %s still present: %q %v", commit, paths[n], gl, err)
+		}
+	}
+}
+
+// Two archives of adjacent .gitmodules sections stack: the second branch is
+// cut from the first's tip, and main + both fold cleanly in either order.
+func TestArchiveStacksAdjacentRemovalsSoTheyFold(t *testing.T) {
+	h := newHarness(t)
+	rows, paths := h.seedAdjacent("qits-a-service", "qits-b-service")
+	wRepo := testkit.Repo(t, h.repos, "w1")
+	mainTip := refTip(t, wRepo, "refs/heads/main")
+
+	first := h.archiveOK(rows["qits-a-service"])
+	second := h.archiveOK(rows["qits-b-service"])
+	b1 := refTip(t, wRepo, "refs/heads/"+*first.Branch)
+	b2 := refTip(t, wRepo, "refs/heads/"+*second.Branch)
+	if b1 != *first.Commit || b2 != *second.Commit {
+		t.Fatalf("branch tips %s %s, answered commits %s %s", b1, b2, *first.Commit, *second.Commit)
+	}
+	if !isAncestor(t, wRepo, b1, b2) {
+		t.Fatalf("%s does not descend from %s", *second.Branch, *first.Branch)
+	}
+	if !slices.Equal(h.releases.openCalls, []string{"w1:archive/qits-a-service", "w1:archive/qits-b-service"}) {
+		t.Fatalf("open calls: %v", h.releases.openCalls)
+	}
+	all := []string{"qits-a-service", "qits-b-service"}
+	assertRemoved(t, wRepo, b2, paths, all...)
+	for _, order := range [][]string{{mainTip, b1, b2}, {mainTip, b2, b1}} {
+		assertRemoved(t, wRepo, fold(t, wRepo, order...), paths, all...)
+	}
+}
+
+func TestArchiveStacksThreeAdjacentRemovalsInAChain(t *testing.T) {
+	h := newHarness(t)
+	all := []string{"qits-a-service", "qits-b-service", "qits-c-service"}
+	rows, paths := h.seedAdjacent(all...)
+	wRepo := testkit.Repo(t, h.repos, "w1")
+	mainTip := refTip(t, wRepo, "refs/heads/main")
+
+	var tips []string
+	for _, n := range all {
+		ans := h.archiveOK(rows[n])
+		tips = append(tips, refTip(t, wRepo, "refs/heads/"+*ans.Branch))
+	}
+	if !isAncestor(t, wRepo, tips[0], tips[1]) || !isAncestor(t, wRepo, tips[1], tips[2]) {
+		t.Fatalf("branches do not chain: %v", tips)
+	}
+	assertRemoved(t, wRepo, tips[2], paths, all...)
+	assertRemoved(t, wRepo, fold(t, wRepo, mainTip, tips[2], tips[0], tips[1]), paths, all...)
+}
+
+// Archives started at once serialise on the wrapper and still stack.
+func TestArchiveStacksConcurrentRemovals(t *testing.T) {
+	h := newHarness(t)
+	all := []string{"qits-a-service", "qits-b-service"}
+	rows, paths := h.seedAdjacent(all...)
+	wRepo := testkit.Repo(t, h.repos, "w1")
+	mainTip := refTip(t, wRepo, "refs/heads/main")
+
+	var wg sync.WaitGroup
+	errs := make([]error, len(all))
+	for i, n := range all {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = h.svc.Archive(context.Background(), rows[n], false)
+		}()
+	}
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("Archive %s: %v", all[i], err)
+		}
+	}
+	a := refTip(t, wRepo, "refs/heads/archive/qits-a-service")
+	b := refTip(t, wRepo, "refs/heads/archive/qits-b-service")
+	head := b
+	switch {
+	case isAncestor(t, wRepo, a, b):
+	case isAncestor(t, wRepo, b, a):
+		head = a
+	default:
+		t.Fatalf("concurrent archive branches do not chain: %s %s", a, b)
+	}
+	assertRemoved(t, wRepo, head, paths, all...)
+	assertRemoved(t, wRepo, fold(t, wRepo, mainTip, a, b), paths, all...)
+}
+
+// A withdrawn request no longer folds its branch: the next archive is cut
+// from main again.
+func TestArchiveCutsFromMainWhenTheRequestIsWithdrawn(t *testing.T) {
+	h := newHarness(t)
+	rows, _ := h.seedAdjacent("qits-a-service", "qits-b-service")
+	wRepo := testkit.Repo(t, h.repos, "w1")
+	mainTip := refTip(t, wRepo, "refs/heads/main")
+
+	first := h.archiveOK(rows["qits-a-service"])
+	h.releases.setState("w1", "WITHDRAWN")
+	second := h.archiveOK(rows["qits-b-service"])
+	b1 := refTip(t, wRepo, "refs/heads/"+*first.Branch)
+	b2 := refTip(t, wRepo, "refs/heads/"+*second.Branch)
+	if isAncestor(t, wRepo, b1, b2) {
+		t.Fatalf("%s was cut from withdrawn %s", *second.Branch, *first.Branch)
+	}
+	if parent := strings.TrimSpace(string(must(wRepo.Run(context.Background(), nil, "rev-parse", b2+"^")))); parent != mainTip {
+		t.Fatalf("%s parent %s, want main %s", *second.Branch, parent, mainTip)
+	}
+}
+
+// An open request carrying no archive branch — another branch, or a non-BRANCH
+// source named like one — leaves the archive branch cut from main, as does a
+// wrapper listing qits-release cannot answer.
+func TestArchiveCutsFromMainWithoutAnOpenArchiveBranch(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		listErr error
+	}{{"no-archive-branch", nil}, {"listing-fails", errors.New("qits-release answered 500")}} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			h := newHarness(t)
+			rows, paths := h.seedAdjacent("qits-a-service", "qits-b-service")
+			wRepo := testkit.Repo(t, h.repos, "w1")
+			mainTip := refTip(t, wRepo, "refs/heads/main")
+			// Branches ahead of main that the request names, but not as an archive BRANCH.
+			ahead := testkit.Commit(t, wRepo, mainTip, testkit.Text(map[string]string{"X": "x\n"}), nil, "chore(platform): x\n")
+			testkit.SetRef(t, wRepo, "refs/heads/ticket/qits-1", ahead)
+			testkit.SetRef(t, wRepo, "refs/heads/archive/qits-other", ahead)
+			h.releases.record("w1", archive.ReleaseRequestSummary{ID: "rr-0", State: "PENDING", Sources: []archive.ReleaseRequestSource{
+				{Kind: "BRANCH", Name: "ticket/qits-1"},
+				{Kind: "VERSION", Name: "archive/qits-other"},
+			}})
+			if tc.listErr != nil {
+				h.releases.listErrFor = map[string]error{"w1": tc.listErr}
+			}
+
+			ans := h.archiveOK(rows["qits-a-service"])
+			tip := refTip(t, wRepo, "refs/heads/"+*ans.Branch)
+			if parent := strings.TrimSpace(string(must(wRepo.Run(ctx, nil, "rev-parse", tip+"^")))); parent != mainTip {
+				t.Fatalf("%s parent %s, want main %s", *ans.Branch, parent, mainTip)
+			}
+			assertRemoved(t, wRepo, tip, paths, "qits-a-service")
+		})
+	}
+}
+
+func must(out []byte, err error) []byte {
+	if err != nil {
+		panic(err)
+	}
+	return out
 }
