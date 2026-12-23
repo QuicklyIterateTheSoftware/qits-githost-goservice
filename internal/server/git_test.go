@@ -1,16 +1,20 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
+	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
 
@@ -439,5 +443,39 @@ func TestArchivedUnderscoreNameResolvesAndServesGit(t *testing.T) {
 	res, body := f.Request(t, "GET", "/git/contract/"+archivedName+"/blob/main/README.md", f.system, "")
 	if res.StatusCode != 200 || body != "# Archived\n" {
 		t.Fatalf("blob: %d %q", res.StatusCode, body)
+	}
+}
+
+// leaving is the database of a caller who leaves when a transaction begins.
+type leaving struct {
+	names.DB
+	leave func()
+}
+
+func (l leaving) Begin(ctx context.Context) (pgx.Tx, error) {
+	l.leave()
+	return l.DB.Begin(ctx)
+}
+
+// The repository is deleted when its caller leaves, and a second DELETE is a
+// 404: its names must go now, or they stay for good (qits-4800).
+func TestADeleteForgetsTheNamesWhenItsCallerLeaves(t *testing.T) {
+	f := start(t, nil)
+	f.provision(t)
+	f.Request(t, "GET", "/git/"+repoID, f.storage, "") // so the idp's keys are held
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	index := f.Deps.Names
+	f.Deps.Names = &names.Index{DB: leaving{index.DB, leave}}
+	mux := http.NewServeMux()
+	f.Register(mux)
+	r := httptest.NewRequestWithContext(ctx, "DELETE", "/git/"+repoID, nil)
+	r.Header.Set("Authorization", "Bearer "+f.storage)
+	mux.ServeHTTP(httptest.NewRecorder(), r)
+	if ctx.Err() == nil || testkit.Repo(t, f.Deps.Repos, repoID) != nil {
+		t.Fatalf("the caller left: %v, or the repository is still there", ctx.Err())
+	}
+	if id, held, err := index.Resolve(context.Background(), "contract", "contract-service"); err != nil || held {
+		t.Fatalf("contract-service still names the deleted %s (%v)", id, err)
 	}
 }

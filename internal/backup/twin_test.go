@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -57,6 +58,47 @@ func TestResetFastForwardsATwinWithNoMainOrBehind(t *testing.T) {
 	list, err := f.svc.Resets(ctx, repoID)
 	if err != nil || len(list) != 2 || list[0].Reason != "behind" || list[1].TwinShaBefore != nil {
 		t.Fatalf("%+v %v", list, err)
+	}
+}
+
+// leaving is the database of a caller who leaves when the statements whose sql
+// contains at are due.
+type leaving struct {
+	repositories.DB
+	at    string
+	leave func()
+}
+
+func (l *leaving) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	if strings.Contains(sql, l.at) {
+		l.leave()
+	}
+	return l.DB.Exec(ctx, sql, args...)
+}
+
+// The twin has moved, so that is recorded also when the caller leaves before
+// it is (qits-4800).
+func TestAResetIsRecordedWhenItsCallerLeaves(t *testing.T) {
+	for _, at := range []string{"name: RecordBackupSuccess", "name: InsertBackupReset"} {
+		t.Run(at, func(t *testing.T) {
+			f := setup(t)
+			main := f.bare(t, repoID)
+			f.row(t, repoID, f.twin, "main")
+			ctx, leave := context.WithCancel(context.Background())
+			defer leave()
+			f.db.DB = &leaving{f.db.DB, at, leave}
+			if _, err := f.svc.ResetTwin(ctx, repoID, "why", "person"); err != nil || ctx.Err() == nil || f.twinRef(t, "refs/heads/main") != main {
+				t.Fatalf("err %v, context %v", err, ctx.Err())
+			}
+			list, err := f.svc.Resets(context.Background(), repoID)
+			if err != nil || len(list) != 1 || list[0].PushedSha != main || list[0].DecidedBy != "person" {
+				t.Errorf("the reset is not recorded: %+v %v", list, err)
+			}
+			f.wantOutcome(t, forge.Succeeded, "")
+			if log := f.log.String(); strings.Contains(log, "level=ERROR") || strings.Contains(log, "level=WARN") {
+				t.Errorf("log: %s", log)
+			}
+		})
 	}
 }
 

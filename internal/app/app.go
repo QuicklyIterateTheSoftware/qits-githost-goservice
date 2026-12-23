@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
@@ -139,6 +140,16 @@ func (d *Deps) LogFailure(r *http.Request, msg string, err error, args ...any) {
 // it once this service has the release that brings it.
 func callerGone(r *http.Request, err error) bool {
 	return context.Cause(r.Context()) == context.Canceled && errors.Is(err, context.Canceled)
+}
+
+// cleanupTimeout bounds a clean-up. It outlasts the patience of the database
+// pool (db.Patience, 14 s).
+const cleanupTimeout = 20 * time.Second
+
+// Cleanup is the context for putting right what a request left half done: it
+// does not end when the caller goes away, only after cleanupTimeout.
+func Cleanup(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
 }
 
 // Documented is mux without the hidden routes: what the OpenAPI document

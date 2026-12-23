@@ -177,3 +177,13 @@ func TestFailLevels(t *testing.T) {
 		})
 	}
 }
+
+func TestACleanupOutlivesTheCaller(t *testing.T) {
+	ctx, leave := context.WithCancel(context.Background())
+	clean, done := app.Cleanup(ctx)
+	defer done()
+	leave()
+	if _, bounded := clean.Deadline(); clean.Err() != nil || !bounded {
+		t.Fatalf("err %v, bounded %v", clean.Err(), bounded)
+	}
+}

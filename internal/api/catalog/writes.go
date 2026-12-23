@@ -186,7 +186,11 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 }
 
 // forget removes a row and its names, for a write that did not go through.
+// The caller may be gone, and the write failed for that: the row would stay
+// and hold the name.
 func (a *api) forget(ctx context.Context, id string) {
+	ctx, done := app.Cleanup(ctx)
+	defer done()
 	if err := a.rows.Delete(ctx, id); err != nil {
 		a.d.Log.Error("could not remove the row of a create that failed", "repository", id, "error", err)
 	}
@@ -426,7 +430,10 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	if renamed.Changed && moves {
 		if err := a.moveEntry(ctx, c, entry, name, dir); err != nil {
-			if rerr := a.rows.Restore(ctx, rep.ID, renamed); rerr != nil {
+			// Also when the move failed because the caller left.
+			undo, done := app.Cleanup(ctx)
+			defer done()
+			if rerr := a.rows.Restore(undo, rep.ID, renamed); rerr != nil {
 				a.d.Log.Error("could not put back the names of a rename that failed", "repository", rep.ID, "error", rerr)
 			}
 			a.commitFailed(w, r, err)

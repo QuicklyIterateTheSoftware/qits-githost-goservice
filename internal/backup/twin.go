@@ -52,6 +52,10 @@ type Reset struct {
 	Repository *string `json:"repository"`
 }
 
+// recordTimeout bounds recording a reset. It outlasts the patience of the
+// database pool (db.Patience, 14 s).
+const recordTimeout = 20 * time.Second
+
 // ResetTwin pushes this host's main onto the twin whose main the backup
 // cannot push to (qits-projects' RepositoryService.resetBackupTwin,
 // qits-1885), under the repository's backup lock. A twin with no main, at
@@ -116,6 +120,9 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 		}
 		return Reset{}, refuse(http.StatusBadGateway, "push-failed", "The push to the twin failed: "+forge.ShortDetail(text))
 	}
+	// The twin has moved: that is recorded also when the caller has left.
+	ctx, done := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer done()
 	s.succeeded(ctx, id, ours)
 	at := time.Now().UTC()
 	r := Reset{RepositoryID: id, Kind: kind, PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),

@@ -514,7 +514,11 @@ func (g *gitHandler) delete(w http.ResponseWriter, r *http.Request, id string) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	if err := g.d.Names.Purge(r.Context(), id); err != nil {
+	// The repository is gone, and asking again answers 404: the names go now,
+	// also when the caller has left.
+	ctx, done := app.Cleanup(r.Context())
+	defer done()
+	if err := g.d.Names.Purge(ctx, id); err != nil {
 		g.d.Log.Error("deleted a repository but could not forget its names", "repository", id, "error", err)
 	}
 	w.WriteHeader(http.StatusNoContent)
