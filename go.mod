@@ -9,7 +9,7 @@ require (
 	github.com/pact-foundation/pact-go/v2 v2.9.1
 	golang.org/x/sys v0.48.0
 	gopkg.in/yaml.v3 v3.0.1
-	qits.wohlben.eu/qits-artifacts-goservice-golden-masters v0.20261222.231753
+	qits.wohlben.eu/qits-artifacts-goservice-golden-masters v0.20261223.153326
 	qits.wohlben.eu/qits-certificates-golden-masters v0.20261218.144305
 	qits.wohlben.eu/qits-events-golden-masters v0.20261223.61331
 	qits.wohlben.eu/qits-eventstream-golib v0.20261220.202150
