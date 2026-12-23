@@ -2,6 +2,7 @@
   "branches": [
     {
       "name": "main",
+      "sha": "0000000000000000000000000000000000000001",
       "canCleanup": false,
       "parent": null,
       "ahead": null,

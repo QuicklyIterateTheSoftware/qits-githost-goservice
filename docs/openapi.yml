@@ -348,6 +348,9 @@ components:
       properties:
         name:
           type: string
+        sha:
+          type: string
+          description: The commit the branch stands at
         canCleanup:
           type: boolean
         parent:
@@ -2514,7 +2517,7 @@ paths:
   /githost/api/repositories/{repoId}/branches:
     get:
       summary: "The branches, each with how far it is ahead of and behind the main branch"
-      description: "Sorted by name. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. canCleanup is true when the branch can go with no loss: not the main branch, nothing ahead of it, and qits-workspaces lets it go (no active agent's wrapper branch, no unsaved work in a workspace on it, no workspace forking from it). Until this host can ask qits-workspaces, canCleanup is false."
+      description: "Sorted by name. sha is the commit the branch stands at. parent is the main branch (the repository row's, else HEAD's), null for the main branch itself; ahead and behind are null when there is nothing to count against. canCleanup is true when the branch can go with no loss: not the main branch, nothing ahead of it, and qits-workspaces lets it go (no active agent's wrapper branch, no unsaved work in a workspace on it, no workspace forking from it). Until this host can ask qits-workspaces, canCleanup is false."
       operationId: listRepositoryBranches
       x-qits-action:
         version: 1

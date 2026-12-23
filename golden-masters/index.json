@@ -392,6 +392,9 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "shas": [
+              "$.branches[*].sha"
+            ],
             "listFilteredTo": null
           }
         }
@@ -1350,6 +1353,9 @@
             "ids": [],
             "instants": [],
             "strings": [],
+            "shas": [
+              "$.branches[*].sha"
+            ],
             "listFilteredTo": null
           }
         },
