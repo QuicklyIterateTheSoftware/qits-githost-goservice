@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gopkg.in/yaml.v3"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
@@ -359,5 +360,19 @@ func TestTheProjectAndAgentConfigTemplates(t *testing.T) {
 	}
 	if none := wrapper.Template("none"); len(none.Files)+len(none.Links) != 0 {
 		t.Fatal(none)
+	}
+}
+
+// A new project's wrapper states the deployer as its name source (qits-4993):
+// nothing is implied when the setting is missing.
+func TestANewWrapperStatesTheDeployerAsItsNameSource(t *testing.T) {
+	var config struct {
+		Names []struct{ Application, Path string }
+	}
+	if err := yaml.Unmarshal(wrapper.Template(wrapper.ProjectTemplate).Files[".config/qits/project.yml"], &config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.Names) != 1 || config.Names[0].Application != "qits-deployments" || config.Names[0].Path != "/deployments/api/names" {
+		t.Fatalf("%+v", config.Names)
 	}
 }

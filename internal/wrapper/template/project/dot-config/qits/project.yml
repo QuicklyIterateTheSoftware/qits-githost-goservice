@@ -18,3 +18,12 @@ supports_environments: true
 # plus the idle window. ALWAYS_ON: kept up permanently, and the session starts by itself.
 # front_desk:
 #   lifecycle: ON_DEMAND
+
+# Where the names under this project's subdomain come from: a list of sources, each the application
+# that answers the names and the absolute path of its answer. When two sources give the same name,
+# the one listed first wins. Nothing is implied: without this setting the project has no names. An
+# invalid entry makes this whole file invalid, and the last valid configuration stays in force.
+names:
+  # The deployer: the names of this project's deployed services.
+  - application: qits-deployments
+    path: /deployments/api/names
