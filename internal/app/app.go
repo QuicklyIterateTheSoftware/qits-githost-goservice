@@ -22,6 +22,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 	"qits.wohlben.eu/qits-githost-goservice/internal/workspaces"
+	"qits.wohlben.eu/qits-integrations-golib/httpx"
 )
 
 // DB is the service's database: queries and transactions. *db.Pool of
@@ -130,16 +131,10 @@ func (d *Deps) Fail(w http.ResponseWriter, r *http.Request, what string, err err
 // (qits-4800).
 func (d *Deps) LogFailure(r *http.Request, msg string, err error, args ...any) {
 	level := slog.LevelError
-	if callerGone(r, err) {
+	if httpx.CallerGone(r, err) {
 		level = slog.LevelDebug
 	}
 	d.Log.Log(r.Context(), level, msg, append(args, "error", err)...)
-}
-
-// callerGone is httpx.CallerGone of qits-integrations-golib, to be replaced by
-// it once this service has the release that brings it.
-func callerGone(r *http.Request, err error) bool {
-	return context.Cause(r.Context()) == context.Canceled && errors.Is(err, context.Canceled)
 }
 
 // cleanupTimeout bounds a clean-up. It outlasts the patience of the database
