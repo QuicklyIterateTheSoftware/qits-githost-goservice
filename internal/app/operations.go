@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
@@ -111,6 +112,7 @@ type watched struct {
 	io.ReadCloser
 	first byte
 	err   error
+	query url.Values
 }
 
 func (b *watched) Read(p []byte) (int, error) {
@@ -131,12 +133,22 @@ type watchedKey struct{}
 func watchBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Body != nil {
-			body := &watched{ReadCloser: r.Body}
+			body := &watched{ReadCloser: r.Body, query: r.URL.Query()}
 			r = r.WithContext(context.WithValue(r.Context(), watchedKey{}, body))
 			r.Body = body
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// QueryText is a query parameter as the caller wrote it. An operation that removes something reads
+// its flag so: only the one word it always took may count.
+func QueryText(ctx context.Context, name string) string {
+	body, _ := ctx.Value(watchedKey{}).(*watched)
+	if body == nil {
+		return ""
+	}
+	return body.query.Get(name)
 }
 
 // Body is what a caller sent, as Read tells the operations.

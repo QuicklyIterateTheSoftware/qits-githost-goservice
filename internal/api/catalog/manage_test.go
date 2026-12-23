@@ -310,6 +310,10 @@ func TestDelete(t *testing.T) {
 	if !strings.Contains(raw, ciPath) {
 		t.Fatal(raw)
 	}
+	// Nothing but the word true asks for that.
+	for _, v := range []string{"", "false", "1", "t", "TRUE", "True", "0", "yes", "%20true", "true%20", "truex"} {
+		k.refused(t, "DELETE", repoBase+ciID+"?removeFromWrapper="+v, k.admin, "", 409, "still-declared")
+	}
 	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.desk, "", 403)
 	k.call(t, "DELETE", repoBase+ciID+"?removeFromWrapper=true", k.agent, "", 403)
 	k.env.Bus.Take()

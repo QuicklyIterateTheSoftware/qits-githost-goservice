@@ -536,7 +536,7 @@ func (a *api) delete(ctx context.Context, call apigen.DeleteProjectRepositoryCal
 			return none, err
 		}
 		if entry, declared := c.declaring(rep); declared {
-			if remove, err := call.RemoveFromWrapper(); err != nil || remove == nil || !*remove {
+			if app.QueryText(ctx, "removeFromWrapper") != "true" {
 				return none, app.Refuse(http.StatusConflict, "still-declared", "The wrapper still declares this repository at '"+entry.Path+
 					"'. Remove its entry from the wrapper first, or ask with removeFromWrapper=true.")
 			}
