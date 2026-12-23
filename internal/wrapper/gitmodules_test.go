@@ -372,7 +372,7 @@ func TestANewWrapperStatesTheDeployerAsItsNameSource(t *testing.T) {
 	if err := yaml.Unmarshal(wrapper.Template(wrapper.ProjectTemplate).Files[".config/qits/project.yml"], &config); err != nil {
 		t.Fatal(err)
 	}
-	if len(config.Names) != 1 || config.Names[0].Application != "qits-deployments" || config.Names[0].Path != "/deployments/api/names" {
+	if len(config.Names) != 1 || config.Names[0].Application != "qits-deployments-goservice" || config.Names[0].Path != "/deployments/api/names" {
 		t.Fatalf("%+v", config.Names)
 	}
 }

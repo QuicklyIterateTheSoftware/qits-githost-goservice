@@ -25,5 +25,5 @@ supports_environments: true
 # invalid entry makes this whole file invalid, and the last valid configuration stays in force.
 names:
   # The deployer: the names of this project's deployed services.
-  - application: qits-deployments
+  - application: qits-deployments-goservice
     path: /deployments/api/names
