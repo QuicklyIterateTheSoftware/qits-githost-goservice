@@ -98,6 +98,19 @@ func TestCreate(t *testing.T) {
 	}
 }
 
+// A name with no component takes its component letters from the project's slug.
+func TestCreateWithNoComponent(t *testing.T) {
+	ctx := context.Background()
+	x, _ := rows(t)
+	in := repositories.Input{ProjectID: "p9", ProjectSlug: "names-proof", Name: ptr("names-proof-goservice")}
+	if err := x.Create(ctx, "r1", in); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := x.Get(ctx, "r1"); r.ShortSlug == nil || *r.ShortSlug != "nnams" {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func TestRenameAndRestore(t *testing.T) {
 	ctx := context.Background()
 	x, pool := rows(t)

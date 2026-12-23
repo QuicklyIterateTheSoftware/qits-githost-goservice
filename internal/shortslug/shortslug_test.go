@@ -145,6 +145,26 @@ func TestShortComponents(t *testing.T) {
 	}
 }
 
+func TestANameWithNoComponentTakesTheProjects(t *testing.T) {
+	for _, c := range []struct{ project, name, want string }{
+		{"names-proof", "names-proof-goservice", "nnams"},
+		{"nodes", "nodes-goservice", "nnods"},
+		{"nodes", "nodes-service", "nnods"},
+		{"nodes", "service", "nnods"},
+		{"nodes", "nodes-2-service", "nnods"},
+		{"a", "a-service", "aaas"},
+		{"names-proof", "names-proof-names-proof", "nnamp"},
+	} {
+		if s, err := Propose(c.project, c.name, nil); err != nil || s != c.want {
+			t.Errorf("%s in %s: %q %v, want %q", c.name, c.project, s, err, c.want)
+		}
+	}
+	got := Assign("nodes", []string{"nodes-goservice", "nodes-service"}, nil)
+	if want := map[string]string{"nodes-service": "nnods", "nodes-goservice": "nnogs"}; !maps.Equal(got, want) {
+		t.Errorf("assigned %v, want %v", got, want)
+	}
+}
+
 func TestNothingToProposeFrom(t *testing.T) {
 	for _, c := range [][2]string{{"", "qits-ci-service"}, {"qits", ""}, {"123", "qits-ci-service"}} {
 		if _, err := Propose(c[0], c[1], nil); err != ErrNone {

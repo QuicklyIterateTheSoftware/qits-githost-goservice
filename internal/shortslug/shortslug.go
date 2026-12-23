@@ -13,7 +13,9 @@
 // component letters. A modifier and a language prefix are the marks: when
 // the plain slug is taken, a mark's first letter takes the place of the
 // stem's third (or fourth) letter. qits-githost-service is qgits, and
-// qits-githost-goservice then qgigs.
+// qits-githost-goservice then qgigs. A name with no component, such as
+// nodes-goservice in project nodes, takes its component letters from the
+// project's slug.
 package shortslug
 
 import (
@@ -39,7 +41,7 @@ var roles = []string{"monorepo", "frontend", "service", "daemon", "app", "oci", 
 // Name is a repository name taken apart.
 type Name struct {
 	// Stem is the letters of every segment before the role: the component
-	// and any modifiers.
+	// and any modifiers, or the project's slug when there is none.
 	Stem string
 	// Role is the role's first letter.
 	Role byte
@@ -53,7 +55,8 @@ type Name struct {
 // Parse takes a repository name apart. projectSlug, when the name starts
 // with it and a hyphen, is not part of the component. A last segment that is
 // no known role still gives the role letter, its first one; a name of one
-// segment is its own stem.
+// segment is its own stem. A name with no component takes its component
+// letters from the project's slug.
 func Parse(projectSlug, name string) Name {
 	rest := strings.ToLower(name)
 	if p := strings.ToLower(projectSlug) + "-"; projectSlug != "" && strings.HasPrefix(rest, p) && len(rest) > len(p) {
@@ -86,6 +89,9 @@ func Parse(projectSlug, name string) Name {
 		}
 	}
 	n.Stem = strings.Join(body, "")
+	if n.Stem == "" {
+		n.Stem = letters(strings.ToLower(projectSlug))
+	}
 	if len(body) > 1 {
 		n.Marks = append(n.Marks, body[1:]...)
 	}

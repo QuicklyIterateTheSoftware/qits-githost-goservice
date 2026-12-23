@@ -114,7 +114,8 @@ Each row answers qits-projects' `RepositoryDto` (`id`, `name`, `backupUrl`, `mai
 **The short slug** is what the release service names its requests and branches with
 (`qrels-rr-1`). `internal/shortslug` proposes one: the project's first letter, 2 to 4 letters of
 the component, the role's first letter. The component letters come from every name segment before
-the role. When the plain slug is taken, a modifier's or a language prefix's first letter replaces
+the role; a name with no component takes them from the project's slug (`nodes-goservice` in project
+`nodes` is `nnods`). When the plain slug is taken, a modifier's or a language prefix's first letter replaces
 the third (or fourth) letter: `qits-githost-service` is `qgits`, `qits-githost-goservice` `qgigs`.
 `shortslug_test.go` holds the slug of every repository the wrapper declares. A new row gets its
 slug when it is written; a slug once set stays, and the admin API keeps the last word.
