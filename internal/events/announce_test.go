@@ -149,6 +149,50 @@ func TestAnnouncePush(t *testing.T) {
 	}
 }
 
+// A read that failed for time or cancellation is returned, so the push's
+// record stays; Announce, which has no record, does not end with its caller.
+func TestAnnounceWhenTheCallerIsGone(t *testing.T) {
+	repo := repository(t)
+	commit := testkit.Commit(t, repo, "", testkit.Text(map[string]string{"a": "a\n"}), nil, "feat(qits-1): a")
+	moves := []refrules.Command{
+		{Old: gitrepo.ZeroSHA, New: commit, Ref: "refs/heads/main"},
+		{Old: gitrepo.ZeroSHA, New: commit, Ref: "refs/tags/v1"},
+	}
+	b := &bus{}
+	a := &events.Announcer{Bus: b}
+	ctx, leave := context.WithCancel(context.Background())
+	leave()
+	if sent, err := a.AnnouncePush(ctx, repo, events.Address{RepoID: "r1"}, moves, events.Push{ID: "push-1"}); sent != 0 || !errors.Is(err, context.Canceled) {
+		t.Fatalf("sent %d %v", sent, err)
+	}
+	if sent := a.Announce(ctx, repo, events.Address{RepoID: "r1"}, moves); sent != 2 {
+		t.Fatalf("sent %d", sent)
+	}
+}
+
+// A damaged object is there, so its event is owed; a tag of a commit that is
+// not there is given up.
+func TestAnnounceTellsDamagedFromMissing(t *testing.T) {
+	ctx := context.Background()
+	repo := repository(t)
+	a := &events.Announcer{Bus: &bus{}}
+	announce := func(ref, sha string) error {
+		_, err := a.AnnouncePush(ctx, repo, events.Address{RepoID: "r1"}, []refrules.Command{{Old: gitrepo.ZeroSHA, New: sha, Ref: ref}}, events.Push{ID: "p"})
+		return err
+	}
+	if announce("refs/heads/cut", looseObject(t, repo, "commit")) == nil {
+		t.Error("a damaged commit was given up")
+	}
+	body := "object " + strings.Repeat("8", 40) + "\ntype commit\ntag t\ntagger T <t@x> 1767225600 +0000\n\nm\n"
+	out, err := repo.Run(ctx, strings.NewReader(body), "hash-object", "-t", "tag", "-w", "--stdin", "--literally")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := announce("refs/tags/o", strings.TrimSpace(string(out))); err != nil {
+		t.Errorf("a tag of a missing commit is owed: %v", err)
+	}
+}
+
 type slugs map[string]string
 
 func (s slugs) SlugOf(_ context.Context, project string) (string, bool, error) {

@@ -410,6 +410,18 @@ func (r *Repo) Fault(err error) error {
 	return r.Readable()
 }
 
+// Lacks reports that the repository surely does not hold object sha, a full
+// object id. A check that failed is no "surely": git takes a loose object it
+// may not reach for one that is not there, so its file is looked for too.
+func (r *Repo) Lacks(ctx context.Context, sha string) bool {
+	_, err := r.Run(ctx, nil, "cat-file", "-e", sha)
+	if err == nil || r.Fault(err) != nil {
+		return false
+	}
+	_, err = os.Lstat(filepath.Join(r.Dir, "objects", sha[:2], sha[2:]))
+	return errors.Is(err, fs.ErrNotExist)
+}
+
 // Readable checks what git skips without a word: every file under refs/ and
 // every file in objects/pack must open. It is the check behind each "not
 // there" answer.

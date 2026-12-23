@@ -70,6 +70,8 @@ func (a *Announcer) slugged(ctx context.Context, addr Address) Address {
 	if a.Slugs == nil || addr.ProjectID == "" {
 		return addr
 	}
+	ctx, done := context.WithTimeout(ctx, readTimeout)
+	defer done()
 	slug, ok, err := a.Slugs.SlugOf(ctx, addr.ProjectID)
 	if err != nil {
 		a.log().Warn("the project's slug could not be read; the events name it as addressed",
@@ -174,15 +176,23 @@ type Push struct {
 
 // Announce publishes one event per moved branch or tag ref; other refs
 // (notes, for example) are not announced. A failure is logged and never
-// returned: an announcement must not fail the move it reports.
+// returned: an announcement must not fail the move it reports. The refs have
+// moved, so it also goes on when the caller of ctx leaves.
 func (a *Announcer) Announce(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command) int {
-	sent, _ := a.AnnouncePush(ctx, repo, addr, moves, Push{})
+	sent, _ := a.AnnouncePush(context.WithoutCancel(ctx), repo, addr, moves, Push{})
 	return sent
 }
 
-// AnnouncePush is Announce for one push. It returns an error when an event
-// could be neither delivered nor stored in the outbox, so the caller can
-// keep the push's record and announce it again later.
+// readTimeout bounds what is read for one event. It is per ref, so that a push
+// of many refs is not cut short, and outlasts the patience of the database
+// pool (db.Patience, 14 s).
+const readTimeout = 20 * time.Second
+
+// AnnouncePush is Announce for one push, but ends with ctx. It returns an
+// error when a move could not be read, or its event neither delivered nor
+// stored in the outbox, so the caller can keep the push's record and announce
+// it again later. A move to an object the repository does not hold is only
+// logged: no later try would find it.
 func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr Address, moves []refrules.Command, p Push) (int, error) {
 	a.tellListener(addr, moves)
 	addr = a.slugged(ctx, addr)
@@ -198,9 +208,14 @@ func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr A
 	sent := 0
 	var failed error
 	for _, m := range moves {
-		e, err := Build(ctx, repo, addr, m, receivedAt)
-		if err != nil {
+		e, gone, err := build(ctx, repo, addr, m, receivedAt)
+		if gone {
 			a.log().Warn("no event for a ref move", "repository", addr.RepoID, "ref", m.Ref, "error", err)
+			continue
+		}
+		if err != nil {
+			a.log().Error("could not read a ref move for its event", "repository", addr.RepoID, "ref", m.Ref, "error", err)
+			failed = err
 			continue
 		}
 		if e == nil {
@@ -218,6 +233,22 @@ func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr A
 		sent++
 	}
 	return sent, failed
+}
+
+// build is Build within readTimeout. gone says that it failed because the
+// object the ref moved to, or the one its tag names, is not in repo.
+func build(ctx context.Context, repo *gitrepo.Repo, addr Address, m refrules.Command, at time.Time) (e *eventstream.Event, gone bool, err error) {
+	ctx, done := context.WithTimeout(ctx, readTimeout)
+	defer done()
+	if e, err = Build(ctx, repo, addr, m, at); err == nil {
+		return e, false, nil
+	}
+	if gone = repo.Lacks(ctx, m.New); !gone {
+		if t, terr := ReadTag(ctx, repo, m.New); terr == nil {
+			gone = repo.Lacks(ctx, t.Object)
+		}
+	}
+	return nil, gone, err
 }
 
 // EventID is the id of the event for move m of push pushID: a version 8

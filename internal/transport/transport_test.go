@@ -175,6 +175,42 @@ func TestAPushIsAnnouncedAndCleanedUp(t *testing.T) {
 	}
 }
 
+// left is the response to a caller who is gone: every write fails.
+type left struct{ http.ResponseWriter }
+
+func (left) Write([]byte) (int, error) { return 0, errors.New("broken pipe") }
+
+// git writes before the refs have moved (here, a refusal) and the caller is
+// gone: post-receive still says what moved (qits-4822).
+func TestAPushWhoseCallerIsGoneSaysWhatMoved(t *testing.T) {
+	f := start(t)
+	f.push = func() *transport.Push { return &transport.Push{Scope: service()} }
+	dir := f.work(t)
+	if out, err := gitIn(dir, "push", "-q", "origin", "main"); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	if out, err := gitIn(dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "feat(qits-1): two"); err != nil {
+		t.Fatalf("%v %s", err, out)
+	}
+	var moved []refrules.Command
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		op := strings.TrimPrefix(r.URL.Path, "/r1.git/")
+		if op != transport.ReceivePack {
+			f.backend.Serve(w, r, f.repo, op, nil, "t")
+			return
+		}
+		moved, _ = f.backend.Serve(left{w}, r, f.repo, op, &transport.Push{Scope: service(), ProtectedRef: "refs/heads/main"}, "t")
+	}))
+	gitIn(dir, "push", srv.URL+"/r1.git", "main:main", "main:side")
+	srv.Close() // waits for the push to end
+	if sha, err := f.repo.RefSHA(context.Background(), "refs/heads/side"); err != nil || sha == "" {
+		t.Fatalf("side did not move (%v)", err)
+	}
+	if len(moved) != 1 || moved[0].Ref != "refs/heads/side" {
+		t.Fatalf("side moved, git told %v", moved)
+	}
+}
+
 // An announcement that fails keeps the state directory for a replay.
 func TestAFailedAnnouncementKeepsTheRecord(t *testing.T) {
 	f := start(t)

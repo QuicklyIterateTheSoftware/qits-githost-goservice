@@ -186,12 +186,14 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 		Env:    env,
 		Stderr: logWriter{b.log(), repo.ID},
 	}
-	handler.ServeHTTP(w, req)
 	if op != ReceivePack {
+		handler.ServeHTTP(w, req)
 		return nil, nil
 	}
+	handler.ServeHTTP(deaf{w}, req)
 	moved, err := hooks.Received(state)
 	if err != nil {
+		keep = true // what moved may be read later
 		return nil, err
 	}
 	if push.Announce != nil && len(moved) > 0 {
@@ -201,6 +203,16 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 		}
 	}
 	return moved, nil
+}
+
+// deaf writes to a caller who may have left. cgi closes git's output when a
+// write fails, and git, which moves the refs before it reports them, then dies
+// of its report before it runs post-receive: nobody would know what moved.
+type deaf struct{ http.ResponseWriter }
+
+func (d deaf) Write(p []byte) (int, error) {
+	_, _ = d.ResponseWriter.Write(p)
+	return len(p), nil
 }
 
 func writeSynced(path string, data []byte) error {

@@ -481,13 +481,14 @@ qits-maintenance's `go-publisher` setting takes this value, so the sync task can
 githosts apart.
 
 **No push's events are lost to a crash.** Before git runs, the push's record (repository, address,
-causation, time) goes to disk in its state directory, and post-receive writes what moved there
-too, synced. The events are delivered or in the outbox before the push's response ends, as the Java
+causation, time) goes to disk in its state directory, and post-receive writes what moved there too,
+synced. The events are delivered or in the outbox before the push's response ends, as the Java
 githost's post-receive did. A push whose events could be neither delivered nor stored keeps its
-record. At start, and every five minutes, every record no running push holds (a flock) is announced
-again and removed (`server.Recover`). Each event's id derives from the push and the move, and its
-time and parent come from the record, so a replay sends the very same events, which qits-events
-takes once.
+record, and so does one whose moved refs could not be read (qits-4822); only a commit this host does
+not hold is given up with a WARN. The caller leaving ends none of this. At start, and every five
+minutes, every record no running push holds (a flock) is announced again and removed
+(`server.Recover`). Each event's id derives from the push and the move, and its time, parent and
+subject come from the record, so a replay sends the very same events, which qits-events takes once.
 
 ## Configuration
 

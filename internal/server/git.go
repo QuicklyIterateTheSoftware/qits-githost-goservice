@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -341,11 +342,11 @@ func (g *gitHandler) push(r *http.Request, repo *gitrepo.Repo, scope refrules.Sc
 func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op string, push *transport.Push, user string) {
 	if push != nil && op == transport.ReceivePack {
 		// The push's record goes to disk before git runs, and the events are
-		// delivered or in the outbox before the response ends; a crash in
-		// between is replayed at the next start (Recover).
+		// delivered or in the outbox before the response ends; a crash or a
+		// failed read in between is replayed later (Recover).
 		rec := Record{
 			RepoID: o.repo.ID, ProjectID: o.address.ProjectID, RepoName: o.address.RepoName,
-			Causation: httpx.From(r.Context()).CausationID, At: time.Now().UTC(),
+			Causation: httpx.From(r.Context()).CausationID, OnBehalfOf: httpx.From(r.Context()).OnBehalfOf, At: time.Now().UTC(),
 		}
 		raw, err := json.Marshal(rec)
 		if err != nil {
@@ -354,7 +355,8 @@ func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op
 		}
 		push.Record = raw
 		push.Announce = func(got transport.Received) error {
-			return rec.announce(r.Context(), g.d, o.repo, got)
+			// The refs have moved, also when the caller has left.
+			return rec.announce(context.WithoutCancel(r.Context()), g.d, o.repo, got)
 		}
 	}
 	if _, err := g.backend.Serve(w, r, o.repo, op, push, user); err != nil {
