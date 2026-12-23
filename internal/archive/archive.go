@@ -68,17 +68,16 @@ const archiveBranchPrefix = "archive/"
 // Answer is what the archive and unarchive doors answer (matching
 // qits-projects' RepositoryArchiveDto and the qits CLI).
 type Answer struct {
-	Outcome          string  `json:"outcome"`
-	Archived         bool    `json:"archived"`
-	PreviousName     *string `json:"previousName"`
-	Name             *string `json:"name"`
-	Purged           bool    `json:"purged"`
-	RemovedPackages  *int    `json:"removedPackages"`
-	Branch           *string `json:"branch"`
-	Commit           *string `json:"commit"`
-	ReleaseRequestID *string `json:"releaseRequestId"`
-	QualifiedID      *string `json:"qualifiedId"`
-	Detail           string  `json:"detail"`
+	Outcome         string  `json:"outcome"`
+	Archived        bool    `json:"archived"`
+	PreviousName    *string `json:"previousName"`
+	Name            *string `json:"name"`
+	Purged          bool    `json:"purged"`
+	RemovedPackages *int    `json:"removedPackages"`
+	Branch          *string `json:"branch"`
+	Commit          *string `json:"commit"`
+	QualifiedID     *string `json:"qualifiedId"`
+	Detail          string  `json:"detail"`
 }
 
 // Failure is an archive or unarchive refusal or upstream failure carrying an
@@ -145,10 +144,9 @@ func (s *Service) lockWrapper(wrapperID string) func() {
 }
 
 type wrapperRemoval struct {
-	branch           string
-	commit           string
-	releaseRequestID string
-	qualifiedID      string
+	branch      string
+	commit      string
+	qualifiedID string
 }
 
 type archivedPayload struct {
@@ -423,7 +421,6 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 	if removal != nil {
 		ans.Branch = strPtr(removal.branch)
 		ans.Commit = strPtr(removal.commit)
-		ans.ReleaseRequestID = strPtr(removal.releaseRequestID)
 		ans.QualifiedID = strPtr(removal.qualifiedID)
 	}
 	return ans, nil
@@ -675,10 +672,9 @@ func (s *Service) removeFromWrapperOnBranch(ctx context.Context, row repositorie
 			fmt.Sprintf("Removed %s on wrapper branch %s, but failed to open wrapper release request", oldName, branch), err)
 	}
 	return &wrapperRemoval{
-		branch:           branch,
-		commit:           commitSHA,
-		releaseRequestID: opened.ID,
-		qualifiedID:      opened.QualifiedID,
+		branch:      branch,
+		commit:      commitSHA,
+		qualifiedID: opened.QualifiedID,
 	}, nil
 }
 

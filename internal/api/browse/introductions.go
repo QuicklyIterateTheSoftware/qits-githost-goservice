@@ -47,10 +47,9 @@ const (
 var operationRule = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$`)
 
 type introductionsResponse struct {
-	RepositoryID string `json:"repositoryId"`
-	Rev          string `json:"rev"`
-	CommitSHA    string `json:"commitSha"`
-	Path         string `json:"path"`
+	Rev       string `json:"rev"`
+	CommitSHA string `json:"commitSha"`
+	Path      string `json:"path"`
 	// Introductions are the operations traced, by operationId.
 	Introductions []introduction `json:"introductions"`
 	// Absent are the operations asked for that the file at rev does not
@@ -119,7 +118,7 @@ func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
 		send(w, http.StatusUnprocessableEntity, errorBody{"not-a-pact"})
 		return
 	}
-	answer := introductionsResponse{RepositoryID: o.repo.ID, Rev: o.rev, CommitSHA: tip, Path: path,
+	answer := introductionsResponse{Rev: o.rev, CommitSHA: tip, Path: path,
 		Introductions: []introduction{}, Absent: []string{}, Untraced: []string{}}
 	pending := map[string]bool{}
 	if len(asked) == 0 {

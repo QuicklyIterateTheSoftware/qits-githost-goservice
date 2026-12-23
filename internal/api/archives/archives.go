@@ -208,7 +208,6 @@ type restoreBody struct {
 
 type restoreResponse struct {
 	Repository repositories.Repository `json:"repository"`
-	ProjectID  string                  `json:"projectId"`
 }
 
 // restore brings a deleted repository back from its backup twin straight
@@ -259,9 +258,9 @@ func (a *api) restore(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		a.d.Fail(w, r, "restore a repository", err)
 	case created:
-		app.JSON(w, http.StatusCreated, restoreResponse{row, p.ID})
+		app.JSON(w, http.StatusCreated, restoreResponse{row})
 	default:
-		app.JSON(w, http.StatusOK, restoreResponse{row, p.ID})
+		app.JSON(w, http.StatusOK, restoreResponse{row})
 	}
 }
 

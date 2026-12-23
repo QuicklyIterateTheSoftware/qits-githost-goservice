@@ -423,7 +423,7 @@ func TestCommitSubjectsCountTheForms(t *testing.T) {
 
 	body := f.getJSON(t, api+id+"/commit-subjects", 200)
 	want := map[string]any{"total": 8.0, "merge": 1.0, "bump": 1.0, "release": 1.0, "platform": 1.0, "subject": 2.0, "nonComplying": 2.0}
-	if body["repositoryId"] != id || body["branch"] != "main" || body["limit"] != 100.0 || !reflect.DeepEqual(body["counts"], want) {
+	if body["branch"] != "main" || body["limit"] != 100.0 || !reflect.DeepEqual(body["counts"], want) {
 		t.Fatalf("subjects: %v", body)
 	}
 	if got := strs(body["qualifiedIds"]); !reflect.DeepEqual(got, []string{"qits-8", "qits-7", "other-2"}) {

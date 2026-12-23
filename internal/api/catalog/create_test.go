@@ -18,7 +18,6 @@ import (
 
 type created struct {
 	Repository  repositories.Repository
-	ProjectID   string
 	WrapperPath string
 }
 
@@ -32,7 +31,7 @@ func TestCreateSeedsMountsAndListsTheRepository(t *testing.T) {
 	got := decode[created](t, k.call(t, "POST", base, k.agent,
 		`{"name":" qits-release-service ","component":"qits-release","archetype":"service"}`, http.StatusOK))
 	r := got.Repository
-	if got.ProjectID != project || got.WrapperPath != "components/qits-release/qits-release-service" || *r.Name != "qits-release-service" ||
+	if got.WrapperPath != "components/qits-release/qits-release-service" || *r.Name != "qits-release-service" ||
 		*r.ShortSlug != "qrels" || *r.Archetype != "SERVICE" || *r.Component != "qits-release" || *r.MainBranch != "main" ||
 		*r.BackupURL != "https://forge.test/org/qits-release-service.git" || r.ProjectID != project ||
 		*r.CloneURL != "https://githost.example.test/git/qits/qits-release-service" {

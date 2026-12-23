@@ -198,7 +198,7 @@ func (k *kit) lastBackup(t *testing.T) *repositories.LastBackup {
 func TestBackupSyncQueuesABackup(t *testing.T) {
 	k := start(t)
 	raw := k.call(t, "POST", base+"/backup-sync", k.admin, "", http.StatusAccepted)
-	if raw != `{"repositoryId":"`+repoID+`","scheduled":true}`+"\n" {
+	if raw != `{"scheduled":true}`+"\n" {
 		t.Fatal(raw)
 	}
 	k.env.Deps.Backups.Wait()
@@ -221,7 +221,7 @@ func TestProjectBackupSyncQueuesEveryTwin(t *testing.T) {
 	k := start(t)
 	for _, p := range []string{project, slug} {
 		raw := k.call(t, "POST", "/githost/api/projects/"+p+"/repositories/backup-sync", k.admin, "", http.StatusAccepted)
-		if raw != `{"projectId":"`+project+`","scheduled":1}`+"\n" {
+		if raw != `{"scheduled":1}`+"\n" {
 			t.Fatal(raw)
 		}
 	}
@@ -242,7 +242,7 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 	body := `{"reason":"the forge seeded a README"}`
 	var r backup.Reset
 	if err := json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.person, body, 200)), &r); err != nil ||
-		r.DecidedBy != "ada" || r.Kind != backup.FastForward || r.PushedSha != k.main || r.RepositoryID != repoID {
+		r.DecidedBy != "ada" || r.Kind != backup.FastForward || r.PushedSha != k.main {
 		t.Fatalf("%+v %v", r, err)
 	}
 	_ = json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.desk, body, 200)), &r)

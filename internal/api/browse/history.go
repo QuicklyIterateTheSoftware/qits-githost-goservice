@@ -799,7 +799,6 @@ type nonComplyingCommit struct {
 }
 
 type subjectsResponse struct {
-	RepositoryID string               `json:"repositoryId"`
 	Branch       string               `json:"branch"`
 	Limit        int                  `json:"limit"`
 	Counts       subjectCounts        `json:"counts"`
@@ -849,7 +848,7 @@ func (a *api) commitSubjects(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, r, what, err)
 		return
 	}
-	answer := subjectsResponse{RepositoryID: repo.ID, Branch: branch, Limit: limit,
+	answer := subjectsResponse{Branch: branch, Limit: limit,
 		NonComplying: []nonComplyingCommit{}, QualifiedIDs: []string{}}
 	seen := map[string]bool{}
 	for _, block := range strings.Split(string(out), "\x1e") {

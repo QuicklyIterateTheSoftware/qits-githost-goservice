@@ -58,7 +58,6 @@ type createBody struct {
 
 type createResponse struct {
 	Repository  repositories.Repository `json:"repository"`
-	ProjectID   string                  `json:"projectId"`
 	WrapperPath string                  `json:"wrapperPath"`
 }
 
@@ -182,7 +181,7 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 		a.d.Fail(w, r, "read a repository row", err)
 		return
 	}
-	app.JSON(w, http.StatusOK, createResponse{rep, p.ID, path})
+	app.JSON(w, http.StatusOK, createResponse{rep, path})
 }
 
 // forget removes a row and its names, for a write that did not go through.
@@ -217,7 +216,6 @@ type adoptBody struct {
 
 type adoptResponse struct {
 	Repository repositories.Repository `json:"repository"`
-	ProjectID  string                  `json:"projectId"`
 }
 
 // adopt registers a repository this host already holds as a component of
@@ -264,7 +262,7 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 			a.d.Fail(w, r, "read a repository row", err)
 			return
 		}
-		app.JSON(w, http.StatusOK, adoptResponse{rep, p.ID})
+		app.JSON(w, http.StatusOK, adoptResponse{rep})
 	}
 	if _, err := a.rows.Get(ctx, id); err == nil {
 		answer()

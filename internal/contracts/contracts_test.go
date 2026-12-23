@@ -216,7 +216,7 @@ func releasePact(t *testing.T) contracts.ConsumerPact {
 			State:       "a repository with a branch to release",
 			OperationID: "createReleaseRequest",
 			Client:      "internal/archive.ReleaseClient.OpenRequest",
-			Consumes:    []string{"request.id", "request.qualifiedId"},
+			Consumes:    []string{"request.qualifiedId"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				var ask struct{ Branch string }
 				if err := json.Unmarshal(op.Body, &ask); err != nil {

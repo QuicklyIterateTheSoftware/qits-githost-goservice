@@ -345,7 +345,7 @@ func TestLifecycleAndNames(t *testing.T) {
 	if res, _ := f.Request(t, "PUT", "/git/"+repoID, f.storage, `{"defaultBranch":"trunk"}`); res.StatusCode != 200 {
 		t.Fatalf("second create: %d", res.StatusCode)
 	}
-	if res, body := f.Request(t, "GET", "/git/"+repoID, f.storage, ""); res.StatusCode != 200 || body != `{"repoId":"`+repoID+`","defaultBranch":"main"}`+"\n" {
+	if res, body := f.Request(t, "GET", "/git/"+repoID, f.storage, ""); res.StatusCode != 200 || body != `{"defaultBranch":"main"}`+"\n" {
 		t.Fatalf("describe: %d %s", res.StatusCode, body)
 	}
 	if res, _ := f.Request(t, "PUT", "/git/x", f.storage, `{"defaultBranch":"-x"}`); res.StatusCode != 400 {
@@ -363,7 +363,7 @@ func TestLifecycleAndNames(t *testing.T) {
 		t.Fatalf("unknown repository: %d", res.StatusCode)
 	}
 	res, body = f.Request(t, "GET", "/git/"+repoID+"/names", f.storage, "")
-	if res.StatusCode != 200 || body != `{"repoId":"`+repoID+`","projectId":"`+projectID+`","projectSlug":"contract","names":["contract-service"],"revision":1}`+"\n" {
+	if res.StatusCode != 200 || body != `{"projectSlug":"contract","names":["contract-service"],"revision":1}`+"\n" {
 		t.Fatalf("get names: %d %s", res.StatusCode, body)
 	}
 	if res, _ := f.Request(t, "HEAD", "/git/"+repoID, f.storage, ""); res.StatusCode != 200 {

@@ -95,8 +95,6 @@ components:
     GitRepository:
       type: object
       properties:
-        repoId:
-          type: string
         defaultBranch:
           type: string
     RepositoryNamesStatement:
@@ -128,14 +126,8 @@ components:
     RepositoryNames:
       type: object
       description: "The name set this host holds. A repository nobody stated names\
-        \ for answers a null project, no names and revision -1."
+        \ for answers a null slug, no names and revision -1."
       properties:
-        repoId:
-          type: string
-        projectId:
-          type:
-          - string
-          - "null"
         projectSlug:
           type:
           - string
@@ -152,12 +144,6 @@ components:
       description: "The set held after the statement; applied is false when the statement\
         \ was not newer, and the set is then the one already held."
       properties:
-        repoId:
-          type: string
-        projectId:
-          type:
-          - string
-          - "null"
         projectSlug:
           type:
           - string
@@ -574,8 +560,6 @@ components:
     Introductions:
       type: object
       properties:
-        repositoryId:
-          type: string
         rev:
           type: string
         commitSha:
@@ -599,8 +583,6 @@ components:
     CommitSubjects:
       type: object
       properties:
-        repositoryId:
-          type: string
         branch:
           type: string
         limit:
@@ -656,16 +638,12 @@ components:
       type: object
       description: "A backup of one repository was queued (qits-projects' BackupSyncRequest.Response)."
       properties:
-        repositoryId:
-          type: string
         scheduled:
           type: boolean
     ProjectBackupScheduled:
       type: object
       description: "Backups of a project's repositories were queued (qits-projects' BackupSyncProjectRequest.Response)."
       properties:
-        projectId:
-          type: string
         scheduled:
           type: integer
           description: How many repositories with a backup twin were queued
@@ -680,8 +658,6 @@ components:
       type: object
       description: "One reset of a repository's backup twin (qits-projects' RepositoryBackupResetDto)."
       properties:
-        repositoryId:
-          type: string
         repository:
           type:
           - string
@@ -773,10 +749,6 @@ components:
           - string
           - "null"
         commit:
-          type:
-          - string
-          - "null"
-        releaseRequestId:
           type:
           - string
           - "null"
@@ -1103,8 +1075,6 @@ components:
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
-        projectId:
-          type: string
         wrapperPath:
           type: string
     AdoptProjectRepository:
@@ -1133,8 +1103,6 @@ components:
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
-        projectId:
-          type: string
     RestoreProjectRepository:
       type: object
       required:
@@ -1168,16 +1136,10 @@ components:
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
-        projectId:
-          type: string
     RepositoryReconcile:
       type: object
       description: qits-projects' reconcile answer without its configuration part
       properties:
-        projectId:
-          type: string
-        wrapperRepositoryId:
-          type: string
         branch:
           type: string
         entries:
@@ -1190,10 +1152,6 @@ components:
                 - string
                 - "null"
               name:
-                type:
-                - string
-                - "null"
-              repositoryId:
                 type:
                 - string
                 - "null"
@@ -1267,11 +1225,13 @@ components:
     ProjectRepositoriesDeleted:
       type: object
       properties:
-        deleted:
+        repositories:
           type: array
-          description: The ids deleted, the wrapper last
+          description: "The names of the deleted repositories, the wrapper last; null for one that had none"
           items:
-            type: string
+            type:
+            - string
+            - "null"
     ProjectRepositoryDeleted:
       type: object
       properties:

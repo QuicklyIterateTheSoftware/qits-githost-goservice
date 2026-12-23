@@ -33,17 +33,17 @@ func startWithBrowse(t *testing.T, change func(*config.Config)) *fixture {
 func TestQitsSystemUsesEveryAPI(t *testing.T) {
 	f := startWithBrowse(t, nil)
 	sync := f.system
-	if res, body := f.Request(t, "PUT", "/git/"+repoID, sync, `{"defaultBranch":"main"}`); res.StatusCode != 201 || body != `{"repoId":"`+repoID+`","defaultBranch":"main"}`+"\n" {
+	if res, body := f.Request(t, "PUT", "/git/"+repoID, sync, `{"defaultBranch":"main"}`); res.StatusCode != 201 || body != `{"defaultBranch":"main"}`+"\n" {
 		t.Fatalf("create: %d %s", res.StatusCode, body)
 	}
 	res, body := f.Request(t, "PUT", "/git/"+repoID+"/names", sync, `{"projectId":"`+projectID+`","projectSlug":"contract","names":["contract-service"],"revision":1}`)
-	if res.StatusCode != 200 || body != `{"repoId":"`+repoID+`","projectId":"`+projectID+`","projectSlug":"contract","names":["contract-service"],"revision":1,"applied":true}`+"\n" {
+	if res.StatusCode != 200 || body != `{"projectSlug":"contract","names":["contract-service"],"revision":1,"applied":true}`+"\n" {
 		t.Fatalf("names: %d %s", res.StatusCode, body)
 	}
 	for path, want := range map[string]string{
 		"/git":                      `{"repositories":["` + repoID + `"]}` + "\n",
-		"/git/" + repoID:            `{"repoId":"` + repoID + `","defaultBranch":"main"}` + "\n",
-		"/git/" + repoID + "/names": `{"repoId":"` + repoID + `","projectId":"` + projectID + `","projectSlug":"contract","names":["contract-service"],"revision":1}` + "\n",
+		"/git/" + repoID:            `{"defaultBranch":"main"}` + "\n",
+		"/git/" + repoID + "/names": `{"projectSlug":"contract","names":["contract-service"],"revision":1}` + "\n",
 	} {
 		if res, body := f.Request(t, "GET", path, sync, ""); res.StatusCode != 200 || body != want {
 			t.Errorf("GET %s: %d %s", path, res.StatusCode, body)

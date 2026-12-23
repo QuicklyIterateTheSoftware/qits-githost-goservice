@@ -78,7 +78,7 @@ func (c *clearReleases) ListRequests(context.Context, string) ([]archive.Release
 
 func (c *clearReleases) OpenRequest(_ context.Context, repoID, branch string) (archive.OpenedReleaseRequest, error) {
 	c.opened = append(c.opened, repoID+":"+branch)
-	return archive.OpenedReleaseRequest{ID: "rr-id", QualifiedID: "qqit-rr-1"}, nil
+	return archive.OpenedReleaseRequest{QualifiedID: "qqit-rr-1"}, nil
 }
 
 type clearBlockers struct{}

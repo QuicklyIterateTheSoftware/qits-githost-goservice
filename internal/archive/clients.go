@@ -86,7 +86,6 @@ type ReleaseRequestSource struct {
 
 // OpenedReleaseRequest identifies a release request created or joined on qits-release.
 type OpenedReleaseRequest struct {
-	ID          string
 	QualifiedID string
 }
 
@@ -266,17 +265,16 @@ func (c *ReleaseClient) OpenRequest(ctx context.Context, repoID, branch string) 
 	}
 	var body struct {
 		Request struct {
-			ID          string `json:"id"`
 			QualifiedID string `json:"qualifiedId"`
 		} `json:"request"`
 	}
 	if err := json.Unmarshal(raw, &body); err != nil {
 		return OpenedReleaseRequest{}, fmt.Errorf("qits-release returned invalid JSON: %w", err)
 	}
-	if strings.TrimSpace(body.Request.ID) == "" {
-		return OpenedReleaseRequest{}, errors.New("qits-release answered without request.id")
+	if strings.TrimSpace(body.Request.QualifiedID) == "" {
+		return OpenedReleaseRequest{}, errors.New("qits-release answered without request.qualifiedId")
 	}
-	return OpenedReleaseRequest{ID: body.Request.ID, QualifiedID: body.Request.QualifiedID}, nil
+	return OpenedReleaseRequest{QualifiedID: body.Request.QualifiedID}, nil
 }
 
 // MaintenanceClient calls GET /maintenance/api/repositories/{name}/archive-blockers on qits-maintenance.

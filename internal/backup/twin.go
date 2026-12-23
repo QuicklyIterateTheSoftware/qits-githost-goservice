@@ -41,7 +41,6 @@ const (
 // Reset is one reset of a backup twin (qits-projects'
 // RepositoryBackupResetDto).
 type Reset struct {
-	RepositoryID  string  `json:"repositoryId"`
 	Kind          string  `json:"kind"`
 	TwinShaBefore *string `json:"twinShaBefore"`
 	PushedSha     string  `json:"pushedSha"`
@@ -125,7 +124,7 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 	defer done()
 	s.succeeded(ctx, id, ours)
 	at := time.Now().UTC()
-	r := Reset{RepositoryID: id, Kind: kind, PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),
+	r := Reset{Kind: kind, PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),
 		Reason: strings.TrimSpace(reason)}
 	p := store.InsertBackupResetParams{ID: repositories.NewID(), RepositoryID: id, Kind: kind, PushedSha: ours,
 		DecidedBy: actor, DecidedAt: pgtype.Timestamptz{Time: at, Valid: true}, Reason: r.Reason}
@@ -246,7 +245,7 @@ func (s *Service) Resets(ctx context.Context, id string) ([]Reset, error) {
 	}
 	out := make([]Reset, 0, len(list))
 	for _, r := range list {
-		x := Reset{RepositoryID: r.RepositoryID, Kind: r.Kind, PushedSha: r.PushedSha, DecidedBy: r.DecidedBy,
+		x := Reset{Kind: r.Kind, PushedSha: r.PushedSha, DecidedBy: r.DecidedBy,
 			DecidedAt: events.JavaInstant(r.DecidedAt.Time), Reason: r.Reason}
 		if r.TwinShaBefore.Valid {
 			x.TwinShaBefore = &r.TwinShaBefore.String

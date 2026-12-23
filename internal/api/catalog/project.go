@@ -211,7 +211,9 @@ type deleteAllBody struct {
 }
 
 type deletedResponse struct {
-	Deleted []string `json:"deleted"`
+	// Repositories are the names of the deleted repositories, the wrapper
+	// last; null for one that had none.
+	Repositories []*string `json:"repositories"`
 }
 
 // deleteAll deletes every repository of the project, its wrapper last:
@@ -255,7 +257,7 @@ func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
 		return 0
 	}
 	slices.SortStableFunc(rows, func(x, y repositories.Repository) int { return rank(x) - rank(y) })
-	out := deletedResponse{Deleted: []string{}}
+	out := deletedResponse{Repositories: []*string{}}
 	for _, rep := range rows {
 		if _, err := a.d.Repos.Delete(rep.ID); err != nil {
 			a.d.Fail(w, r, "delete a bare repository", err)
@@ -269,7 +271,7 @@ func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
 			a.d.Fail(w, r, "delete a repository row", err)
 			return
 		}
-		out.Deleted = append(out.Deleted, rep.ID)
+		out.Repositories = append(out.Repositories, rep.Name)
 	}
 	app.JSON(w, http.StatusOK, out)
 }

@@ -25,20 +25,17 @@ const (
 
 // outcome is one line of the answer (qits-projects' EntryOutcome).
 type outcome struct {
-	Path         *string `json:"path"`
-	Name         *string `json:"name"`
-	RepositoryID *string `json:"repositoryId"`
-	Archetype    *string `json:"archetype"`
-	Component    *string `json:"component"`
-	Outcome      string  `json:"outcome"`
-	Warning      *string `json:"warning"`
+	Path      *string `json:"path"`
+	Name      *string `json:"name"`
+	Archetype *string `json:"archetype"`
+	Component *string `json:"component"`
+	Outcome   string  `json:"outcome"`
+	Warning   *string `json:"warning"`
 }
 
 type reconcileResponse struct {
-	ProjectID           string    `json:"projectId"`
-	WrapperRepositoryID string    `json:"wrapperRepositoryId"`
-	Branch              string    `json:"branch"`
-	Entries             []outcome `json:"entries"`
+	Branch  string    `json:"branch"`
+	Entries []outcome `json:"entries"`
 }
 
 // reconcile brings a project's rows in line with its wrapper's .gitmodules:
@@ -76,7 +73,7 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 		out = append(out, run.entry(ctx, e))
 	}
 	if len(c.entries) == 0 {
-		out = append(out, outcome{RepositoryID: ptr(c.wrapperRow.ID), Outcome: Skipped, Warning: ptr("The wrapper declares no submodules, so nothing was registered and nothing was" +
+		out = append(out, outcome{Name: c.wrapperRow.Name, Outcome: Skipped, Warning: ptr("The wrapper declares no submodules, so nothing was registered and nothing was" +
 			" reported undeclared. Commit a .gitmodules entry per component and run this again.")})
 	} else {
 		for _, row := range rows {
@@ -87,12 +84,12 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 			if row.Name != nil {
 				name = *row.Name
 			}
-			out = append(out, outcome{Name: ptr(name), RepositoryID: ptr(row.ID), Archetype: row.Archetype, Component: row.Component,
+			out = append(out, outcome{Name: ptr(name), Archetype: row.Archetype, Component: row.Component,
 				Outcome: Undeclared, Warning: ptr("No wrapper entry names this repository, so it is not part of the project." +
 					" Delete it from the project setup page, or add the entry back to the wrapper.")})
 		}
 	}
-	app.JSON(w, http.StatusOK, reconcileResponse{p.ID, c.wrapperRow.ID, c.branch, out})
+	app.JSON(w, http.StatusOK, reconcileResponse{c.branch, out})
 }
 
 type reconcileRun struct {
@@ -235,7 +232,7 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	if targetWarning != "" {
 		notes = append(notes, targetWarning)
 	}
-	return outcome{Path: &p.Path, Name: &p.Name, RepositoryID: &row.ID, Archetype: c.Archetype, Component: &p.Component, Outcome: result, Warning: joined(notes)}
+	return outcome{Path: &p.Path, Name: &p.Name, Archetype: c.Archetype, Component: &p.Component, Outcome: result, Warning: joined(notes)}
 }
 
 // adopt writes the row of a repository this host holds and no row has.
@@ -271,7 +268,7 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 	if targetWarning != "" {
 		notes = append(notes, targetWarning)
 	}
-	return outcome{Path: &p.Path, Name: &p.Name, RepositoryID: &id, Archetype: cfg.Archetype, Component: &p.Component, Outcome: Adopted, Warning: joined(notes)}
+	return outcome{Path: &p.Path, Name: &p.Name, Archetype: cfg.Archetype, Component: &p.Component, Outcome: Adopted, Warning: joined(notes)}
 }
 
 // admit asks the backup twin check before a new backup url is stored; a

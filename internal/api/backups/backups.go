@@ -85,16 +85,14 @@ func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Reposito
 // Scheduled is the answer to a backup-sync of one repository
 // (qits-projects' BackupSyncRequest.Response).
 type Scheduled struct {
-	RepositoryID string `json:"repositoryId"`
-	Scheduled    bool   `json:"scheduled"`
+	Scheduled bool `json:"scheduled"`
 }
 
 // ProjectScheduled is the answer to a backup-sync of a project
 // (qits-projects' BackupSyncProjectRequest.Response): how many
 // repositories with a twin were queued.
 type ProjectScheduled struct {
-	ProjectID string `json:"projectId"`
-	Scheduled int    `json:"scheduled"`
+	Scheduled int `json:"scheduled"`
 }
 
 // sync queues a backup of the repository: 202, debounced, the outcome on
@@ -106,7 +104,7 @@ func (a *api) sync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.d.Backups.Schedule(rep.ID)
-	app.JSON(w, http.StatusAccepted, Scheduled{RepositoryID: rep.ID, Scheduled: true})
+	app.JSON(w, http.StatusAccepted, Scheduled{Scheduled: true})
 }
 
 // syncProject queues a backup of every repository of the project that has
@@ -129,7 +127,7 @@ func (a *api) syncProject(w http.ResponseWriter, r *http.Request) {
 	for _, id := range ids {
 		a.d.Backups.Schedule(id)
 	}
-	app.JSON(w, http.StatusAccepted, ProjectScheduled{ProjectID: p.ID, Scheduled: len(ids)})
+	app.JSON(w, http.StatusAccepted, ProjectScheduled{Scheduled: len(ids)})
 }
 
 type resetBody struct {
