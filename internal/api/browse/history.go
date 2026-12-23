@@ -98,6 +98,7 @@ func firstParent(ctx context.Context, repo *gitrepo.Repo, commit string) (string
 
 type branchInfo struct {
 	Name string `json:"name"`
+	SHA  string `json:"sha"`
 	// CanCleanup is whether the branch can go with no loss
 	// (qits-projects' BranchDto.canCleanup): not the main branch, nothing
 	// ahead of it, and qits-workspaces lets it go.
@@ -114,7 +115,7 @@ type branchesResponse struct {
 	Branches []branchInfo `json:"branches"`
 }
 
-// branches answers every branch by name, each with how far it is ahead of
+// branches answers every branch by name, each with its commit, how far it is ahead of
 // and behind the main branch, and whether it can be cleaned up.
 func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 	const what = "list branches"
@@ -150,7 +151,7 @@ func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(heads, func(x, y head) int { return strings.Compare(x.name, y.name) })
 	answer := branchesResponse{Branches: []branchInfo{}}
 	for _, h := range heads {
-		b := branchInfo{Name: h.name}
+		b := branchInfo{Name: h.name, SHA: h.sha}
 		if h.name != main {
 			b.Parent = &main
 			if mainSHA != "" {

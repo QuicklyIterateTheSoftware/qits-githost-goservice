@@ -2,6 +2,7 @@
   "branches": [
     {
       "name": "feature/contract",
+      "sha": "0000000000000000000000000000000000000002",
       "canCleanup": false,
       "parent": "main",
       "ahead": 2,
@@ -9,6 +10,7 @@
     },
     {
       "name": "main",
+      "sha": "0000000000000000000000000000000000000003",
       "canCleanup": false,
       "parent": null,
       "ahead": null,

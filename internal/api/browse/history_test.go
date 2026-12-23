@@ -123,11 +123,11 @@ func TestBranchesStandAgainstTheMainBranch(t *testing.T) {
 	body := f.getJSON(t, api+h.repo.ID+"/branches", 200)
 	got := list(body["branches"])
 	want := []map[string]any{
-		{"name": "feature/two", "parent": "main", "ahead": 2.0, "behind": 1.0, "canCleanup": false},
-		{"name": "main", "parent": nil, "ahead": nil, "behind": nil, "canCleanup": false},
+		{"name": "feature/two", "sha": b2, "parent": "main", "ahead": 2.0, "behind": 1.0, "canCleanup": false},
+		{"name": "main", "sha": main, "parent": nil, "ahead": nil, "behind": nil, "canCleanup": false},
 		// Nothing ahead, but the stand-in cannot say what qits-workspaces
 		// holds on it: no cleanup.
-		{"name": "same", "parent": "main", "ahead": 0.0, "behind": 0.0, "canCleanup": false},
+		{"name": "same", "sha": main, "parent": "main", "ahead": 0.0, "behind": 0.0, "canCleanup": false},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("branches: %v\nwant %v", got, want)
@@ -148,7 +148,7 @@ func TestBranchesStandAgainstTheMainBranch(t *testing.T) {
 	empty := f.history(t)
 	empty.ref("lonely", empty.commit(nil, map[string][]byte{"x": text("x\n")}, nil, "feat(qits-1): x"))
 	got = list(f.getJSON(t, api+empty.repo.ID+"/branches", 200)["branches"])
-	if len(got) != 1 || got[0]["parent"] != "main" || got[0]["ahead"] != nil {
+	if len(got) != 1 || got[0]["parent"] != "main" || got[0]["ahead"] != nil || len(got[0]["sha"].(string)) != 40 {
 		t.Fatalf("without a main branch: %v", got)
 	}
 	f.wantError(t, api+newID()+"/branches", 404, "no-such-repository")
