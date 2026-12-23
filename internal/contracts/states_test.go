@@ -66,6 +66,8 @@ type params = map[string]any
 type states struct {
 	t   *testing.T
 	env *testkit.Env
+	// restore makes readable again what unreadable damaged.
+	restore []func()
 }
 
 func uuid() string {
@@ -110,6 +112,14 @@ func (s *states) handlers() map[string]func() params {
 			s.seed(b)
 			return params{"countedRepositoryId": a, "pendingRepositoryId": b}
 		},
+		// The unreadable one has a commit nobody counted, so it has no stored count.
+		"two repositories, one counted and one unreadable": func() params {
+			a, b := sorted(uuid(), uuid())
+			s.count(a, s.seed(a))
+			s.seed(b)
+			s.unreadable(b)
+			return params{"countedRepositoryId": a, "unreadableRepositoryId": b}
+		},
 		"a repository counted at an older commit": func() params {
 			id := uuid()
 			first := s.seed(id)
@@ -130,6 +140,14 @@ func (s *states) handlers() map[string]func() params {
 			s.create(a)
 			s.create(b)
 			return params{"firstRepositoryId": a, "secondRepositoryId": b}
+		},
+		// The ids freeze as those of "two repositories", so a consumer can swap the two answers.
+		"two repositories, one unreadable": func() params {
+			a, b := sorted(uuid(), uuid())
+			s.create(a)
+			s.create(b)
+			s.unreadable(a)
+			return params{"unreadableRepositoryId": a, "readableRepositoryId": b}
 		},
 		"a repository with files on main": func() params {
 			n := s.named(contentFiles, true)
@@ -584,6 +602,11 @@ func (s *states) create(id string) {
 	}
 }
 
+// unreadable damages the directory of repository id until the next reset.
+func (s *states) unreadable(id string) {
+	s.restore = append(s.restore, testkit.Unreadable(s.t, s.env.Deps.Repos, id))
+}
+
 func (s *states) name(project, id string) {
 	if _, _, err := s.env.Deps.Names.Apply(context.Background(), id, project, "slug-"+project, []string{repoName}, 1); err != nil {
 		s.t.Fatal(err)
@@ -706,6 +729,10 @@ func (noWorkspaces) Cleanable(context.Context, string, string) (bool, error)   {
 func (s *states) reset() {
 	ctx := context.Background()
 	s.env.Deps.Workspaces = nil
+	for _, restore := range s.restore {
+		restore() // an unreadable repository cannot be deleted
+	}
+	s.restore = nil
 	ids, _, err := s.env.Deps.Repos.List()
 	if err != nil {
 		s.t.Fatal(err)

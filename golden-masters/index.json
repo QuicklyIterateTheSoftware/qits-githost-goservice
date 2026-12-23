@@ -2678,6 +2678,61 @@
           }
         }
       ]
+    },
+    {
+      "name": "two repositories, one counted and one unreadable",
+      "slug": "two-repositories-one-counted-and-one-unreadable",
+      "params": {
+        "countedRepositoryId": "00000000-0000-4000-8000-000000000002",
+        "unreadableRepositoryId": "00000000-0000-4000-8000-000000000003"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listLoc",
+          "method": "GET",
+          "path": "/githost/api/loc",
+          "status": 200,
+          "file": "two-repositories-one-counted-and-one-unreadable/listLoc.json",
+          "frozen": {
+            "ids": [
+              "$.entries[*].repositoryId"
+            ],
+            "instants": [],
+            "strings": [],
+            "shas": [
+              "$.entries[*].commitSha"
+            ],
+            "listFilteredTo": "$.entries"
+          }
+        }
+      ]
+    },
+    {
+      "name": "two repositories, one unreadable",
+      "slug": "two-repositories-one-unreadable",
+      "params": {
+        "readableRepositoryId": "00000000-0000-4000-8000-000000000002",
+        "unreadableRepositoryId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listRepositories",
+          "method": "GET",
+          "path": "/githost/api/repositories",
+          "status": 200,
+          "file": "two-repositories-one-unreadable/listRepositories.json",
+          "frozen": {
+            "ids": [
+              "$.repositories[*].id"
+            ],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": "$.repositories"
+          }
+        }
+      ]
     }
   ]
 }
