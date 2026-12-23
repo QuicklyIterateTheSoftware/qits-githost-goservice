@@ -1,0 +1,3 @@
+# The submodules' pins here are moved by the wrapper's own release ("estate pins"). Without this,
+# every release of a component would also open a dependency bump of its pin.
+ignore: [gitlink]

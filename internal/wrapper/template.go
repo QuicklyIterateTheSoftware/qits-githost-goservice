@@ -9,8 +9,8 @@ import (
 // The templates are qits-projects' template resources, carried over
 // verbatim: the first commit of a blank component (repository), of a
 // project's wrapper (project) and of a project's qits-agent-config
-// (agent-config). The project's release.yml and release-steps.yml are this
-// host's own (qits-5048). As there, a path segment dot-<x> is committed as .<x>,
+// (agent-config). The project's release.yml, release-steps.yml and
+// maintenance.yml are this host's own (qits-5048, qits-5053). As there, a path segment dot-<x> is committed as .<x>,
 // and a file <name>.symlink as a symlink <name> to its trimmed content.
 //
 //go:embed template/repository template/project template/agent-config

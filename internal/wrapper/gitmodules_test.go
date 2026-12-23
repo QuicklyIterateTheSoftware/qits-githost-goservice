@@ -348,7 +348,7 @@ func TestTemplateIsQitsProjectsRepositoryTemplate(t *testing.T) {
 // dot- segments become dotfiles, CLAUDE.md is a link to AGENTS.md.
 func TestTheProjectAndAgentConfigTemplates(t *testing.T) {
 	project := wrapper.Template(wrapper.ProjectTemplate)
-	if len(project.Files) != 8 || project.Links["CLAUDE.md"] != "AGENTS.md" || len(project.Links) != 1 ||
+	if len(project.Files) != 9 || !strings.Contains(string(project.Files[".config/qits/maintenance.yml"]), "\nignore: [gitlink]\n") || project.Links["CLAUDE.md"] != "AGENTS.md" || len(project.Links) != 1 ||
 		project.Files[".gitignore"] == nil || project.Files[".qits-config.yml"] == nil || project.Files[".config/qits/project.yml"] == nil ||
 		project.Files["components/README.md"] == nil || project.Files["AGENTS.md"] == nil {
 		t.Fatalf("%v", project)
