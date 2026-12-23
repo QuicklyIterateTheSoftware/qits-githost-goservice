@@ -599,7 +599,7 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   operation has a golden master: the release's QA runs `qits contracts coverage` and refuses an
   operation no call in `golden-masters/index.json` records.
 - **This service's own pacts.** The idp calls of `auth`, the publish and the catch-up reads of
-  `eventstream`, the certificate fetch and the artifact purge of an archive. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
+  `eventstream`, the certificate fetch, and an archive's artifact purge and release requests. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
   Not pacted: the public claim's workload certificate (`trust.Workload`, `POST
   /certificates/api/workload-certificates`). qits-integrations-golib has no kit for it, the guard

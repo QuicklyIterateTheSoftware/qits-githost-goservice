@@ -7,7 +7,9 @@ package contracts_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -30,6 +32,7 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
 	"qits.wohlben.eu/qits-integrations-golib/publishes"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
+	releasegoldenmasters "qits.wohlben.eu/qits-release-golden-masters"
 )
 
 func TestMain(m *testing.M) {
@@ -145,7 +148,7 @@ func TestOpenAPI(t *testing.T) {
 // ownPacts are this service's calls to other services, built from the
 // providers' golden masters, from their golden-masters modules (go.mod): the
 // libraries' kits, with the certificate's durable listener, and the
-// certificate fetch.
+// certificate fetch, and the calls of an archive.
 func ownPacts(t *testing.T) []contracts.ConsumerPact {
 	return []contracts.ConsumerPact{
 		contracts.IdpPact(t, idpgoldenmasters.FS, contracts.IdpCalls{Discover: auth.PactDiscover, JWKS: auth.PactJWKS, Mint: auth.PactMint,
@@ -159,6 +162,7 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 			},
 		}),
 		artifactsPact(t),
+		releasePact(t),
 		// The certificate held in memory (qits-3258).
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{Fetch: tlscert.PactFetch}),
 	}
@@ -185,6 +189,49 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 	)
 }
 
+// releasePact is what an archive reads of qits-release (qits-4873): the
+// repository's requests, of which an open one stops it, and the request it opens
+// for the wrapper, whose ids it answers.
+func releasePact(t *testing.T) contracts.ConsumerPact {
+	release := contracts.MustReadGoldenMasters(t, releasegoldenmasters.FS, "qits-release-service")
+	return release.Pact(t, "qits-githost-goservice", nil,
+		contracts.GoldenRow{
+			Trigger:     contracts.OnOperation("archiveRepository"),
+			State:       "a project with a finalized release request",
+			OperationID: "listRepositoryReleaseRequests",
+			Client:      "internal/archive.ReleaseClient.ListRequests",
+			Consumes: []string{"requests[].id", "requests[].qualifiedId", "requests[].state",
+				"requests[].sources[].kind", "requests[].sources[].name"},
+			AnyLength: []string{"requests", "requests[].sources"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				got, err := (&archive.ReleaseClient{URL: base}).ListRequests(ctx, op.Params["repoId"])
+				if err == nil && (len(got) == 0 || got[0].ID == "" || got[0].QualifiedID == "" || len(got[0].Sources) == 0) {
+					err = fmt.Errorf("the requests read %+v", got)
+				}
+				return err
+			},
+		},
+		contracts.GoldenRow{
+			Trigger:     contracts.OnOperation("archiveRepository"),
+			State:       "a repository with a branch to release",
+			OperationID: "createReleaseRequest",
+			Client:      "internal/archive.ReleaseClient.OpenRequest",
+			Consumes:    []string{"request.id", "request.qualifiedId"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				var ask struct{ Branch string }
+				if err := json.Unmarshal(op.Body, &ask); err != nil {
+					return err
+				}
+				got, err := (&archive.ReleaseClient{URL: base}).OpenRequest(ctx, op.Params["repoId"], ask.Branch)
+				if err == nil && got.QualifiedID == "" {
+					err = fmt.Errorf("the request reads %+v", got)
+				}
+				return err
+			},
+		},
+	)
+}
+
 func TestOwnPacts(t *testing.T) {
 	for _, p := range ownPacts(t) {
 		p.Run(t)
@@ -196,11 +243,9 @@ func TestEveryCallHasAPact(t *testing.T) {
 	contracts.Guard(t, contracts.GuardOptions{
 		Pacts: ownPacts(t),
 		Excluded: map[string]string{
-			"internal/archive.DeploymentsClient.Check":    "qits-deployments-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.ReleaseClient.ListRequests": "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.ReleaseClient.OpenRequest":  "qits-release-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.MaintenanceClient.Check":    "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
-			"internal/archive.githubCall.do":              "calls external GitHub REST API (api.github.com) for GitHubTwinRenamer, not a qits platform service",
+			"internal/archive.DeploymentsClient.Check": "qits-deployments-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.MaintenanceClient.Check": "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
+			"internal/archive.githubCall.do":           "calls external GitHub REST API (api.github.com) for GitHubTwinRenamer, not a qits platform service",
 		},
 	})
 }
