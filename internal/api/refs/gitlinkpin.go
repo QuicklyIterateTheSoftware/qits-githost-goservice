@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
@@ -39,15 +40,10 @@ const maxGitmodulesBytes = 1024 * 1024
 // ambiguous marks a path two submodule sections both claim.
 const ambiguous = "\x00ambiguous"
 
-// resolvedGitlink is one decision: at path, the submodule declared as name
-// moved from the release that lost to the release tagged tag.
-type resolvedGitlink struct {
-	Path string `json:"path"`
-	Name string `json:"name"`
-	From string `json:"from"`
-	To   string `json:"to"`
-	Tag  string `json:"tag"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	resolvedGitlink = apigen.ResolvedGitlink
+)
 
 type gitlinkRule struct {
 	d         *app.Deps

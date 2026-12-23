@@ -41,15 +41,15 @@ const (
 // Reset is one reset of a backup twin (qits-projects'
 // RepositoryBackupResetDto).
 type Reset struct {
-	RepositoryID  string  `json:"repositoryId"`
-	Kind          string  `json:"kind"`
-	TwinShaBefore *string `json:"twinShaBefore"`
-	PushedSha     string  `json:"pushedSha"`
-	DecidedBy     string  `json:"decidedBy"`
-	DecidedAt     string  `json:"decidedAt"`
-	Reason        string  `json:"reason"`
+	RepositoryID  string
+	Kind          string
+	TwinShaBefore *string
+	PushedSha     string
+	DecidedBy     string
+	DecidedAt     string
+	Reason        string
 	// Repository is the repository's name; null when it has none.
-	Repository *string `json:"repository"`
+	Repository *string
 }
 
 // recordTimeout bounds recording a reset. It outlasts the patience of the
@@ -259,11 +259,11 @@ func (s *Service) Resets(ctx context.Context, id string) ([]Reset, error) {
 // Status is how main stands against the twin (qits-projects'
 // SyncStatusDto). Ahead and Behind are null when they could not be counted.
 type Status struct {
-	Branch          string `json:"branch"`
-	RemoteReachable bool   `json:"remoteReachable"`
-	RemoteExists    bool   `json:"remoteExists"`
-	Ahead           *int   `json:"ahead"`
-	Behind          *int   `json:"behind"`
+	Branch          string
+	RemoteReachable bool
+	RemoteExists    bool
+	Ahead           *int
+	Behind          *int
 }
 
 // SyncStatus says how far this host's main is ahead of and behind the

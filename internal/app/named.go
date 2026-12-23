@@ -44,7 +44,7 @@ func (d *Deps) ResolveRepository(r *http.Request) error {
 	if err != nil {
 		var unresolved *access.Unresolved
 		if !errors.As(err, &unresolved) {
-			d.LogFailure(r, "look up a repository by its name failed", err)
+			d.LogFailure(r.Context(), "look up a repository by its name failed", err)
 		}
 		return err
 	}

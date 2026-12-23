@@ -8,21 +8,21 @@
 package archives
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 const maxArchiveBody = 64 << 10
@@ -85,184 +85,171 @@ func RegisterWith(peers archive.Peers) server.Routes {
 			Log:            d.Log,
 			Writer:         &wrapper.Writer{Ident: wrapper.Ident{Name: d.Config.AuthorName, Email: d.Config.AuthorEmail}, Announcer: d.Announcer},
 		}}
-		// qits-projects' roles, and qits:system (Require always admits it).
-		people := d.Auth.Require(access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole)
-		mux.Handle("POST /githost/api/repositories/{repoId}/archive", people(http.HandlerFunc(a.archive)))
-		mux.Handle("POST /githost/api/repositories/{repoId}/unarchive", people(http.HandlerFunc(a.unarchive)))
-		mux.Handle("POST /githost/api/projects/{project}/repositories/restore", people(http.HandlerFunc(a.restore)))
+		apigen.RegisterRepositoryArchiveResource(mux, a, d.Gate(roles), d.Failed)
 	}
 }
 
-type errorBody struct {
-	Error  string `json:"error"`
-	Detail string `json:"detail,omitempty"`
+// qits-projects' roles, and qits:system (Require always admits it).
+var people = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole}
+
+// roles are who may call the operations.
+var roles = map[apicall.Operation][]string{
+	apigen.OpArchiveRepository:        people,
+	apigen.OpUnarchiveRepository:      people,
+	apigen.OpRestoreProjectRepository: people,
 }
 
-func fail(w http.ResponseWriter, status int, code, detail string) {
-	app.JSON(w, status, errorBody{code, detail})
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	restoreResponse = apigen.ProjectRepositoryRestored
+)
 
-func (a *api) loadTarget(w http.ResponseWriter, r *http.Request) (repositories.Repository, bool) {
-	id := r.PathValue("repoId")
+func (a *api) loadTarget(ctx context.Context, id string) (repositories.Repository, error) {
 	if !gitrepo.ValidID(id) {
-		fail(w, http.StatusBadRequest, "bad-request", "repoId must match "+gitrepo.IDPattern)
-		return repositories.Repository{}, false
+		return repositories.Repository{}, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	rep, err := a.rows.Get(r.Context(), id)
+	rep, err := a.rows.Get(ctx, id)
 	switch {
 	case errors.Is(err, repositories.ErrNotFound):
-		fail(w, http.StatusNotFound, "no-such-repository", "")
-		return repositories.Repository{}, false
+		return rep, app.Refuse(http.StatusNotFound, "no-such-repository", "")
 	case err != nil:
-		a.d.Fail(w, r, "read a repository row", err)
-		return repositories.Repository{}, false
+		return rep, app.Fault("read a repository row", err)
 	}
-	if !a.d.DeskMayActIn(r.Context(), access.From(r.Context()), rep.ProjectID) {
-		fail(w, http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
-		return repositories.Repository{}, false
+	if !a.d.DeskMayActIn(ctx, access.From(ctx), rep.ProjectID) {
+		return rep, app.Refuse(http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
 	}
-	return rep, true
+	return rep, nil
 }
 
-func (a *api) archive(w http.ResponseWriter, r *http.Request) {
-	rep, ok := a.loadTarget(w, r)
-	if !ok {
-		return
+func (a *api) archive(ctx context.Context, call apigen.ArchiveRepositoryCall) (none apigen.ArchiveRepositoryAnswer, _ error) {
+	rep, err := a.loadTarget(ctx, call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	purge, ok := parsePurgeBody(w, r)
-	if !ok {
-		return
+	purge, err := parsePurgeBody(ctx, call.Body)
+	if err != nil {
+		return none, err
 	}
-	answer, err := a.svc.Archive(r.Context(), rep, purge)
-	var f *archive.Failure
-	switch {
-	case errors.As(err, &f):
-		fail(w, f.Status, f.Code, f.Detail)
-	case err != nil:
-		a.d.Fail(w, r, "archive a repository", err)
-	default:
-		app.JSON(w, http.StatusOK, answer)
+	answer, err := a.svc.Archive(ctx, rep, purge)
+	if err != nil {
+		return none, refused("archive a repository", err)
 	}
+	out, err := answered(answer)
+	return apigen.ArchiveRepository200(out), err
 }
 
-func (a *api) unarchive(w http.ResponseWriter, r *http.Request) {
-	rep, ok := a.loadTarget(w, r)
-	if !ok {
-		return
+func (a *api) unarchive(ctx context.Context, call apigen.UnarchiveRepositoryCall) (none apigen.UnarchiveRepositoryAnswer, _ error) {
+	rep, err := a.loadTarget(ctx, call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	answer, err := a.svc.Unarchive(r.Context(), rep)
-	var f *archive.Failure
-	switch {
-	case errors.As(err, &f):
-		fail(w, f.Status, f.Code, f.Detail)
-	case err != nil:
-		a.d.Fail(w, r, "unarchive a repository", err)
-	default:
-		app.JSON(w, http.StatusOK, answer)
+	answer, err := a.svc.Unarchive(ctx, rep)
+	if err != nil {
+		return none, refused("unarchive a repository", err)
 	}
+	out, err := answered(answer)
+	return apigen.UnarchiveRepository200(out), err
 }
 
 // parsePurgeBody reads the optional JSON object body {"purge": bool}.
 // An empty body defaults to purge=false; malformed JSON, non-object JSON, or a
 // non-boolean purge field answers 400 bad-request.
-func parsePurgeBody(w http.ResponseWriter, r *http.Request) (bool, bool) {
-	if r.Body == nil {
-		return false, true
-	}
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxArchiveBody))
-	if err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "the body could not be read: "+err.Error())
-		return false, false
-	}
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return false, true
+func parsePurgeBody(ctx context.Context, read func(limit int64) (*json.RawMessage, error)) (bool, error) {
+	body := app.Read(ctx, read, maxArchiveBody)
+	switch {
+	case body.Unread != nil:
+		return false, app.BadRequest("the body could not be read: " + body.Unread.Error())
+	case body.First == 0:
+		return false, nil
+	case body.Err != nil:
+		return false, app.BadRequest("Invalid JSON body for archive request: " + body.Err.Error())
+	case body.Value == nil:
+		return false, nil
 	}
 	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(trimmed, &fields); err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "Invalid JSON body for archive request: "+err.Error())
-		return false, false
+	if err := json.Unmarshal(*body.Value, &fields); err != nil {
+		return false, app.BadRequest("Invalid JSON body for archive request: " + err.Error())
 	}
 	if fields == nil {
 		// JSON "null"
-		return false, true
+		return false, nil
 	}
 	rawPurge, ok := fields["purge"]
 	if !ok || strings.TrimSpace(string(rawPurge)) == "null" {
-		return false, true
+		return false, nil
 	}
 	var purge bool
 	if err := json.Unmarshal(rawPurge, &purge); err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "Field 'purge' must be a boolean.")
-		return false, false
+		return false, app.BadRequest("Field 'purge' must be a boolean.")
 	}
-	return purge, true
-}
-
-type restoreBody struct {
-	Name      *string `json:"name"`
-	URL       *string `json:"url"`
-	Component *string `json:"component"`
-	Archetype *string `json:"archetype"`
-}
-
-type restoreResponse struct {
-	Repository repositories.Repository `json:"repository"`
-	ProjectID  string                  `json:"projectId"`
+	return purge, nil
 }
 
 // restore brings a deleted repository back from its backup twin straight
 // into the archive (archive.Service.Restore): 201 with the new row, 200
 // with the row already at archived_<name>.
-func (a *api) restore(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	var body restoreBody
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxArchiveBody))
+func (a *api) restore(ctx context.Context, call apigen.RestoreProjectRepositoryCall) (none apigen.RestoreProjectRepositoryAnswer, _ error) {
+	body, err := app.Object(ctx, call.Body, maxArchiveBody, "the body could not be read: ")
 	if err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "the body could not be read: "+err.Error())
-		return
+		return none, err
 	}
-	if t := bytes.TrimSpace(raw); len(t) == 0 || t[0] != '{' {
-		fail(w, http.StatusBadRequest, "bad-request", "the body must be a JSON object")
-		return
+	kind, err := app.AnyCase(body.Archetype, "restoreBody", "archetype")
+	if err != nil {
+		return none, err
 	}
-	if err := json.Unmarshal(raw, &body); err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "the body is not valid JSON: "+err.Error())
-		return
+	if strings.TrimSpace(body.Name) == "" {
+		return none, app.BadRequest("name is required: the repository's name before it was deleted")
 	}
-	if body.Name == nil || strings.TrimSpace(*body.Name) == "" {
-		fail(w, http.StatusBadRequest, "bad-request", "name is required: the repository's name before it was deleted")
-		return
-	}
-	p, err := a.rows.Project(ctx, r.PathValue("project"))
+	p, err := a.rows.Project(ctx, call.Project())
 	switch {
 	case errors.Is(err, repositories.ErrNoProject):
-		fail(w, http.StatusNotFound, "no-such-project", "")
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-project", "")
 	case err != nil:
-		a.d.Fail(w, r, "read a project", err)
-		return
+		return none, app.Fault("read a project", err)
 	}
 	if !a.d.DeskMayActIn(ctx, access.From(ctx), p.ID) {
-		fail(w, http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
-		return
+		return none, app.Refuse(http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
 	}
-	req := archive.RestoreRequest{Project: p, Name: *body.Name, Component: blankNil(body.Component), Archetype: blankNil(body.Archetype)}
+	req := archive.RestoreRequest{Project: p, Name: body.Name, Component: blankNil(body.Component), Archetype: blankNil(kind)}
 	if body.URL != nil {
 		req.URL = *body.URL
 	}
 	row, created, err := a.svc.Restore(ctx, req)
-	var f *archive.Failure
-	switch {
-	case errors.As(err, &f):
-		fail(w, f.Status, f.Code, f.Detail)
-	case err != nil:
-		a.d.Fail(w, r, "restore a repository", err)
-	case created:
-		app.JSON(w, http.StatusCreated, restoreResponse{row, p.ID})
-	default:
-		app.JSON(w, http.StatusOK, restoreResponse{row, p.ID})
+	if err != nil {
+		return none, refused("restore a repository", err)
 	}
+	out, err := row.Row()
+	if err != nil {
+		return none, app.Fault("restore a repository", err)
+	}
+	if created {
+		return apigen.RestoreProjectRepository201(restoreResponse{Repository: out, ProjectID: p.ID}), nil
+	}
+	return apigen.RestoreProjectRepository200(restoreResponse{Repository: out, ProjectID: p.ID}), nil
+}
+
+// refused is err as the archive tells it, or a fault.
+func refused(what string, err error) error {
+	var f *archive.Failure
+	if errors.As(err, &f) {
+		return app.Refuse(f.Status, f.Code, f.Detail)
+	}
+	return app.Fault(what, err)
+}
+
+func answered(a archive.Answer) (apigen.RepositoryArchive, error) {
+	outcome, err := apigen.ParseRepositoryArchiveOutcome(a.Outcome)
+	if err != nil {
+		return apigen.RepositoryArchive{}, app.Fault("answer what an archive did", err)
+	}
+	out := apigen.RepositoryArchive{Outcome: outcome, Archived: a.Archived, PreviousName: a.PreviousName, Name: a.Name, Purged: a.Purged,
+		Branch: a.Branch, Commit: a.Commit, ReleaseRequestID: a.ReleaseRequestID, QualifiedID: a.QualifiedID, Detail: a.Detail,
+		RemovedPackages: nil}
+	if a.RemovedPackages != nil {
+		n := int32(*a.RemovedPackages)
+		out.RemovedPackages = &n
+	}
+	return out, nil
 }
 
 // blankNil is nil for a missing or blank value, else the value trimmed.

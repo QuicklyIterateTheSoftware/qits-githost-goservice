@@ -15,9 +15,7 @@ package refs
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,10 +25,12 @@ import (
 	"unicode/utf8"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 const (
@@ -54,9 +54,8 @@ const (
 )
 
 var (
-	revRE  = regexp.MustCompile(`^` + revPattern + `$`)
-	shaRE  = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	prefix = "/githost/api/repositories/{repoId}"
+	revRE = regexp.MustCompile(`^` + revPattern + `$`)
+	shaRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
 )
 
 type handler struct {
@@ -68,14 +67,17 @@ type handler struct {
 // Register adds the git primitives to mux.
 func Register(mux app.Mux, d *app.Deps) {
 	h := &handler{d: d, attributes: mergeAttributes(d)}
-	machine := d.Auth.Require(access.MachineRole)
-	reader := d.Auth.Require(access.MachineRole, access.AgentRole)
-	mux.Handle("POST "+prefix+"/merges", machine(http.HandlerFunc(h.merge)))
-	mux.Handle("POST "+prefix+"/tags", machine(http.HandlerFunc(h.tag)))
-	mux.Handle("POST "+prefix+"/commits", machine(http.HandlerFunc(h.commit)))
-	mux.Handle("GET "+prefix+"/branches/{name...}", reader(http.HandlerFunc(h.branch)))
-	mux.Handle("DELETE "+prefix+"/branches/{name...}", machine(http.HandlerFunc(h.deleteBranch)))
-	mux.Handle("GET "+prefix+"/contains", machine(http.HandlerFunc(h.contains)))
+	apigen.RegisterRepositoryRefsResource(mux, h, d.Gate(roles), d.Failed)
+}
+
+// roles are who may call the operations.
+var roles = map[apicall.Operation][]string{
+	apigen.OpMergeBranches:  {access.MachineRole},
+	apigen.OpCreateTag:      {access.MachineRole},
+	apigen.OpCommitFiles:    {access.MachineRole},
+	apigen.OpGetBranch:      {access.MachineRole, access.AgentRole},
+	apigen.OpDeleteBranch:   {access.MachineRole},
+	apigen.OpContainsCommit: {access.MachineRole},
 }
 
 // mergeAttributes writes the merge's gitattributes file and returns its
@@ -100,48 +102,33 @@ func mergeAttributes(d *app.Deps) string {
 	return ""
 }
 
-// errorBody is the house error shape: a code a caller branches on and a
-// detail for a person reading a log.
-type errorBody struct {
-	Error  string `json:"error"`
-	Detail string `json:"detail,omitempty"`
-}
-
-func badRequest(w http.ResponseWriter, detail string) {
-	app.JSON(w, http.StatusBadRequest, errorBody{"bad-request", detail})
-}
-
-func notFound(w http.ResponseWriter, code, detail string) {
-	app.JSON(w, http.StatusNotFound, errorBody{code, detail})
-}
-
-func conflictBody(w http.ResponseWriter, code, detail string) {
-	app.JSON(w, http.StatusConflict, errorBody{code, detail})
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	tagResponse      = apigen.CreatedTag
+	commitResponse   = apigen.CommitResult
+	branchResponse   = apigen.BranchTip
+	containsResponse = apigen.Containment
+)
 
 // malformedMessage is the 422 for a commit message no accepted form takes.
-func malformedMessage(w http.ResponseWriter, message string) {
+func malformedMessage(message string) error {
 	lines := append([]string{"commit message matches no accepted form: " + refrules.FirstLine(message)}, refrules.AcceptedForms()...)
-	app.JSON(w, http.StatusUnprocessableEntity, errorBody{"malformed-commit-message", strings.Join(lines, "\n")})
+	return app.Refuse(http.StatusUnprocessableEntity, "malformed-commit-message", strings.Join(lines, "\n"))
 }
 
 // readBody decodes a JSON body into v. It reports false (and has answered)
 // when the body is malformed; an empty body or a JSON null leaves v nil.
-func readBody[T any](w http.ResponseWriter, r *http.Request) (*T, bool) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	if err != nil {
-		badRequest(w, "the body could not be read: "+err.Error())
-		return nil, false
+func readBody[T any](ctx context.Context, read func(limit int64) (T, error)) (*T, error) {
+	b := app.Read(ctx, read, maxBody)
+	switch {
+	case b.Unread != nil:
+		return nil, app.BadRequest("the body could not be read: " + b.Unread.Error())
+	case b.First == 0, b.First == 'n' && b.Err == nil: // none, or null
+		return nil, nil
+	case b.Err != nil:
+		return nil, app.BadRequest("the body is not valid JSON: " + b.Err.Error())
 	}
-	var v *T
-	if len(strings.TrimSpace(string(raw))) == 0 {
-		return nil, true
-	}
-	if err := json.Unmarshal(raw, &v); err != nil {
-		badRequest(w, "the body is not valid JSON: "+err.Error())
-		return nil, false
-	}
-	return v, true
+	return &b.Value, nil
 }
 
 func validRev(rev string) bool { return !strings.Contains(rev, "..") && revRE.MatchString(rev) }
@@ -219,39 +206,32 @@ func validPath(path string) bool {
 	return true
 }
 
-// author is a caller's own identity: both halves or neither.
-type author struct {
-	Name  *string `json:"name"`
-	Email *string `json:"email"`
-}
-
 // personOf is the caller's identity when it named one, the configured one
 // otherwise.
-func (h *handler) personOf(a *author) person {
-	if a != nil && a.Name != nil && a.Email != nil && strings.TrimSpace(*a.Name) != "" && strings.TrimSpace(*a.Email) != "" {
-		return person{identPart(*a.Name), identPart(*a.Email)}
+func (h *handler) personOf(a *apigen.Author) person {
+	if a != nil && strings.TrimSpace(a.Name) != "" && strings.TrimSpace(a.Email) != "" {
+		return person{identPart(a.Name), identPart(a.Email)}
 	}
 	return person{identPart(h.d.Config.AuthorName), identPart(h.d.Config.AuthorEmail)}
 }
 
 // open opens the repository the path names. It answers the request and
 // returns nil when there is none (404) or its directory cannot be read (500).
-func (h *handler) open(w http.ResponseWriter, r *http.Request, what string) *gitrepo.Repo {
-	id := r.PathValue("repoId")
+func (h *handler) open(id, what string) (*gitrepo.Repo, error) {
 	repo, err := h.d.Repos.Open(id)
 	switch {
 	case err != nil:
-		h.d.Fail(w, r, what, err)
+		return nil, app.Fault(what, err)
 	case repo == nil:
-		notFound(w, "no-such-repository", id)
+		return nil, app.Refuse(http.StatusNotFound, "no-such-repository", id)
 	}
-	return repo
+	return repo, nil
 }
 
 // moveRef moves ref from expectedOld ("" for none) to to as a
 // compare-and-swap, and announces the move. It returns a refusal body when
 // the ref was not where this request read it.
-func (h *handler) moveRef(ctx context.Context, repo *gitrepo.Repo, addr events.Address, ref, expectedOld, to, reflog string) (*errorBody, error) {
+func (h *handler) moveRef(ctx context.Context, repo *gitrepo.Repo, addr events.Address, ref, expectedOld, to, reflog string) (refused, fault error) {
 	if expectedOld == to {
 		return nil, nil
 	}
@@ -262,7 +242,7 @@ func (h *handler) moveRef(ctx context.Context, repo *gitrepo.Repo, addr events.A
 	if err := repo.UpdateRef(ctx, "-m", "qits-githost: "+reflog, ref, to, old); err != nil {
 		current, rerr := exactRef(ctx, repo, ref)
 		if rerr == nil && current != expectedOld {
-			return &errorBody{"ref-moved", ref + ": LOCK_FAILURE"}, nil
+			return app.Refuse(http.StatusConflict, "ref-moved", ref+": LOCK_FAILURE"), nil
 		}
 		return nil, err
 	}
@@ -270,147 +250,86 @@ func (h *handler) moveRef(ctx context.Context, repo *gitrepo.Repo, addr events.A
 	return nil, nil
 }
 
-func address(repoID string, projectID, repoName *string) events.Address {
+func address(repoID, projectID, repoName string) events.Address {
 	a := events.Address{RepoID: repoID}
-	if projectID != nil {
-		a.ProjectID = strings.TrimSpace(*projectID)
-	}
-	if repoName != nil {
-		a.RepoName = strings.TrimSpace(*repoName)
-	}
+	a.ProjectID, a.RepoName = strings.TrimSpace(projectID), strings.TrimSpace(repoName)
 	return a
 }
 
 // --- tags ------------------------------------------------------------------
 
-type tagRequest struct {
-	Name      string  `json:"name"`
-	SHA       string  `json:"sha"`
-	Message   *string `json:"message"`
-	Author    *author `json:"author"`
-	ProjectID *string `json:"projectId"`
-	RepoName  *string `json:"repoName"`
-}
-
-type tagResponse struct {
-	Tag    string `json:"tag"`
-	SHA    string `json:"sha"`
-	Object string `json:"object"`
-}
-
-type tagExists struct {
-	Error string `json:"error"`
-	Tag   string `json:"tag"`
-	SHA   string `json:"sha"`
-}
-
 // tag creates an annotated tag, and refuses a name that is taken with a
 // 409 tag-exists: the platform's version-uniqueness guarantee. The ref is
 // created only if it does not exist, so two callers racing for one name
 // get one tag and one refusal.
-func (h *handler) tag(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if !gitrepo.ValidID(r.PathValue("repoId")) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+func (h *handler) tag(ctx context.Context, call apigen.CreateTagCall) (none apigen.CreateTagAnswer, _ error) {
+	if !gitrepo.ValidID(call.RepoID()) {
+		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	req, ok := readBody[tagRequest](w, r)
-	if !ok {
-		return
+	req, err := readBody(ctx, call.Body)
+	if err != nil {
+		return none, err
 	}
 	if req == nil {
-		badRequest(w, "a tag needs a body")
-		return
+		return none, app.BadRequest("a tag needs a body")
 	}
 	ref := tagRef(req.Name)
 	if ref == "" {
-		badRequest(w, "name must be a valid tag name or a refs/tags/… ref name")
-		return
+		return none, app.BadRequest("name must be a valid tag name or a refs/tags/… ref name")
 	}
-	if !validRev(req.SHA) {
-		badRequest(w, "sha must match "+revPattern)
-		return
+	if !validRev(req.Sha) {
+		return none, app.BadRequest("sha must match " + revPattern)
 	}
-	repo := h.open(w, r, "tag")
-	if repo == nil {
-		return
+	repo, err := h.open(call.RepoID(), "tag")
+	if err != nil {
+		return none, err
 	}
 	existing, err := exactRef(ctx, repo, ref)
 	if err != nil {
-		h.d.Fail(w, r, "tag", err)
-		return
+		return none, app.Fault("tag", err)
 	}
 	if existing != "" {
-		app.JSON(w, http.StatusConflict, tagExists{"tag-exists", ref, existing})
-		return
+		return apigen.CreateTag409(apigen.TagRefused{Error: "tag-exists", Tag: ref, Sha: existing}), nil
 	}
 	o := &odb{repo: repo}
-	id, found, err := resolve(ctx, o, req.SHA)
+	id, found, err := resolve(ctx, o, req.Sha)
 	if err != nil {
-		h.d.Fail(w, r, "tag", err)
-		return
+		return none, app.Fault("tag", err)
 	}
 	if !found {
-		notFound(w, "no-such-object", req.SHA)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-object", req.Sha)
 	}
 	commit, kind, err := commitOf(ctx, o, id)
 	if err != nil {
-		h.d.Fail(w, r, "tag", err)
-		return
+		return none, app.Fault("tag", err)
 	}
 	if kind != isCommit {
-		badRequest(w, "sha does not name a commit: "+req.SHA)
-		return
+		return none, app.BadRequest("sha does not name a commit: " + req.Sha)
 	}
 	name := strings.TrimPrefix(ref, "refs/tags/")
 	message := name
-	if req.Message != nil && strings.TrimSpace(*req.Message) != "" {
-		message = *req.Message
+	if strings.TrimSpace(req.Message) != "" {
+		message = req.Message
 	}
 	tagID, err := writeTag(ctx, o, commit, name, h.personOf(req.Author), message)
 	if err != nil {
-		h.d.Fail(w, r, "tag", err)
-		return
+		return none, app.Fault("tag", err)
 	}
 	refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), ref, "", tagID, "tag "+name)
 	if err != nil {
-		h.d.Fail(w, r, "tag", err)
-		return
+		return none, app.Fault("tag", err)
 	}
 	if refused != nil {
 		// Lost the race: the other caller's tag is the one that exists.
 		if raced, err := exactRef(ctx, repo, ref); err == nil && raced != "" {
-			app.JSON(w, http.StatusConflict, tagExists{"tag-exists", ref, raced})
-			return
+			return apigen.CreateTag409(apigen.TagRefused{Error: "tag-exists", Tag: ref, Sha: raced}), nil
 		}
-		app.JSON(w, http.StatusConflict, refused)
-		return
+		return none, refused
 	}
-	app.JSON(w, http.StatusCreated, tagResponse{ref, tagID, commit})
+	return apigen.CreateTag201(tagResponse{Tag: ref, Sha: tagID, Object: commit}), nil
 }
 
 // --- commits ---------------------------------------------------------------
-
-type commitRequest struct {
-	Ref         string             `json:"ref"`
-	Message     *string            `json:"message"`
-	Files       map[string]*string `json:"files"`
-	DeletePaths []string           `json:"deletePaths"`
-	Gitlinks    map[string]*string `json:"gitlinks"`
-	Author      *author            `json:"author"`
-	ProjectID   *string            `json:"projectId"`
-	RepoName    *string            `json:"repoName"`
-	Parent      *string            `json:"parent"`
-	ExpectedOld *string            `json:"expectedOld"`
-}
-
-type commitResponse struct {
-	Ref     string `json:"ref"`
-	SHA     string `json:"sha"`
-	Parent  string `json:"parent"`
-	Outcome string `json:"outcome"`
-}
 
 // commit writes one commit's worth of files onto a branch: the content is
 // the caller's, and this host reads none of it. An edit that gives the
@@ -418,123 +337,101 @@ type commitResponse struct {
 // the push's rule with one parent. The ref moves as a compare-and-swap
 // from expectedOld, which every commit sends (qits-3588): the tip the
 // caller read, or 40 zeros creating the ref on parent.
-func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if !gitrepo.ValidID(r.PathValue("repoId")) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+func (h *handler) commit(ctx context.Context, call apigen.CommitFilesCall) (none apigen.CommitFilesAnswer, _ error) {
+	if !gitrepo.ValidID(call.RepoID()) {
+		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	req, ok := readBody[commitRequest](w, r)
-	if !ok {
-		return
+	req, err := readBody(ctx, call.Body)
+	if err != nil {
+		return none, err
 	}
 	if req == nil {
-		badRequest(w, "a commit needs a body")
-		return
+		return none, app.BadRequest("a commit needs a body")
 	}
 	if !isBranchRef(req.Ref) {
-		badRequest(w, "ref must be a valid refs/heads/… ref name")
-		return
+		return none, app.BadRequest("ref must be a valid refs/heads/… ref name")
 	}
 	if len(req.Files) == 0 && len(req.DeletePaths) == 0 && len(req.Gitlinks) == 0 {
-		badRequest(w, "a commit must write or delete at least one path")
-		return
+		return none, app.BadRequest("a commit must write or delete at least one path")
 	}
 	if len(req.Files)+len(req.DeletePaths)+len(req.Gitlinks) > maxFiles {
-		badRequest(w, "at most "+strconv.Itoa(maxFiles)+" paths in one commit")
-		return
+		return none, app.BadRequest("at most " + strconv.Itoa(maxFiles) + " paths in one commit")
 	}
 	for _, path := range sortedKeys(req.Files) {
 		if !validPath(path) {
-			badRequest(w, "not a repository-relative file path: "+path)
-			return
+			return none, app.BadRequest("not a repository-relative file path: " + path)
 		}
 		content := req.Files[path]
 		if content == nil {
-			badRequest(w, "no content for "+path+" (a deletion goes in deletePaths)")
-			return
+			return none, app.BadRequest("no content for " + path + " (a deletion goes in deletePaths)")
 		}
 		if len(*content) > maxFileBytes {
-			badRequest(w, path+" is larger than "+strconv.Itoa(maxFileBytes)+" bytes")
-			return
+			return none, app.BadRequest(path + " is larger than " + strconv.Itoa(maxFileBytes) + " bytes")
 		}
 	}
 	for _, path := range req.DeletePaths {
 		if !validPath(path) {
-			badRequest(w, "not a repository-relative file path: "+path)
-			return
+			return none, app.BadRequest("not a repository-relative file path: " + path)
 		}
 	}
 	gitlinks := map[string]string{}
 	for _, path := range sortedKeys(req.Gitlinks) {
 		if !validPath(path) {
-			badRequest(w, "not a repository-relative file path: "+path)
-			return
+			return none, app.BadRequest("not a repository-relative file path: " + path)
 		}
 		if _, both := req.Files[path]; both {
-			badRequest(w, path+" is both a file and a gitlink")
-			return
+			return none, app.BadRequest(path + " is both a file and a gitlink")
 		}
 		sha := req.Gitlinks[path]
 		if sha == nil || !shaRE.MatchString(*sha) {
-			badRequest(w, "a gitlink pins a full 40-hex commit sha; "+path+" does not")
-			return
+			return none, app.BadRequest("a gitlink pins a full 40-hex commit sha; " + path + " does not")
 		}
 		gitlinks[path] = *sha
 	}
-	if req.Message == nil || strings.TrimSpace(*req.Message) == "" {
-		badRequest(w, "a commit needs a message")
-		return
+	if strings.TrimSpace(req.Message) == "" {
+		return none, app.BadRequest("a commit needs a message")
 	}
 	if req.Parent != nil && !shaRE.MatchString(*req.Parent) {
-		badRequest(w, "parent must be a full 40-hex commit sha")
-		return
+		return none, app.BadRequest("parent must be a full 40-hex commit sha")
 	}
 	// expectedOld is required (qits-3588): a commit without it could land on
 	// a tip the caller never read and overwrite another writer.
-	if req.ExpectedOld == nil || *req.ExpectedOld == "" {
-		badRequest(w, "a commit needs expectedOld: the ref's current full 40-hex sha, or 40 zeros for a new ref")
-		return
+	if req.ExpectedOld == "" {
+		return none, app.BadRequest("a commit needs expectedOld: the ref's current full 40-hex sha, or 40 zeros for a new ref")
 	}
-	if !shaRE.MatchString(*req.ExpectedOld) {
-		badRequest(w, "expectedOld must be a full 40-hex commit sha, or 40 zeros for a new ref")
-		return
+	if !shaRE.MatchString(req.ExpectedOld) {
+		return none, app.BadRequest("expectedOld must be a full 40-hex commit sha, or 40 zeros for a new ref")
 	}
 	// A new ref has no tip to build on, so it names the commit it starts from.
-	creating := *req.ExpectedOld == gitrepo.ZeroSHA
+	creating := req.ExpectedOld == gitrepo.ZeroSHA
 	if creating && req.Parent == nil {
-		badRequest(w, "a new ref (expectedOld of 40 zeros) needs a parent")
-		return
+		return none, app.BadRequest("a new ref (expectedOld of 40 zeros) needs a parent")
 	}
 	// The commit this writes always has exactly one parent, so MERGE never applies.
-	if !refrules.Complies(*req.Message, 1) {
-		malformedMessage(w, *req.Message)
-		return
+	if !refrules.Complies(req.Message, 1) {
+		return none, malformedMessage(req.Message)
 	}
 
-	repo := h.open(w, r, "commit")
-	if repo == nil {
-		return
+	repo, err := h.open(call.RepoID(), "commit")
+	if err != nil {
+		return none, err
 	}
 	tip, err := exactRef(ctx, repo, req.Ref)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	// expectedOld is a compare-and-swap on the ref (qits-3550): the ref must
 	// stand where the caller read it, or be absent when it says 40 zeros.
 	expected := "" // absent
 	if !creating {
-		expected = *req.ExpectedOld
+		expected = req.ExpectedOld
 	}
 	if tip != expected {
-		conflictBody(w, "ref-moved", req.Ref+" is at "+describeTip(tip)+", not "+describeTip(expected))
-		return
+		return none, app.Refuse(http.StatusConflict, "ref-moved", req.Ref+" is at "+describeTip(tip)+", not "+describeTip(expected))
 	}
 	o, s, err := newScratch(repo)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	defer s.discard()
 	parentID := tip
@@ -543,21 +440,17 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	parent, kind, err := commitOf(ctx, o, parentID)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	switch kind {
 	case isMissing:
-		notFound(w, "no-such-commit", parentID)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-commit", parentID)
 	case isNotCommit:
-		badRequest(w, "parent does not name a commit: "+parentID)
-		return
+		return none, app.BadRequest("parent does not name a commit: " + parentID)
 	}
 	parentTree, err := treeOf(ctx, o, parent)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	contents := map[string][]byte{}
 	for path, content := range req.Files {
@@ -565,48 +458,40 @@ func (h *handler) commit(w http.ResponseWriter, r *http.Request) {
 	}
 	blobs, err := writeBlobs(ctx, o, contents)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	tree, err := editTree(ctx, o, parentTree, blobs, gitlinks, req.DeletePaths)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	if tree == parentTree {
 		if creating {
 			// Nothing to commit, but the ref the caller asked for is created on its parent.
 			refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), req.Ref, "", parent, "create "+req.Ref)
 			if err != nil {
-				h.d.Fail(w, r, "commit", err)
-				return
+				return none, app.Fault("commit", err)
 			}
 			if refused != nil {
-				app.JSON(w, http.StatusConflict, refused)
-				return
+				return none, refused
 			}
 		}
-		app.JSON(w, http.StatusOK, commitResponse{req.Ref, parent, parent, "unchanged"})
-		return
+		return apigen.CommitFiles200(commitResponse{Ref: req.Ref, Sha: parent, Parent: parent, Outcome: apigen.CommitResultOutcomeUnchanged}), nil
 	}
-	committed, err := writeCommit(ctx, o, tree, []string{parent}, h.personOf(req.Author), *req.Message)
+	committed, err := writeCommit(ctx, o, tree, []string{parent}, h.personOf(req.Author), req.Message)
 	if err == nil {
 		err = s.migrate()
 	}
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	refused, err := h.moveRef(ctx, repo, address(repo.ID, req.ProjectID, req.RepoName), req.Ref, tip, committed, "commit onto "+req.Ref)
 	if err != nil {
-		h.d.Fail(w, r, "commit", err)
-		return
+		return none, app.Fault("commit", err)
 	}
 	if refused != nil {
-		app.JSON(w, http.StatusConflict, refused)
-		return
+		return none, refused
 	}
-	app.JSON(w, http.StatusOK, commitResponse{req.Ref, committed, parent, "committed"})
+	return apigen.CommitFiles200(commitResponse{Ref: req.Ref, Sha: committed, Parent: parent, Outcome: apigen.CommitResultOutcomeCommitted}), nil
 }
 
 // describeTip names where a ref stands for a refusal: its sha, or absent.
@@ -619,200 +504,149 @@ func describeTip(sha string) string {
 
 // --- branches --------------------------------------------------------------
 
-type branchResponse struct {
-	Ref     string   `json:"ref"`
-	SHA     string   `json:"sha"`
-	Parents []string `json:"parents"`
-	Message string   `json:"message"`
-}
-
 // branch says where a branch stands: its commit, that commit's parents and
 // its message. The name is the path tail, short or full.
-func (h *handler) branch(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if !gitrepo.ValidID(r.PathValue("repoId")) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+func (h *handler) branch(ctx context.Context, call apigen.GetBranchCall) (none apigen.GetBranchAnswer, _ error) {
+	if !gitrepo.ValidID(call.RepoID()) {
+		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	ref := branchRef(r.PathValue("name"))
+	ref := branchRef(call.Name())
 	if ref == "" {
-		badRequest(w, "name must be a valid branch name or a refs/heads/… ref name")
-		return
+		return none, app.BadRequest("name must be a valid branch name or a refs/heads/… ref name")
 	}
-	repo := h.open(w, r, "branch read")
-	if repo == nil {
-		return
+	repo, err := h.open(call.RepoID(), "branch read")
+	if err != nil {
+		return none, err
 	}
 	sha, err := exactRef(ctx, repo, ref)
 	if err != nil {
-		h.d.Fail(w, r, "branch read", err)
-		return
+		return none, app.Fault("branch read", err)
 	}
 	if sha == "" {
-		notFound(w, "no-such-branch", ref)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-branch", ref)
 	}
 	o := &odb{repo: repo}
 	tip, kind, err := commitOf(ctx, o, sha)
 	if err != nil {
-		h.d.Fail(w, r, "branch read", err)
-		return
+		return none, app.Fault("branch read", err)
 	}
 	if kind != isCommit {
-		h.d.Fail(w, r, "branch read", errors.New(ref+" names no commit"))
-		return
+		return none, app.Fault("branch read", errors.New(ref+" names no commit"))
 	}
 	c, err := events.ReadCommit(ctx, repo, tip)
 	if err != nil {
-		h.d.Fail(w, r, "branch read", err)
-		return
+		return none, app.Fault("branch read", err)
 	}
-	app.JSON(w, http.StatusOK, branchResponse{ref, tip, c.Parents, c.Message})
+	return apigen.GetBranch200(branchResponse{Ref: ref, Sha: tip, Parents: c.Parents, Message: c.Message}), nil
 }
 
 // deleteBranch deletes a branch ref. The default branch is refused always,
 // not under the push seatbelt's switch: no caller of a primitive has a
 // reason to delete it. expectedSha, when given, must be where the branch
 // still points.
-func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if !gitrepo.ValidID(r.PathValue("repoId")) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+func (h *handler) deleteBranch(ctx context.Context, call apigen.DeleteBranchCall) (none apigen.DeleteBranchAnswer, _ error) {
+	if !gitrepo.ValidID(call.RepoID()) {
+		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	q := r.URL.Query()
-	expected, hasExpected := q["expectedSha"]
-	if hasExpected && !shaRE.MatchString(expected[0]) {
-		badRequest(w, "expectedSha must be a full 40-hex commit sha")
-		return
+	expected, hasExpected := call.ExpectedSha(), call.HasExpectedSha()
+	if hasExpected && !shaRE.MatchString(expected) {
+		return none, app.BadRequest("expectedSha must be a full 40-hex commit sha")
 	}
-	ref := branchRef(r.PathValue("name"))
+	ref := branchRef(call.Name())
 	if ref == "" {
-		badRequest(w, "name must be a valid branch name or a refs/heads/… ref name")
-		return
+		return none, app.BadRequest("name must be a valid branch name or a refs/heads/… ref name")
 	}
-	repo := h.open(w, r, "branch delete")
-	if repo == nil {
-		return
+	repo, err := h.open(call.RepoID(), "branch delete")
+	if err != nil {
+		return none, err
 	}
 	// symbolic-ref exits 1 for a detached HEAD, which names no branch;
 	// anything else is a fault, never a reason to delete.
 	head, err := repo.HeadRef(ctx)
 	if err != nil && gitrepo.ExitCode(err) != 1 {
-		h.d.Fail(w, r, "branch delete", err)
-		return
+		return none, app.Fault("branch delete", err)
 	}
 	if err == nil && head == ref {
-		conflictBody(w, "protected-branch", ref+" is this repository's default branch")
-		return
+		return none, app.Refuse(http.StatusConflict, "protected-branch", ref+" is this repository's default branch")
 	}
 	sha, err := exactRef(ctx, repo, ref)
 	if err != nil {
-		h.d.Fail(w, r, "branch delete", err)
-		return
+		return none, app.Fault("branch delete", err)
 	}
 	if sha == "" {
-		notFound(w, "no-such-branch", ref)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-branch", ref)
 	}
-	if hasExpected && sha != expected[0] {
-		conflictBody(w, "ref-moved", ref+" is at "+sha+", not "+expected[0])
-		return
+	if hasExpected && sha != expected {
+		return none, app.Refuse(http.StatusConflict, "ref-moved", ref+" is at "+sha+", not "+expected)
 	}
 	if err := repo.UpdateRef(ctx, "-m", "qits-githost: delete "+ref, "-d", ref, sha); err != nil {
 		if current, rerr := exactRef(ctx, repo, ref); rerr == nil && current != sha {
-			conflictBody(w, "ref-moved", ref+": LOCK_FAILURE")
-			return
+			return none, app.Refuse(http.StatusConflict, "ref-moved", ref+": LOCK_FAILURE")
 		}
-		h.d.Fail(w, r, "branch delete", err)
-		return
+		return none, app.Fault("branch delete", err)
 	}
-	projectID, repoName := q.Get("projectId"), q.Get("repoName")
-	h.d.Announcer.Announce(ctx, repo, address(repo.ID, &projectID, &repoName),
+	h.d.Announcer.Announce(ctx, repo, address(repo.ID, call.ProjectID(), call.RepoName()),
 		[]refrules.Command{{Old: sha, New: gitrepo.ZeroSHA, Ref: ref}})
-	w.WriteHeader(http.StatusNoContent)
+	return apigen.DeleteBranch204(), nil
 }
 
 // --- contains --------------------------------------------------------------
 
-type containsResponse struct {
-	RepoID   string `json:"repoId"`
-	Commit   string `json:"commit"`
-	In       string `json:"in"`
-	Contains bool   `json:"contains"`
-}
-
 // contains answers whether commit is reachable from in. false is an
 // answer, never a failure.
-func (h *handler) contains(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if !gitrepo.ValidID(r.PathValue("repoId")) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+func (h *handler) contains(ctx context.Context, call apigen.ContainsCommitCall) (none apigen.ContainsCommitAnswer, _ error) {
+	if !gitrepo.ValidID(call.RepoID()) {
+		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	q := r.URL.Query()
-	commit, in := q.Get("commit"), q.Get("in")
+	commit, in := call.Commit(), call.In()
 	if !validRev(commit) {
-		badRequest(w, "commit must match "+revPattern)
-		return
+		return none, app.BadRequest("commit must match " + revPattern)
 	}
 	if !validRev(in) {
-		badRequest(w, "in must match "+revPattern)
-		return
+		return none, app.BadRequest("in must match " + revPattern)
 	}
-	repo := h.open(w, r, "contains")
-	if repo == nil {
-		return
+	repo, err := h.open(call.RepoID(), "contains")
+	if err != nil {
+		return none, err
 	}
 	o := &odb{repo: repo}
 	contained, ok, err := resolve(ctx, o, commit)
 	if err != nil {
-		h.d.Fail(w, r, "contains", err)
-		return
+		return none, app.Fault("contains", err)
 	}
 	if !ok {
-		notFound(w, "no-such-commit", commit)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-commit", commit)
 	}
 	container, ok, err := resolve(ctx, o, in)
 	if err != nil {
-		h.d.Fail(w, r, "contains", err)
-		return
+		return none, app.Fault("contains", err)
 	}
 	if !ok {
-		notFound(w, "no-such-commit", in)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-commit", in)
 	}
 	a, kind, err := commitOf(ctx, o, contained)
 	if err != nil {
-		h.d.Fail(w, r, "contains", err)
-		return
+		return none, app.Fault("contains", err)
 	}
 	switch kind {
 	case isMissing:
-		notFound(w, "no-such-commit", commit)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-commit", commit)
 	case isNotCommit:
-		badRequest(w, "commit does not name a commit: "+commit)
-		return
+		return none, app.BadRequest("commit does not name a commit: " + commit)
 	}
 	b, kind, err := commitOf(ctx, o, container)
 	if err != nil {
-		h.d.Fail(w, r, "contains", err)
-		return
+		return none, app.Fault("contains", err)
 	}
 	switch kind {
 	case isMissing:
-		notFound(w, "no-such-commit", in)
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-commit", in)
 	case isNotCommit:
-		badRequest(w, "in does not name a commit: "+in)
-		return
+		return none, app.BadRequest("in does not name a commit: " + in)
 	}
 	yes, err := isAncestor(ctx, o, a, b)
 	if err != nil {
-		h.d.Fail(w, r, "contains", err)
-		return
+		return none, app.Fault("contains", err)
 	}
-	app.JSON(w, http.StatusOK, containsResponse{repo.ID, a, b, yes})
+	return apigen.ContainsCommit200(containsResponse{RepoID: repo.ID, Commit: a, In: b, Contains: yes}), nil
 }

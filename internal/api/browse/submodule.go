@@ -3,11 +3,12 @@ package browse
 import (
 	"context"
 	"errors"
-	"net/http"
 	"strconv"
 	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
@@ -28,17 +29,10 @@ import (
 // maxGitmodulesBytes bounds the .gitmodules read.
 const maxGitmodulesBytes = 1024 * 1024
 
-type submoduleChangesResponse struct {
-	Path         string       `json:"path"`
-	RepositoryID *string      `json:"repositoryId"`
-	Name         *string      `json:"name"`
-	OldSha       *string      `json:"oldSha"`
-	NewSha       *string      `json:"newSha"`
-	Commits      []commitInfo `json:"commits"`
-	Files        []fileChange `json:"files"`
-	Truncated    bool         `json:"truncated"`
-	Detail       *string      `json:"detail"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	submoduleChangesResponse = apigen.SubmoduleChanges
+)
 
 // submoduleTarget is what both reads agree on before they read the
 // submodule: which repository, which two pins, or the sentence why not.
@@ -53,7 +47,8 @@ type submoduleTarget struct {
 
 func (s submoduleTarget) answer() submoduleChangesResponse {
 	out := submoduleChangesResponse{Path: s.path, RepositoryID: s.repositoryID, Name: s.name,
-		OldSha: s.oldSha, NewSha: s.newSha, Commits: []commitInfo{}, Files: []fileChange{}}
+		OldSha: s.oldSha, NewSha: s.newSha, Commits: []commitInfo{}, Files: []fileChange{},
+		Truncated: false, Detail: nil}
 	if s.detail != "" {
 		out.Detail = &s.detail
 	}
@@ -64,26 +59,23 @@ func stopped(path, detail string) submoduleTarget { return submoduleTarget{path:
 
 // submoduleChanges answers the submodule's commits and changed files
 // between the two pins the change moves the gitlink at path between.
-func (a *api) submoduleChanges(w http.ResponseWriter, r *http.Request) {
+func (a *api) submoduleChanges(ctx context.Context, call apigen.GetSubmoduleChangesCall) (none apigen.GetSubmoduleChangesAnswer, _ error) {
 	const what = "expand the submodule"
-	path, ok := pathParam(w, r, "path")
-	if !ok {
-		return
+	path := call.Path()
+	if err := pathParam("path", path); err != nil {
+		return none, err
 	}
-	c := a.openChange(w, r, what)
-	if c == nil {
-		return
+	c, err := a.openChange(ctx, call.RepoID(), call.CommitHash(), call.Parent(), what)
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
 	target, err := a.submoduleTarget(ctx, c, path)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	out := target.answer()
 	if target.detail != "" {
-		send(w, http.StatusOK, out)
-		return
+		return apigen.GetSubmoduleChanges200(out), nil
 	}
 	read := func() error {
 		oldSha, newSha := *target.oldSha, *target.newSha
@@ -126,43 +118,38 @@ func (a *api) submoduleChanges(w http.ResponseWriter, r *http.Request) {
 		out = submoduleTarget{path: path, repositoryID: target.repositoryID, name: target.name,
 			oldSha: target.oldSha, newSha: target.newSha, detail: "Could not read " + *target.name}.answer()
 	}
-	send(w, http.StatusOK, out)
+	return apigen.GetSubmoduleChanges200(out), nil
 }
 
 // submoduleDiff answers the patch of file inside the submodule at path,
 // between the two pins. A chain that stops answers an empty patch.
-func (a *api) submoduleDiff(w http.ResponseWriter, r *http.Request) {
+func (a *api) submoduleDiff(ctx context.Context, call apigen.GetSubmoduleFileDiffCall) (none apigen.GetSubmoduleFileDiffAnswer, _ error) {
 	const what = "read the submodule diff"
-	path, ok := pathParam(w, r, "path")
-	if !ok {
-		return
+	path, file := call.Path(), call.File()
+	if err := pathParam("path", path); err != nil {
+		return none, err
 	}
-	file, ok := pathParam(w, r, "file")
-	if !ok {
-		return
+	if err := pathParam("file", file); err != nil {
+		return none, err
 	}
-	c := a.openChange(w, r, what)
-	if c == nil {
-		return
+	c, err := a.openChange(ctx, call.RepoID(), call.CommitHash(), call.Parent(), what)
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
 	target, err := a.submoduleTarget(ctx, c, path)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
-	empty := fileDiffResponse{Path: file, ChangeType: "MODIFIED", Diff: ""}
+	empty := fileDiffResponse{Path: file, ChangeType: apigen.CommitFileDiffChangeTypeModified, Diff: "", Truncated: false}
 	if target.detail != "" {
-		send(w, http.StatusOK, empty)
-		return
+		return apigen.GetSubmoduleFileDiff200(empty), nil
 	}
 	out, err := fileDiff(ctx, target.sibling, *target.oldSha, *target.newSha, file, "")
 	if err != nil {
 		a.d.Log.Warn("could not read the submodule diff", "repository", *target.repositoryID, "error", err)
-		send(w, http.StatusOK, empty)
-		return
+		return apigen.GetSubmoduleFileDiff200(empty), nil
 	}
-	send(w, http.StatusOK, out)
+	return apigen.GetSubmoduleFileDiff200(out), nil
 }
 
 // submoduleTarget follows the chain from the change's gitlink at path to
@@ -183,7 +170,7 @@ func (a *api) submoduleTarget(ctx context.Context, c *change, path string) (subm
 	if entry == nil {
 		return stopped(path, "This release does not change this path"), nil
 	}
-	if !entry.touchesGitlink() {
+	if !touchesGitlink(*entry) {
 		return stopped(path, "This path is not a submodule in this release"), nil
 	}
 	pinned := func(detail string) submoduleTarget {

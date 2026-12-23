@@ -18,7 +18,7 @@ func Count(ctx context.Context, repo *gitrepo.Repo, commit string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	raw, err := json.Marshal(Summary{CommitSHA: commit, Languages: languages})
+	raw, err := json.Marshal(Summary{CommitSha: commit, Languages: languages})
 	if err != nil {
 		return "", err
 	}

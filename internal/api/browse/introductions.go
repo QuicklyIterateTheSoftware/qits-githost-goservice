@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 )
@@ -46,35 +47,11 @@ const (
 // operationRule is what an operationId parameter may be.
 var operationRule = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$`)
 
-type introductionsResponse struct {
-	RepositoryID string `json:"repositoryId"`
-	Rev          string `json:"rev"`
-	CommitSHA    string `json:"commitSha"`
-	Path         string `json:"path"`
-	// Introductions are the operations traced, by operationId.
-	Introductions []introduction `json:"introductions"`
-	// Absent are the operations asked for that the file at rev does not
-	// record.
-	Absent []string `json:"absent"`
-	// Untraced are the operations the file records whose introduction lies
-	// past the walk's cap (truncated) or could not be told.
-	Untraced []string `json:"untraced"`
-	// Truncated says the walk stopped at MaxIntroductionCommits.
-	Truncated bool `json:"truncated"`
-}
-
-type introduction struct {
-	OperationID string `json:"operationId"`
-	Hash        string `json:"hash"`
-	ShortHash   string `json:"shortHash"`
-	Subject     string `json:"subject"`
-	AuthorName  string `json:"authorName"`
-	AuthorEmail string `json:"authorEmail"`
-	Date        string `json:"date"`
-	// QualifiedIDs are the work items the subject names, [] when it names
-	// none (a merge, a bump, a free-form subject).
-	QualifiedIDs []string `json:"qualifiedIds"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	introductionsResponse = apigen.Introductions
+	introduction          = apigen.Introduction
+)
 
 // historyCommit is one commit of the file's simplified history.
 type historyCommit struct {
@@ -85,42 +62,37 @@ type historyCommit struct {
 // introductions answers which commit introduced each asked operation (every
 // operation the file records, when none is asked) into the pact file at
 // path, as of rev (the default branch when none).
-func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
+func (a *api) introductions(ctx context.Context, call apigen.FindIntroductionsCall) (none apigen.FindIntroductionsAnswer, _ error) {
 	const what = "find the introductions"
-	asked := r.URL.Query()["operationId"]
+	asked := call.OperationID()
 	if len(asked) > MaxIntroductionOperations {
-		badRequest(w, "at most "+strconv.Itoa(MaxIntroductionOperations)+" operationId parameters")
-		return
+		return none, badRequest("at most " + strconv.Itoa(MaxIntroductionOperations) + " operationId parameters")
 	}
 	for _, op := range asked {
 		if !operationRule.MatchString(op) {
-			badRequest(w, "operationId must match "+operationRule.String())
-			return
+			return none, badRequest("operationId must match " + operationRule.String())
 		}
 	}
-	o, e, ok := a.entry(w, r, what)
-	if !ok {
-		return
+	path := call.Path()
+	o, e, err := a.entry(ctx, call.RepoID(), call.Rev(), path, what)
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
-	path := r.URL.Query().Get("path")
 	tip, _, err := o.repo.ResolveCommit(ctx, o.rev)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	at, err := readOperations(ctx, o.repo, []string{e.SHA})
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	recorded, parsed := at[e.SHA]
 	if !parsed {
-		send(w, http.StatusUnprocessableEntity, errorBody{"not-a-pact"})
-		return
+		return apigen.FindIntroductions422(errorBody{Error: "not-a-pact"}), nil
 	}
-	answer := introductionsResponse{RepositoryID: o.repo.ID, Rev: o.rev, CommitSHA: tip, Path: path,
-		Introductions: []introduction{}, Absent: []string{}, Untraced: []string{}}
+	answer := introductionsResponse{RepositoryID: o.repo.ID, Rev: o.rev, CommitSha: tip, Path: path,
+		Introductions: []introduction{}, Absent: []string{}, Untraced: []string{},
+		Truncated: false}
 	pending := map[string]bool{}
 	if len(asked) == 0 {
 		for op := range recorded {
@@ -136,8 +108,7 @@ func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
 	}
 	found, truncated, err := trace(ctx, o.repo, tip, path, pending)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	answer.Truncated = truncated
 	for op := range pending {
@@ -147,7 +118,7 @@ func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
 				ids = []string{}
 			}
 			answer.Introductions = append(answer.Introductions, introduction{OperationID: op, Hash: c.hash, ShortHash: c.short,
-				Subject: c.subject, AuthorName: c.author, AuthorEmail: c.email, Date: c.date, QualifiedIDs: ids})
+				Subject: c.subject, AuthorName: c.author, AuthorEmail: c.email, Date: c.date, QualifiedIds: ids})
 		} else {
 			answer.Untraced = append(answer.Untraced, op)
 		}
@@ -155,7 +126,7 @@ func (a *api) introductions(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(answer.Introductions, func(x, y introduction) int { return strings.Compare(x.OperationID, y.OperationID) })
 	slices.Sort(answer.Absent)
 	slices.Sort(answer.Untraced)
-	send(w, http.StatusOK, answer)
+	return apigen.FindIntroductions200(answer), nil
 }
 
 // trace walks path's simplified history from tip, newest first, and finds

@@ -3,17 +3,19 @@ package browse
 import (
 	"context"
 	"errors"
-	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/workspaces"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 // The history reads (qits-3387): the branches with where each stands
@@ -52,13 +54,11 @@ const logFormat = "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%cI%x1f%s"
 
 // repository checks the repository id and opens it. It answers the request
 // and returns nil when it cannot go on.
-func (a *api) repository(w http.ResponseWriter, r *http.Request) *gitrepo.Repo {
-	id := r.PathValue("repoId")
+func (a *api) repository(id string) (*gitrepo.Repo, error) {
 	if !gitrepo.ValidID(id) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return nil
+		return nil, badRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	return a.bare(w, r, id, "open the repository")
+	return a.bare(id, "open the repository")
 }
 
 // mainBranch is the repository row's main branch, else the branch HEAD
@@ -96,43 +96,36 @@ func firstParent(ctx context.Context, repo *gitrepo.Repo, commit string) (string
 
 // --- branches ---
 
-type branchInfo struct {
-	Name string `json:"name"`
-	SHA  string `json:"sha"`
-	// CanCleanup is whether the branch can go with no loss
-	// (qits-projects' BranchDto.canCleanup): not the main branch, nothing
-	// ahead of it, and qits-workspaces lets it go.
-	CanCleanup bool `json:"canCleanup"`
-	// Parent is the main branch; null for the main branch itself.
-	Parent *string `json:"parent"`
-	// Ahead and Behind count against Parent; null when there is nothing to
-	// count against.
-	Ahead  *int `json:"ahead"`
-	Behind *int `json:"behind"`
-}
-
-type branchesResponse struct {
-	Branches []branchInfo `json:"branches"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	branchInfo         = apigen.Branch
+	branchesResponse   = apigen.BranchList
+	commitInfo         = apigen.Commit
+	commitLogResponse  = apigen.CommitLog
+	fileChange         = apigen.CommitFileChange
+	submoduleRef       = apigen.SubmoduleRef
+	changesResponse    = apigen.CommitChanges
+	fileDiffResponse   = apigen.CommitFileDiff
+	subjectCounts      = apigen.CommitSubjectCounts
+	nonComplyingCommit = apigen.NonComplyingCommit
+	subjectsResponse   = apigen.CommitSubjects
+)
 
 // branches answers every branch by name, each with its commit, how far it is ahead of
 // and behind the main branch, and whether it can be cleaned up.
-func (a *api) branches(w http.ResponseWriter, r *http.Request) {
+func (a *api) branches(ctx context.Context, call apigen.ListRepositoryBranchesCall) (none apigen.ListRepositoryBranchesAnswer, _ error) {
 	const what = "list branches"
-	repo := a.repository(w, r)
-	if repo == nil {
-		return
+	repo, err := a.repository(call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
 	main, err := a.mainBranch(ctx, repo)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	out, err := repo.ForEachRef(ctx, "--format=%(refname)%00%(objectname)", "refs/heads/")
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	type head struct{ name, sha string }
 	var heads []head
@@ -151,24 +144,23 @@ func (a *api) branches(w http.ResponseWriter, r *http.Request) {
 	slices.SortFunc(heads, func(x, y head) int { return strings.Compare(x.name, y.name) })
 	answer := branchesResponse{Branches: []branchInfo{}}
 	for _, h := range heads {
-		b := branchInfo{Name: h.name, SHA: h.sha}
+		b := branchInfo{Name: h.name, Sha: h.sha, CanCleanup: false, Parent: nil, Ahead: nil, Behind: nil}
 		if h.name != main {
 			b.Parent = &main
 			if mainSHA != "" {
 				ahead, behind, ok, err := aheadBehind(ctx, repo, mainSHA, h.sha)
 				if err != nil {
-					a.d.Fail(w, r, what, err)
-					return
+					return none, app.Fault(what, err)
 				}
 				if ok {
-					b.Ahead, b.Behind = &ahead, &behind
+					b.Ahead, b.Behind = int32Ptr(ahead), int32Ptr(behind)
 					b.CanCleanup = ahead == 0 && a.cleanable(ctx, repo.ID, h.name)
 				}
 			}
 		}
 		answer.Branches = append(answer.Branches, b)
 	}
-	send(w, http.StatusOK, answer)
+	return apigen.ListRepositoryBranches200(answer), nil
 }
 
 // cleanable is qits-workspaces' half of canCleanup (qits-projects'
@@ -212,86 +204,55 @@ func aheadBehind(ctx context.Context, repo *gitrepo.Repo, base, branch string) (
 
 // --- the log ---
 
-// commitInfo is qits-projects' CommitDto.
-type commitInfo struct {
-	Hash      string   `json:"hash"`
-	ShortHash string   `json:"shortHash"`
-	Author    string   `json:"author"`
-	Email     string   `json:"email"`
-	Date      string   `json:"date"`
-	Message   string   `json:"message"`
-	Files     []string `json:"files"`
-	Parents   []string `json:"parents"`
-	// Fold is qits-projects' marker for a release request's own fold
-	// merges; this host never sets it.
-	Fold bool `json:"fold"`
-}
-
-type commitLogResponse struct {
-	Branch    string       `json:"branch"`
-	Parent    *string      `json:"parent"`
-	Commits   []commitInfo `json:"commits"`
-	Truncated bool         `json:"truncated"`
-}
-
 // commits answers the commits on branch that are not on its parent, newest
 // first: parent as given, else the main branch. Without a parent that
 // resolves, or when branch is the main branch, it is branch's whole
 // history. At most limit (default and most MaxLogCommits) commits.
-func (a *api) commits(w http.ResponseWriter, r *http.Request) {
+func (a *api) commits(ctx context.Context, call apigen.ListBranchCommitsCall) (none apigen.ListBranchCommitsAnswer, _ error) {
 	const what = "read the commit log"
-	q := r.URL.Query()
-	branch, parent := q.Get("branch"), q.Get("parent")
+	branch, parent := call.Branch(), call.Parent()
 	if branch == "" || !server.ValidRev(branch) {
-		badRequest(w, "branch must match "+server.RevPattern)
-		return
+		return none, badRequest("branch must match " + server.RevPattern)
 	}
 	if parent != "" && !server.ValidRev(parent) {
-		badRequest(w, "parent must match "+server.RevPattern)
-		return
+		return none, badRequest("parent must match " + server.RevPattern)
 	}
-	limit, ok := limitParam(w, q.Get("limit"), MaxLogCommits, MaxLogCommits)
-	if !ok {
-		return
+	n, err := call.Limit()
+	limit, err := limitParam(n, err, MaxLogCommits, MaxLogCommits)
+	if err != nil {
+		return none, err
 	}
-	repo := a.repository(w, r)
-	if repo == nil {
-		return
+	repo, err := a.repository(call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
 	tip, found, err := repo.ResolveCommit(ctx, branch)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	if !found {
-		notFound(w, noSuchRev)
-		return
+		return none, notFound(noSuchRev)
 	}
-	out := commitLogResponse{Branch: branch}
+	out := commitLogResponse{Branch: branch, Parent: nil, Commits: nil, Truncated: false}
 	base := ""
 	if parent != "" {
 		sha, found, err := repo.ResolveCommit(ctx, parent)
 		if err != nil {
-			a.d.Fail(w, r, what, err)
-			return
+			return none, app.Fault(what, err)
 		}
 		if !found {
-			notFound(w, noSuchRev)
-			return
+			return none, notFound(noSuchRev)
 		}
 		base, out.Parent = sha, &parent
 	} else {
 		main, err := a.mainBranch(ctx, repo)
 		if err != nil {
-			a.d.Fail(w, r, what, err)
-			return
+			return none, app.Fault(what, err)
 		}
 		if main != "" && main != branch {
 			sha, found, err := repo.ResolveCommit(ctx, main)
 			if err != nil {
-				a.d.Fail(w, r, what, err)
-				return
+				return none, app.Fault(what, err)
 			}
 			if found {
 				base, out.Parent = sha, &main
@@ -300,23 +261,20 @@ func (a *api) commits(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Commits, out.Truncated, err = readLog(ctx, repo, base, tip, limit)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
-	send(w, http.StatusOK, out)
+	return apigen.ListBranchCommits200(out), nil
 }
 
 // limitParam reads a limit query parameter: def when absent, 1 to max.
-func limitParam(w http.ResponseWriter, raw string, def, max int) (int, bool) {
-	if raw == "" {
-		return def, true
+func limitParam(n *int32, err error, def, max int) (int, error) {
+	switch {
+	case n == nil && (err == nil || errors.Is(err, apicall.ErrEmpty)):
+		return def, nil
+	case err != nil || *n < 1 || int(*n) > max:
+		return 0, badRequest("limit must be between 1 and " + strconv.Itoa(max))
 	}
-	n, err := strconv.Atoi(raw)
-	if err != nil || n < 1 || n > max {
-		badRequest(w, "limit must be between 1 and "+strconv.Itoa(max))
-		return 0, false
-	}
-	return n, true
+	return int(*n), nil
 }
 
 // readLog reads base..tip (tip's whole history when base is ""), newest
@@ -352,7 +310,8 @@ func parseLog(out string) []commitInfo {
 			continue
 		}
 		c := commitInfo{Hash: f[0], ShortHash: f[1], Author: f[3], Email: f[4], Date: f[5], Message: f[6],
-			Files: []string{}, Parents: []string{}}
+			Files: []string{}, Parents: []string{},
+			Fold: false}
 		for _, line := range lines[1:] {
 			if strings.TrimSpace(line) != "" {
 				c.Files = append(c.Files, line)
@@ -368,51 +327,8 @@ func parseLog(out string) []commitInfo {
 
 // --- changes and diffs ---
 
-// fileChange is qits-projects' CommitFileChangeDto. Submodule is set on a
-// gitlink of a commit's change list (labelGitlinks), null everywhere else.
-type fileChange struct {
-	Path       string        `json:"path"`
-	OldPath    *string       `json:"oldPath"`
-	ChangeType string        `json:"changeType"`
-	OldMode    *string       `json:"oldMode"`
-	NewMode    *string       `json:"newMode"`
-	OldSha     *string       `json:"oldSha"`
-	NewSha     *string       `json:"newSha"`
-	Submodule  *submoduleRef `json:"submodule"`
-}
-
-// submoduleRef is qits-projects' SubmoduleRefDto: the repository a gitlink
-// names and its two pins, or the sentence why it cannot be expanded.
-type submoduleRef struct {
-	RepositoryID *string `json:"repositoryId"`
-	Name         *string `json:"name"`
-	OldSha       *string `json:"oldSha"`
-	NewSha       *string `json:"newSha"`
-	Detail       *string `json:"detail"`
-}
-
-func (f fileChange) touchesGitlink() bool {
+func touchesGitlink(f fileChange) bool {
 	return f.OldMode != nil && *f.OldMode == "160000" || f.NewMode != nil && *f.NewMode == "160000"
-}
-
-type changesResponse struct {
-	Commit    string       `json:"commit"`
-	Parent    *string      `json:"parent"`
-	Files     []fileChange `json:"files"`
-	Truncated bool         `json:"truncated"`
-	// Total is how many files changed; more than len(Files) when truncated
-	// or read from an offset.
-	Total int `json:"total"`
-}
-
-type fileDiffResponse struct {
-	Path string `json:"path"`
-	// OldPath is the rename's source, as /changes reports it; absent
-	// unless the request named oldPath and the pair was a rename or copy.
-	OldPath    *string `json:"oldPath,omitempty"`
-	ChangeType string  `json:"changeType"`
-	Diff       string  `json:"diff"`
-	Truncated  bool    `json:"truncated"`
 }
 
 // change is a commit read against its base, both resolved.
@@ -429,97 +345,82 @@ type change struct {
 // parameter: the commit, and its base (parent as given, else the first
 // parent, else the empty tree for a root commit). It answers the request
 // and returns nil when it cannot go on.
-func (a *api) openChange(w http.ResponseWriter, r *http.Request, what string) *change {
-	commit, parent := r.PathValue("commitHash"), r.URL.Query().Get("parent")
+func (a *api) openChange(ctx context.Context, repoID, commit, parent, what string) (*change, error) {
 	if !server.ValidRev(commit) {
-		badRequest(w, "commitHash must match "+server.RevPattern)
-		return nil
+		return nil, badRequest("commitHash must match " + server.RevPattern)
 	}
 	if parent != "" && !server.ValidRev(parent) {
-		badRequest(w, "parent must match "+server.RevPattern)
-		return nil
+		return nil, badRequest("parent must match " + server.RevPattern)
 	}
-	repo := a.repository(w, r)
-	if repo == nil {
-		return nil
+	repo, err := a.repository(repoID)
+	if err != nil {
+		return nil, err
 	}
-	ctx := r.Context()
 	sha, found, err := repo.ResolveCommit(ctx, commit)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return nil
+		return nil, app.Fault(what, err)
 	}
 	if !found {
-		notFound(w, noSuchRev)
-		return nil
+		return nil, notFound(noSuchRev)
 	}
 	c := &change{repo: repo, commit: sha, base: EmptyTree, asked: commit}
 	if parent != "" {
 		base, found, err := resolveBase(ctx, repo, parent)
 		if err != nil {
-			a.d.Fail(w, r, what, err)
-			return nil
+			return nil, app.Fault(what, err)
 		}
 		if !found {
-			notFound(w, noSuchRev)
-			return nil
+			return nil, notFound(noSuchRev)
 		}
 		c.base, c.parent = base, &parent
-		return c
+		return c, nil
 	}
 	first, err := firstParent(ctx, repo, sha)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return nil
+		return nil, app.Fault(what, err)
 	}
 	if first != "" {
 		c.base, c.parent = first, &first
 	}
-	return c
+	return c, nil
 }
 
 // pathParam reads a required repository-relative path from the query.
-func pathParam(w http.ResponseWriter, r *http.Request, name string) (string, bool) {
-	p := r.URL.Query().Get(name)
+func pathParam(name, p string) error {
 	if p == "" || strings.HasPrefix(p, "-") || !server.ValidPath(p) {
-		badRequest(w, name+" must be a repository-relative file path")
-		return "", false
+		return badRequest(name + " must be a repository-relative file path")
 	}
-	return p, true
+	return nil
 }
 
 // changes answers the files a commit changed against its base, renames
 // found, at most MaxChangedFiles. offset skips that many files of the list
 // (qits-4002), so a caller reads a list past the cap page by page: the
 // order is git's, the same for the same commit and base.
-func (a *api) changes(w http.ResponseWriter, r *http.Request) {
+func (a *api) changes(ctx context.Context, call apigen.ListCommitChangesCall) (none apigen.ListCommitChangesAnswer, _ error) {
 	const what = "list the changes"
 	offset := 0
-	if v := r.URL.Query().Get("offset"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 0 {
-			badRequest(w, "offset must be a whole number, 0 or more")
-			return
+	if n, err := call.Offset(); n != nil || err != nil && !errors.Is(err, apicall.ErrEmpty) {
+		if err != nil || *n < 0 {
+			return none, badRequest("offset must be a whole number, 0 or more")
 		}
-		offset = n
+		offset = int(*n)
 	}
-	c := a.openChange(w, r, what)
-	if c == nil {
-		return
-	}
-	files, err := diffTree(r.Context(), c.repo, c.base, c.commit, "")
+	c, err := a.openChange(ctx, call.RepoID(), call.CommitHash(), call.Parent(), what)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, err
 	}
-	out := changesResponse{Commit: c.asked, Parent: c.parent, Total: len(files)}
+	files, err := diffTree(ctx, c.repo, c.base, c.commit, "")
+	if err != nil {
+		return none, app.Fault(what, err)
+	}
+	out := changesResponse{Commit: c.asked, Parent: c.parent, Total: int32(len(files)), Files: nil, Truncated: false}
 	files = files[min(offset, len(files)):]
 	out.Files, out.Truncated = capFiles(files)
-	if err := a.labelGitlinks(r.Context(), c, out.Files); err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+	if err := a.labelGitlinks(ctx, c, out.Files); err != nil {
+		return none, app.Fault(what, err)
 	}
-	send(w, http.StatusOK, out)
+	return apigen.ListCommitChanges200(out), nil
 }
 
 // labelGitlinks sets each gitlink's submodule (qits-projects'
@@ -529,7 +430,7 @@ func (a *api) changes(w http.ResponseWriter, r *http.Request) {
 // no submodule. A .gitmodules that cannot be read declares nothing, as
 // there; a names index that cannot be read fails the list.
 func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) error {
-	if !slices.ContainsFunc(files, fileChange.touchesGitlink) {
+	if !slices.ContainsFunc(files, touchesGitlink) {
 		return nil
 	}
 	declared, err := gitmodulesAt(ctx, c.repo, c.commit)
@@ -541,10 +442,10 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 		return err
 	}
 	for i, f := range files {
-		if !f.touchesGitlink() {
+		if !touchesGitlink(f) {
 			continue
 		}
-		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha}
+		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha, RepositoryID: nil, Name: nil, Detail: nil}
 		section, ok := declared[f.Path]
 		name := ""
 		if ok {
@@ -598,6 +499,8 @@ func expandability(f fileChange) *string {
 
 func ptr(s string) *string { return &s }
 
+func int32Ptr(n int) *int32 { v := int32(n); return &v }
+
 func capFiles(files []fileChange) ([]fileChange, bool) {
 	if len(files) > MaxChangedFiles {
 		return files[:MaxChangedFiles], true
@@ -606,28 +509,26 @@ func capFiles(files []fileChange) ([]fileChange, bool) {
 }
 
 // diff answers the patch of one path in a commit against its base.
-func (a *api) diff(w http.ResponseWriter, r *http.Request) {
+func (a *api) diff(ctx context.Context, call apigen.GetCommitFileDiffCall) (none apigen.GetCommitFileDiffAnswer, _ error) {
 	const what = "read the diff"
-	path, ok := pathParam(w, r, "path")
-	if !ok {
-		return
+	path, oldPath := call.Path(), call.OldPath()
+	if err := pathParam("path", path); err != nil {
+		return none, err
 	}
-	oldPath := ""
-	if r.URL.Query().Has("oldPath") {
-		if oldPath, ok = pathParam(w, r, "oldPath"); !ok {
-			return
+	if call.HasOldPath() {
+		if err := pathParam("oldPath", oldPath); err != nil {
+			return none, err
 		}
 	}
-	c := a.openChange(w, r, what)
-	if c == nil {
-		return
-	}
-	out, err := fileDiff(r.Context(), c.repo, c.base, c.commit, path, oldPath)
+	c, err := a.openChange(ctx, call.RepoID(), call.CommitHash(), call.Parent(), what)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, err
 	}
-	send(w, http.StatusOK, out)
+	out, err := fileDiff(ctx, c.repo, c.base, c.commit, path, oldPath)
+	if err != nil {
+		return none, app.Fault(what, err)
+	}
+	return apigen.GetCommitFileDiff200(out), nil
 }
 
 // diffTree lists what changed from base to commit (both shas, or the empty
@@ -672,7 +573,8 @@ func parseRaw(out string) []fileChange {
 			break
 		}
 		f := fileChange{Path: fields[i+1], ChangeType: changeType(code),
-			OldMode: absent(head[0]), NewMode: absent(head[1]), OldSha: absent(head[2]), NewSha: absent(head[3])}
+			OldMode: absent(head[0]), NewMode: absent(head[1]), OldSha: absent(head[2]), NewSha: absent(head[3]),
+			OldPath: nil, Submodule: nil}
 		if two {
 			from := fields[i+1]
 			f.Path, f.OldPath = fields[i+2], &from
@@ -691,20 +593,20 @@ func absent(raw string) *string {
 	return &raw
 }
 
-func changeType(code byte) string {
+func changeType(code byte) apigen.CommitFileChangeChangeType {
 	switch code {
 	case 'A':
-		return "ADDED"
+		return apigen.CommitFileChangeChangeTypeAdded
 	case 'D':
-		return "DELETED"
+		return apigen.CommitFileChangeChangeTypeDeleted
 	case 'R':
-		return "RENAMED"
+		return apigen.CommitFileChangeChangeTypeRenamed
 	case 'C':
-		return "COPIED"
+		return apigen.CommitFileChangeChangeTypeCopied
 	case 'T':
-		return "TYPE_CHANGED"
+		return apigen.CommitFileChangeChangeTypeTypeChanged
 	}
-	return "MODIFIED"
+	return apigen.CommitFileChangeChangeTypeModified
 }
 
 // fileDiff is the patch of path from base to commit. A patch over
@@ -723,7 +625,7 @@ func fileDiff(ctx context.Context, repo *gitrepo.Repo, base, commit, path, oldPa
 	if err != nil {
 		return fileDiffResponse{}, err
 	}
-	resp := fileDiffResponse{Path: path}
+	resp := fileDiffResponse{Path: path, ChangeType: apigen.CommitFileDiffChangeType{}, Diff: "", Truncated: false}
 	if over {
 		// The headers say what kind of change it is; read them alone.
 		head, err := repo.Run(ctx, nil, append([]string{"diff-tree", "--summary", "-M", "--no-commit-id", base, commit, "--"}, spec...)...)
@@ -734,43 +636,43 @@ func fileDiff(ctx context.Context, repo *gitrepo.Repo, base, commit, path, oldPa
 	} else {
 		resp.ChangeType, resp.Diff = patchChangeType(string(out)), string(out)
 	}
-	if oldPath != "" && (resp.ChangeType == "RENAMED" || resp.ChangeType == "COPIED") {
-		resp.OldPath = &oldPath
+	if oldPath != "" && (resp.ChangeType == apigen.CommitFileDiffChangeTypeRenamed || resp.ChangeType == apigen.CommitFileDiffChangeTypeCopied) {
+		resp.OldPath = oldPath
 	}
 	return resp, nil
 }
 
 // patchChangeType reads the change type off a patch's headers, as
 // qits-projects' changeTypeFromPatch does.
-func patchChangeType(diff string) string {
+func patchChangeType(diff string) apigen.CommitFileDiffChangeType {
 	switch {
 	case strings.TrimSpace(diff) == "":
-		return "MODIFIED"
+		return apigen.CommitFileDiffChangeTypeModified
 	case strings.Contains(diff, "new file mode"):
-		return "ADDED"
+		return apigen.CommitFileDiffChangeTypeAdded
 	case strings.Contains(diff, "deleted file mode"):
-		return "DELETED"
+		return apigen.CommitFileDiffChangeTypeDeleted
 	case strings.Contains(diff, "rename from "):
-		return "RENAMED"
+		return apigen.CommitFileDiffChangeTypeRenamed
 	case strings.Contains(diff, "copy from "):
-		return "COPIED"
+		return apigen.CommitFileDiffChangeTypeCopied
 	}
-	return "MODIFIED"
+	return apigen.CommitFileDiffChangeTypeModified
 }
 
 // summaryChangeType reads the change type off `diff-tree --summary`.
-func summaryChangeType(summary string) string {
+func summaryChangeType(summary string) apigen.CommitFileDiffChangeType {
 	switch {
 	case strings.Contains(summary, " create mode "):
-		return "ADDED"
+		return apigen.CommitFileDiffChangeTypeAdded
 	case strings.Contains(summary, " delete mode "):
-		return "DELETED"
+		return apigen.CommitFileDiffChangeTypeDeleted
 	case strings.Contains(summary, " rename "):
-		return "RENAMED"
+		return apigen.CommitFileDiffChangeTypeRenamed
 	case strings.Contains(summary, " copy "):
-		return "COPIED"
+		return apigen.CommitFileDiffChangeTypeCopied
 	}
-	return "MODIFIED"
+	return apigen.CommitFileDiffChangeTypeModified
 }
 
 // --- commit subjects ---
@@ -779,78 +681,46 @@ func summaryChangeType(summary string) string {
 // %s joins a paragraph's lines, and the check reads the first line only.
 const subjectFormat = "--format=%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ae%x1f%cI%x1f%B"
 
-type subjectCounts struct {
-	Total        int `json:"total"`
-	Merge        int `json:"merge"`
-	Bump         int `json:"bump"`
-	Release      int `json:"release"`
-	Platform     int `json:"platform"`
-	Subject      int `json:"subject"`
-	NonComplying int `json:"nonComplying"`
-}
-
-type nonComplyingCommit struct {
-	Hash        string `json:"hash"`
-	ShortHash   string `json:"shortHash"`
-	Subject     string `json:"subject"`
-	AuthorName  string `json:"authorName"`
-	AuthorEmail string `json:"authorEmail"`
-	Date        string `json:"date"`
-}
-
-type subjectsResponse struct {
-	RepositoryID string               `json:"repositoryId"`
-	Branch       string               `json:"branch"`
-	Limit        int                  `json:"limit"`
-	Counts       subjectCounts        `json:"counts"`
-	NonComplying []nonComplyingCommit `json:"nonComplying"`
-	QualifiedIDs []string             `json:"qualifiedIds"`
-}
-
 // commitSubjects counts how the newest limit commits of branch (default the
 // main branch) fit the commit-message forms the push check accepts, and
 // lists those that fit none.
-func (a *api) commitSubjects(w http.ResponseWriter, r *http.Request) {
+func (a *api) commitSubjects(ctx context.Context, call apigen.MeasureCommitSubjectsCall) (none apigen.MeasureCommitSubjectsAnswer, _ error) {
 	const what = "measure the commit subjects"
-	q := r.URL.Query()
-	branch := q.Get("branch")
+	branch := call.Branch()
 	if branch != "" && !server.ValidRev(branch) {
-		badRequest(w, "branch must match "+server.RevPattern)
-		return
+		return none, badRequest("branch must match " + server.RevPattern)
 	}
-	limit, ok := limitParam(w, q.Get("limit"), DefaultSubjects, MaxSubjects)
-	if !ok {
-		return
+	n, err := call.Limit()
+	limit, err := limitParam(n, err, DefaultSubjects, MaxSubjects)
+	if err != nil {
+		return none, err
 	}
-	repo := a.repository(w, r)
-	if repo == nil {
-		return
+	repo, err := a.repository(call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
 	if branch == "" {
 		main, err := a.mainBranch(ctx, repo)
 		if err != nil {
-			a.d.Fail(w, r, what, err)
-			return
+			return none, app.Fault(what, err)
 		}
 		branch = main
 	}
 	tip, found, err := repo.ResolveCommit(ctx, branch)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
 	if !found {
-		notFound(w, noSuchRev)
-		return
+		return none, notFound(noSuchRev)
 	}
 	out, err := repo.Run(ctx, nil, "log", subjectFormat, "-n", strconv.Itoa(limit), tip, "--")
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, app.Fault(what, err)
 	}
-	answer := subjectsResponse{RepositoryID: repo.ID, Branch: branch, Limit: limit,
-		NonComplying: []nonComplyingCommit{}, QualifiedIDs: []string{}}
+	var counts subjectCounts
+	answer := subjectsResponse{RepositoryID: repo.ID, Branch: branch, Limit: int32(limit),
+		NonComplying: []nonComplyingCommit{}, QualifiedIds: []string{},
+		Counts: counts}
 	seen := map[string]bool{}
 	for _, block := range strings.Split(string(out), "\x1e") {
 		if strings.TrimSpace(block) == "" {
@@ -877,7 +747,7 @@ func (a *api) commitSubjects(w http.ResponseWriter, r *http.Request) {
 			for _, id := range qualifiedIDs(subject) {
 				if !seen[id] {
 					seen[id] = true
-					answer.QualifiedIDs = append(answer.QualifiedIDs, id)
+					answer.QualifiedIds = append(answer.QualifiedIds, id)
 				}
 			}
 		default:
@@ -886,7 +756,7 @@ func (a *api) commitSubjects(w http.ResponseWriter, r *http.Request) {
 				Hash: f[0], ShortHash: f[1], Subject: subject, AuthorName: f[3], AuthorEmail: f[4], Date: f[5]})
 		}
 	}
-	send(w, http.StatusOK, answer)
+	return apigen.MeasureCommitSubjects200(answer), nil
 }
 
 var (

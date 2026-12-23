@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,7 +45,7 @@ func TestARefThatMovedUnderTheWriteIsRefused(t *testing.T) {
 	}
 	// Created only if absent: a second create is refused.
 	refused, err := h.moveRef(ctx, repo, addr, "refs/heads/x", "", b, "test")
-	if err != nil || refused == nil || refused.Error != "ref-moved" {
+	if err != nil || !isRefMoved(refused) {
 		t.Fatalf("second create: %v %v", refused, err)
 	}
 	// A stale expected value is refused and moves nothing.
@@ -216,7 +217,7 @@ func TestDecideMergedRefusesWhatIsNotAPureBump(t *testing.T) {
 }
 
 func TestTrailers(t *testing.T) {
-	v := []resolvedVersion{{"pom.xml", 5, "1.1.0", "1.0.1", "1.1.0"}}
+	v := []resolvedVersion{{Path: "pom.xml", Line: 5, Ours: "1.1.0", Theirs: "1.0.1", Chosen: "1.1.0"}}
 	for message, want := range map[string]string{
 		"fix: fold":                          "fix: fold\n\nResolved-Version: pom.xml:5 ours=1.1.0 theirs=1.0.1 -> 1.1.0\n",
 		"Subject\n\nRelease-Request: 17\n\n": "Subject\n\nRelease-Request: 17\nResolved-Version: pom.xml:5 ours=1.1.0 theirs=1.0.1 -> 1.1.0\n",
@@ -255,4 +256,9 @@ func TestRefNames(t *testing.T) {
 			t.Errorf("validPath(%q) != %v", path, want)
 		}
 	}
+}
+
+func isRefMoved(err error) bool {
+	var r *app.Refusal
+	return errors.As(err, &r) && r.Status == http.StatusConflict && r.Code == "ref-moved"
 }

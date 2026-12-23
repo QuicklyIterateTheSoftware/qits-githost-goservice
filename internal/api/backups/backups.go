@@ -11,19 +11,19 @@
 package backups
 
 import (
-	"encoding/json"
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 // RemoteLoginRoute is the sign-in terminal's websocket. qits-projects
@@ -43,15 +43,23 @@ type api struct {
 // qits:system (Require always admits it).
 func Register(mux app.Mux, d *app.Deps) {
 	a := &api{d: d, rows: &repositories.Rows{DB: d.DB, PublicURL: d.Config.PublicURL}}
-	admins := d.Auth.Require(access.AdminRole, access.AdminAgentRole)
-	deciders := d.Auth.Require(access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole)
-	readers := d.Auth.Require(access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole)
-	mux.Handle("POST /githost/api/repositories/{repoId}/backup-sync", admins(http.HandlerFunc(a.sync)))
-	mux.Handle("POST /githost/api/projects/{project}/repositories/backup-sync", admins(http.HandlerFunc(a.syncProject)))
-	mux.Handle("POST /githost/api/repositories/{repoId}/backup-reset", deciders(http.HandlerFunc(a.reset)))
-	mux.Handle("GET /githost/api/repositories/{repoId}/backup-resets", readers(http.HandlerFunc(a.resets)))
-	mux.Handle("GET /githost/api/repositories/{repoId}/sync-status", readers(http.HandlerFunc(a.status)))
-	mux.Handle(RemoteLoginRoute, admins(http.HandlerFunc(a.remoteLogin)))
+	apigen.RegisterRepositoryBackupResource(mux, a, d.Gate(roles), d.Failed)
+	mux.Handle(RemoteLoginRoute, d.Auth.Require(admins...)(http.HandlerFunc(a.remoteLogin)))
+}
+
+var (
+	admins   = []string{access.AdminRole, access.AdminAgentRole}
+	deciders = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole}
+	readers  = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole}
+)
+
+// roles are who may call the operations.
+var roles = map[apicall.Operation][]string{
+	apigen.OpBackupSyncRepository:          admins,
+	apigen.OpBackupSyncProjectRepositories: admins,
+	apigen.OpBackupResetRepository:         deciders,
+	apigen.OpListRepositoryBackupResets:    readers,
+	apigen.OpGetRepositorySyncStatus:       readers,
 }
 
 type errorBody struct {
@@ -59,190 +67,169 @@ type errorBody struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-func fail(w http.ResponseWriter, status int, code, detail string) {
-	app.JSON(w, status, errorBody{code, detail})
-}
-
-// row reads the {repoId} row, answering 400 or 404 itself.
-func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Repository, bool) {
-	id := r.PathValue("repoId")
+// row reads the {repoId} row.
+func (a *api) row(ctx context.Context, id string) (repositories.Repository, error) {
 	if !gitrepo.ValidID(id) {
-		fail(w, http.StatusBadRequest, "bad-request", "repoId must match "+gitrepo.IDPattern)
-		return repositories.Repository{}, false
+		return repositories.Repository{}, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	rep, err := a.rows.Get(r.Context(), id)
+	rep, err := a.rows.Get(ctx, id)
 	switch {
 	case errors.Is(err, repositories.ErrNotFound):
-		fail(w, http.StatusNotFound, "no-such-repository", "")
-		return rep, false
+		return rep, app.Refuse(http.StatusNotFound, "no-such-repository", "")
 	case err != nil:
-		a.d.Fail(w, r, "read a repository row", err)
-		return rep, false
+		return rep, app.Fault("read a repository row", err)
 	}
-	return rep, true
+	return rep, nil
 }
 
-// Scheduled is the answer to a backup-sync of one repository
-// (qits-projects' BackupSyncRequest.Response).
-type Scheduled struct {
-	RepositoryID string `json:"repositoryId"`
-	Scheduled    bool   `json:"scheduled"`
-}
-
-// ProjectScheduled is the answer to a backup-sync of a project
-// (qits-projects' BackupSyncProjectRequest.Response): how many
-// repositories with a twin were queued.
-type ProjectScheduled struct {
-	ProjectID string `json:"projectId"`
-	Scheduled int    `json:"scheduled"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	Scheduled        = apigen.BackupScheduled
+	ProjectScheduled = apigen.ProjectBackupScheduled
+	Resets           = apigen.RepositoryBackupResets
+)
 
 // sync queues a backup of the repository: 202, debounced, the outcome on
 // the row's lastBackup. A repository without a twin is accepted and does
 // nothing, as in qits-projects.
-func (a *api) sync(w http.ResponseWriter, r *http.Request) {
-	rep, ok := a.row(w, r)
-	if !ok {
-		return
+func (a *api) sync(ctx context.Context, call apigen.BackupSyncRepositoryCall) (none apigen.BackupSyncRepositoryAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
+	if err != nil {
+		return none, err
 	}
 	a.d.Backups.Schedule(rep.ID)
-	app.JSON(w, http.StatusAccepted, Scheduled{RepositoryID: rep.ID, Scheduled: true})
+	return apigen.BackupSyncRepository202(Scheduled{RepositoryID: rep.ID, Scheduled: true}), nil
 }
 
 // syncProject queues a backup of every repository of the project that has
 // a twin.
-func (a *api) syncProject(w http.ResponseWriter, r *http.Request) {
-	p, err := a.rows.Project(r.Context(), r.PathValue("project"))
+func (a *api) syncProject(ctx context.Context, call apigen.BackupSyncProjectRepositoriesCall) (none apigen.BackupSyncProjectRepositoriesAnswer, _ error) {
+	p, err := a.rows.Project(ctx, call.Project())
 	switch {
 	case errors.Is(err, repositories.ErrNoProject):
-		fail(w, http.StatusNotFound, "no-such-project", "")
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-project", "")
 	case err != nil:
-		a.d.Fail(w, r, "read a project", err)
-		return
+		return none, app.Fault("read a project", err)
 	}
-	ids, err := store.New(a.d.DB).ProjectRepositoriesWithBackupTwin(r.Context(), p.ID)
+	ids, err := store.New(a.d.DB).ProjectRepositoriesWithBackupTwin(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repositories with a backup twin", err)
-		return
+		return none, app.Fault("list a project's repositories with a backup twin", err)
 	}
 	for _, id := range ids {
 		a.d.Backups.Schedule(id)
 	}
-	app.JSON(w, http.StatusAccepted, ProjectScheduled{ProjectID: p.ID, Scheduled: len(ids)})
-}
-
-type resetBody struct {
-	Reason *string `json:"reason"`
+	return apigen.BackupSyncProjectRepositories202(ProjectScheduled{ProjectID: p.ID, Scheduled: int64(len(ids))}), nil
 }
 
 // reset pushes our main over the twin's (qits-projects' backupReset): only
 // a verified person, the project's own delivery desk, or the system.
-func (a *api) reset(w http.ResponseWriter, r *http.Request) {
-	rep, ok := a.row(w, r)
-	if !ok {
-		return
+func (a *api) reset(ctx context.Context, call apigen.BackupResetRepositoryCall) (none apigen.BackupResetRepositoryAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	actor, ok := a.decider(w, r)
-	if !ok {
-		return
+	actor, err := a.decider(ctx)
+	if err != nil {
+		return none, err
 	}
-	var body resetBody
-	if !decode(w, r, &body) {
-		return
+	reason, err := reasonOf(ctx, call)
+	if err != nil {
+		return none, err
 	}
-	reason := ""
-	if body.Reason != nil {
-		reason = *body.Reason
-	}
-	out, err := a.d.Backups.ResetTwin(r.Context(), rep.ID, reason, actor)
+	out, err := a.d.Backups.ResetTwin(ctx, rep.ID, reason, actor)
 	var refusal *backup.Refusal
 	switch {
 	case errors.As(err, &refusal):
-		fail(w, refusal.Status, refusal.Code, refusal.Detail)
+		return none, app.Refuse(refusal.Status, refusal.Code, refusal.Detail)
 	case err != nil:
-		a.d.Fail(w, r, "reset a backup twin", err)
-	default:
-		out.Repository = rep.Name
-		app.JSON(w, http.StatusOK, out)
+		return none, app.Fault("reset a backup twin", err)
 	}
+	reset, err := resetOf(out, rep.Name)
+	return apigen.BackupResetRepository200(reset), err
 }
 
 // decider is who decides a reset (qits-projects' PersonCheck.requireAdminOrDesk):
 // a verified person, else the system, else the platform's delivery desk, in
 // every project (qits-5058), named by its subject. Anyone else answers 403,
 // another project's desk too.
-func (a *api) decider(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := access.From(r.Context())
+func (a *api) decider(ctx context.Context) (string, error) {
+	id := access.From(ctx)
 	if name, ok := id.Person(); ok {
-		return name, true
+		return name, nil
 	}
 	if id.HasRole(access.MachineRole) {
-		return id.Name(), true
+		return id.Name(), nil
 	}
-	if id.DeskOf() == "" || !a.d.IsPlatformDesk(r.Context(), id) {
-		fail(w, http.StatusForbidden, "forbidden", "Only a person or the platform's delivery desk may make this decision, verified here:"+
+	if id.DeskOf() == "" || !a.d.IsPlatformDesk(ctx, id) {
+		return "", app.Refuse(http.StatusForbidden, "forbidden", "Only a person or the platform's delivery desk may make this decision, verified here:"+
 			" a person's qits CLI holding qits:admin, or the desk's own delivery token. Service clients, agents, CI, workstation"+
 			" tokens and another project's desk do not count.")
-		return "", false
 	}
-	return id.Subject(), true
+	return id.Subject(), nil
 }
 
-// decode reads an optional JSON object body of at most maxBody bytes into
-// v; it answers 400 itself and reports false when it cannot.
-func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+// reasonOf is the reason in the body, which may be missing.
+func reasonOf(ctx context.Context, call apigen.BackupResetRepositoryCall) (string, error) {
+	b := app.Read(ctx, call.Body, maxBody)
+	switch {
+	case b.Unread != nil:
+		return "", app.BadRequest(fmt.Sprintf("the body could not be read (at most %d bytes): %v", maxBody, b.Unread))
+	case b.First == 0, b.First == 'n' && b.Err == nil: // none, or null
+		return "", nil
+	case b.First != '{':
+		return "", app.BadRequest("the body must be a JSON object")
+	case b.Err != nil:
+		return "", app.BadRequest("the body is not valid JSON: " + b.Err.Error())
+	}
+	return b.Value.Reason, nil
+}
+
+func resetOf(r backup.Reset, repository *string) (apigen.RepositoryBackupReset, error) {
+	kind, err := apigen.ParseRepositoryBackupResetKind(r.Kind)
 	if err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", fmt.Sprintf("the body could not be read (at most %d bytes): %v", maxBody, err))
-		return false
+		return apigen.RepositoryBackupReset{}, app.Fault("answer a backup reset", err)
 	}
-	t := strings.TrimSpace(string(raw))
-	if t == "" || t == "null" {
-		return true
-	}
-	if t[0] != '{' {
-		fail(w, http.StatusBadRequest, "bad-request", "the body must be a JSON object")
-		return false
-	}
-	if err := json.Unmarshal(raw, v); err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "the body is not valid JSON: "+err.Error())
-		return false
-	}
-	return true
+	return apigen.RepositoryBackupReset{RepositoryID: r.RepositoryID, Repository: repository, Kind: kind, TwinShaBefore: r.TwinShaBefore,
+		PushedSha: r.PushedSha, DecidedBy: r.DecidedBy, DecidedAt: app.Instant(&r.DecidedAt), Reason: r.Reason}, nil
 }
 
-// Resets is the answer of backup-resets (qits-projects'
-// ListBackupResetsRequest.Response).
-type Resets struct {
-	Resets []backup.Reset `json:"resets"`
-}
-
-func (a *api) resets(w http.ResponseWriter, r *http.Request) {
-	rep, ok := a.row(w, r)
-	if !ok {
-		return
-	}
-	list, err := a.d.Backups.Resets(r.Context(), rep.ID)
+func (a *api) resets(ctx context.Context, call apigen.ListRepositoryBackupResetsCall) (none apigen.ListRepositoryBackupResetsAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
 	if err != nil {
-		a.d.Fail(w, r, "list a repository's backup resets", err)
-		return
+		return none, err
 	}
-	for i := range list {
-		list[i].Repository = rep.Name
+	list, err := a.d.Backups.Resets(ctx, rep.ID)
+	if err != nil {
+		return none, app.Fault("list a repository's backup resets", err)
 	}
-	app.JSON(w, http.StatusOK, Resets{Resets: list})
+	out := Resets{Resets: []apigen.RepositoryBackupReset{}}
+	for _, r := range list {
+		reset, err := resetOf(r, rep.Name)
+		if err != nil {
+			return none, err
+		}
+		out.Resets = append(out.Resets, reset)
+	}
+	return apigen.ListRepositoryBackupResets200(out), nil
 }
 
-func (a *api) status(w http.ResponseWriter, r *http.Request) {
-	rep, ok := a.row(w, r)
-	if !ok {
-		return
-	}
-	st, err := a.d.Backups.SyncStatus(r.Context(), rep.ID)
+func (a *api) status(ctx context.Context, call apigen.GetRepositorySyncStatusCall) (none apigen.GetRepositorySyncStatusAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
 	if err != nil {
-		a.d.Fail(w, r, "read a repository's sync status", err)
-		return
+		return none, err
 	}
-	app.JSON(w, http.StatusOK, st)
+	st, err := a.d.Backups.SyncStatus(ctx, rep.ID)
+	if err != nil {
+		return none, app.Fault("read a repository's sync status", err)
+	}
+	return apigen.GetRepositorySyncStatus200(apigen.SyncStatus{Branch: st.Branch, RemoteReachable: st.RemoteReachable, RemoteExists: st.RemoteExists,
+		Ahead: count(st.Ahead), Behind: count(st.Behind)}), nil
+}
+
+func count(n *int) *int64 {
+	if n == nil {
+		return nil
+	}
+	v := int64(*n)
+	return &v
 }

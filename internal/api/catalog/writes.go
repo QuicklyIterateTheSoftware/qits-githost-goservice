@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -15,14 +16,13 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
-// free answers 400 reserved-name and reports false for a name the
+// free refuses as reserved-name a name the
 // wrapper or the agent configuration holds by right in the project of slug.
-func (a *api) free(w http.ResponseWriter, slug, name string) bool {
+func free(slug, name string) error {
 	if why := repositories.ReservedName(slug, name); why != "" {
-		fail(w, http.StatusBadRequest, "reserved-name", why)
-		return false
+		return app.Refuse(http.StatusBadRequest, "reserved-name", why)
 	}
-	return true
+	return nil
 }
 
 // mainBranch is the branch a new repository starts with.
@@ -31,95 +31,88 @@ const mainBranch = "main"
 const nameRule = "1 to 64 letters, digits and dashes, starting with a letter or a digit"
 
 // archetype checks a stated archetype: one of the kinds, and one a
-// component of a project may be, in any case, and writes it in capitals. It
-// answers 400 itself.
-func archetype(w http.ResponseWriter, a *string) bool {
+// component of a project may be, in any case, and writes it in capitals.
+func archetype(a *string) error {
 	if a == nil {
-		return true
+		return nil
 	}
 	*a = strings.ToUpper(strings.TrimSpace(*a))
 	switch {
 	case !repositories.ValidArchetype(*a):
-		badRequest(w, "archetype must be null or one of "+strings.Join(repositories.Archetypes, ", "))
+		return app.BadRequest("archetype must be null or one of " + strings.Join(repositories.Archetypes, ", "))
 	case !repositories.Member(a):
-		badRequest(w, "Archetype "+*a+" is not a component of a project, so a repository cannot be created or adopted with it.")
-	default:
-		return true
+		return app.BadRequest("Archetype " + *a + " is not a component of a project, so a repository cannot be created or adopted with it.")
 	}
-	return false
+	return nil
 }
 
-type createBody struct {
-	URL       *string `json:"url"`
-	Name      *string `json:"name"`
-	Archetype *string `json:"archetype"`
-	Component *string `json:"component"`
-}
-
-type createResponse struct {
-	Repository  repositories.Repository `json:"repository"`
-	ProjectID   string                  `json:"projectId"`
-	WrapperPath string                  `json:"wrapperPath"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	createResponse = apigen.ProjectRepositoryCreated
+	adoptResponse  = apigen.ProjectRepositoryAdopted
+	renameResponse = apigen.ProjectRepositoryRenamed
+	deleteResponse = apigen.ProjectRepositoryDeleted
+)
 
 // create makes a blank repository in the project: a bare seeded with the
 // repository template, its row with a short slug, and its entry in the
 // wrapper at components/<component>/<name>, pinned to the seed commit. When
 // the wrapper commit fails, the bare and the row go again.
-func (a *api) create(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	var body createBody
-	if !decode(w, r, &body) {
-		return
+func (a *api) create(ctx context.Context, call apigen.CreateProjectRepositoryCall) (none apigen.CreateProjectRepositoryAnswer, _ error) {
+	body, err := app.Object(ctx, call.Body, maxBody, unread)
+	if err != nil {
+		return none, err
+	}
+	kind, err := app.AnyCase(body.Archetype, "createBody", "archetype")
+	if err != nil {
+		return none, err
 	}
 	if body.URL != nil && strings.TrimSpace(*body.URL) != "" {
-		badRequest(w, "This host creates blank repositories only: give 'name' and no 'url'.")
-		return
+		return none, app.BadRequest("This host creates blank repositories only: give 'name' and no 'url'.")
 	}
-	if body.Name == nil || !wrapper.Segment(strings.TrimSpace(*body.Name)) {
-		badRequest(w, "name must be "+nameRule+": it is what ../<name>.git resolves to")
-		return
+	if !wrapper.Segment(strings.TrimSpace(body.Name)) {
+		return none, app.BadRequest("name must be " + nameRule + ": it is what ../<name>.git resolves to")
 	}
-	name := strings.TrimSpace(*body.Name)
+	name := strings.TrimSpace(body.Name)
 	component := name
 	if body.Component != nil && strings.TrimSpace(*body.Component) != "" {
 		component = strings.TrimSpace(*body.Component)
 	}
 	if !wrapper.Segment(component) {
-		badRequest(w, "component must be "+nameRule)
-		return
+		return none, app.BadRequest("component must be " + nameRule)
 	}
-	if !archetype(w, body.Archetype) {
-		return
+	if err := archetype(kind); err != nil {
+		return none, err
 	}
-	p, ok := a.project(w, r)
-	if !ok || !a.desk(w, r, p.ID) || !a.free(w, p.Slug, name) {
-		return
+	p, err := a.project(ctx, call.Project())
+	if err != nil {
+		return none, err
+	}
+	if err := a.desk(ctx, p.ID); err != nil {
+		return none, err
+	}
+	if err := free(p.Slug, name); err != nil {
+		return none, err
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return
+		return none, app.Fault("list a project's repository rows", err)
 	}
-	c, ok := a.readCatalog(w, r, rows)
-	if !ok {
-		return
+	c, err := a.readCatalog(ctx, rows)
+	if err != nil {
+		return none, err
 	}
 	if c.wrapperRow == nil {
-		badRequest(w, "The project has no wrapper repository on this host, so there is nothing to add a component to.")
-		return
+		return none, app.BadRequest("The project has no wrapper repository on this host, so there is nothing to add a component to.")
 	}
 	dir := wrapper.ComponentDir(component)
 	if _, err := wrapper.Add(c.content, name, dir); err != nil {
-		a.commitFailed(w, r, err)
-		return
+		return none, commitFailed(err)
 	}
 	if _, held, err := a.d.Names.Resolve(ctx, p.ID, name); err != nil {
-		a.d.Fail(w, r, "resolve a repository name", err)
-		return
+		return none, app.Fault("resolve a repository name", err)
 	} else if held {
-		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
-		return
+		return none, app.Refuse(http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
 	}
 	twin := ""
 	if c.wrapperRow.BackupURL != nil {
@@ -128,16 +121,14 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	}
 	if twin != "" {
 		if err := a.twins.Admit(ctx, p.ID, twin, name); err != nil {
-			fail(w, http.StatusBadRequest, "backup-twin-refused", err.Error())
-			return
+			return none, app.Refuse(http.StatusBadRequest, "backup-twin-refused", err.Error())
 		}
 	}
 
 	id := repositories.NewID()
 	repo, err := a.d.Repos.Create(ctx, id, mainBranch)
 	if err != nil {
-		a.d.Fail(w, r, "create a bare repository", err)
-		return
+		return none, app.Fault("create a bare repository", err)
 	}
 	undo := func() {
 		if _, err := a.d.Repos.Delete(id); err != nil {
@@ -147,23 +138,20 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	seed, err := a.writer.Seed(ctx, repo, events.Address{RepoID: id, ProjectID: p.ID, RepoName: name}, mainBranch, wrapper.Template(wrapper.RepositoryTemplate), wrapper.SeedMessage)
 	if err != nil {
 		undo()
-		a.d.Fail(w, r, "seed a repository", err)
-		return
+		return none, app.Fault("seed a repository", err)
 	}
 	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: &name, MainBranch: ptr(mainBranch),
-		Archetype: body.Archetype, Component: &component}
+		Archetype: kind, Component: &component}
 	if twin != "" {
 		in.BackupURL = &twin
 	}
 	switch err := a.rows.Create(ctx, id, in); {
 	case errors.Is(err, repositories.ErrNameTaken):
 		undo()
-		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
-		return
+		return none, app.Refuse(http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
 	case err != nil:
 		undo()
-		a.d.Fail(w, r, "write a repository row", err)
-		return
+		return none, app.Fault("write a repository row", err)
 	}
 	path := dir + "/" + name
 	_, _, err = a.writer.Commit(ctx, c.repo, a.address(*c.wrapperRow), c.branch, wrapper.Change{
@@ -174,15 +162,17 @@ func (a *api) create(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.forget(ctx, id)
 		undo()
-		a.commitFailed(w, r, err)
-		return
+		return none, commitFailed(err)
 	}
 	rep, err := a.rows.Get(ctx, id)
 	if err != nil {
-		a.d.Fail(w, r, "read a repository row", err)
-		return
+		return none, app.Fault("read a repository row", err)
 	}
-	app.JSON(w, http.StatusOK, createResponse{rep, p.ID, path})
+	row, err := one(rep)
+	if err != nil {
+		return none, err
+	}
+	return apigen.CreateProjectRepository200(createResponse{Repository: row, ProjectID: p.ID, WrapperPath: path}), nil
 }
 
 // forget removes a row and its names, for a write that did not go through.
@@ -208,93 +198,79 @@ func (a *api) address(r repositories.Repository) events.Address {
 	return addr
 }
 
-type adoptBody struct {
-	RepositoryID *string `json:"repositoryId"`
-	Name         *string `json:"name"`
-	URL          *string `json:"url"`
-	Archetype    *string `json:"archetype"`
-}
-
-type adoptResponse struct {
-	Repository repositories.Repository `json:"repository"`
-	ProjectID  string                  `json:"projectId"`
-}
-
 // adopt registers a repository this host already holds as a component of
 // the project, under name. A row already at the id answers as it stands.
 // The wrapper is not written: an adopted repository is already one of its
 // entries.
-func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	var body adoptBody
-	if !decode(w, r, &body) {
-		return
+func (a *api) adopt(ctx context.Context, call apigen.AdoptProjectRepositoryCall) (none apigen.AdoptProjectRepositoryAnswer, _ error) {
+	body, err := app.Object(ctx, call.Body, maxBody, unread)
+	if err != nil {
+		return none, err
 	}
 	switch {
-	case body.RepositoryID == nil || !gitrepo.ValidID(*body.RepositoryID):
-		badRequest(w, "repositoryId must match "+gitrepo.IDPattern)
-		return
-	case body.Name == nil || !wrapper.Segment(*body.Name):
-		badRequest(w, "name must be "+nameRule)
-		return
+	case !gitrepo.ValidID(body.RepositoryID):
+		return none, app.BadRequest("repositoryId must match " + gitrepo.IDPattern)
+	case !wrapper.Segment(body.Name):
+		return none, app.BadRequest("name must be " + nameRule)
 	case body.URL != nil && strings.TrimSpace(*body.URL) != "" && !wrapper.SafeURL(*body.URL):
-		badRequest(w, "url is not a url git may be given")
-		return
-	case !archetype(w, body.Archetype):
-		return
+		return none, app.BadRequest("url is not a url git may be given")
 	}
-	p, ok := a.project(w, r)
-	if !ok || !a.free(w, p.Slug, *body.Name) {
-		return
+	if err := archetype(body.Archetype); err != nil {
+		return none, err
 	}
-	backupURL, ok := a.adoptBackupURL(w, r, p.ID, body.URL)
-	if !ok {
-		return
+	p, err := a.project(ctx, call.Project())
+	if err != nil {
+		return none, err
+	}
+	if err := free(p.Slug, body.Name); err != nil {
+		return none, err
+	}
+	backupURL, err := a.adoptBackupURL(ctx, p.ID, body.URL)
+	if err != nil {
+		return none, err
 	}
 	if backupURL != "" {
-		if err := a.twins.Admit(ctx, p.ID, backupURL, *body.Name); err != nil {
-			fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
-			return
+		if err := a.twins.Admit(ctx, p.ID, backupURL, body.Name); err != nil {
+			return none, app.Refuse(http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
 		}
 	}
-	id := *body.RepositoryID
-	answer := func() {
+	id := body.RepositoryID
+	answer := func() (none apigen.AdoptProjectRepositoryAnswer, _ error) {
 		rep, err := a.rows.Get(ctx, id)
 		if err != nil {
-			a.d.Fail(w, r, "read a repository row", err)
-			return
+			return none, app.Fault("read a repository row", err)
 		}
-		app.JSON(w, http.StatusOK, adoptResponse{rep, p.ID})
+		row, err := one(rep)
+		if err != nil {
+			return none, err
+		}
+		return apigen.AdoptProjectRepository200(adoptResponse{Repository: row, ProjectID: p.ID}), nil
 	}
+
 	if _, err := a.rows.Get(ctx, id); err == nil {
-		answer()
-		return
+		return answer()
 	} else if !errors.Is(err, repositories.ErrNotFound) {
-		a.d.Fail(w, r, "read a repository row", err)
-		return
+		return none, app.Fault("read a repository row", err)
 	}
-	repo := a.bare(w, r, id, "This host holds no repository "+id+"; nothing to adopt.")
-	if repo == nil {
-		return
+	repo, err := a.bare(id, "This host holds no repository "+id+"; nothing to adopt.")
+	if err != nil {
+		return none, err
 	}
 	head, err := repo.DefaultBranch(ctx)
 	if err != nil {
-		a.d.Fail(w, r, "read a repository's default branch", err)
-		return
+		return none, app.Fault("read a repository's default branch", err)
 	}
-	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: body.Name, MainBranch: &head, Archetype: body.Archetype}
+	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: &body.Name, MainBranch: &head, Archetype: body.Archetype}
 	if backupURL != "" {
 		in.BackupURL = &backupURL
 	}
 	switch err := a.rows.Create(ctx, id, in); {
 	case errors.Is(err, repositories.ErrNameTaken):
-		fail(w, http.StatusConflict, "name-taken", "The name '"+*body.Name+"' already addresses another repository in this project.")
-		return
+		return none, app.Refuse(http.StatusConflict, "name-taken", "The name '"+body.Name+"' already addresses another repository in this project.")
 	case err != nil && !errors.Is(err, repositories.ErrExists):
-		a.d.Fail(w, r, "write a repository row", err)
-		return
+		return none, app.Fault("write a repository row", err)
 	}
-	answer()
+	return answer()
 }
 
 // adoptBackupURL is the backup url an adopt request may store: none for a
@@ -302,14 +278,13 @@ func (a *api) adopt(w http.ResponseWriter, r *http.Request) {
 // Anything else answers 400 backup-url-refused, so a caller cannot point a
 // repository's backup at a host of its choice. The caller then asks the
 // backup twin check (Twins) before it stores the url.
-func (a *api) adoptBackupURL(w http.ResponseWriter, r *http.Request, projectID string, u *string) (string, bool) {
+func (a *api) adoptBackupURL(ctx context.Context, projectID string, u *string) (string, error) {
 	if u == nil || strings.TrimSpace(*u) == "" {
-		return "", true
+		return "", nil
 	}
-	rows, err := a.rows.ListProject(r.Context(), projectID)
+	rows, err := a.rows.ListProject(ctx, projectID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return "", false
+		return "", app.Fault("list a project's repository rows", err)
 	}
 	wrapperURL := ""
 	if wr := wrapper.WrapperOf(rows); wr != nil && wr.BackupURL != nil {
@@ -318,26 +293,13 @@ func (a *api) adoptBackupURL(w http.ResponseWriter, r *http.Request, projectID s
 	target, warning, err := wrapper.BackupTarget(wrapperURL, *u)
 	switch {
 	case err != nil:
-		fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
-		return "", false
+		return "", app.Refuse(http.StatusBadRequest, "backup-url-refused", "url refused: "+err.Error())
 	case target == "" && warning != "":
-		fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: "+warning)
-		return "", false
+		return "", app.Refuse(http.StatusBadRequest, "backup-url-refused", "url refused: "+warning)
 	case target == "":
-		fail(w, http.StatusBadRequest, "backup-url-refused", "url refused: the url is relative and the wrapper has no backup url to fold it against.")
-		return "", false
+		return "", app.Refuse(http.StatusBadRequest, "backup-url-refused", "url refused: the url is relative and the wrapper has no backup url to fold it against.")
 	}
-	return target, true
-}
-
-type renameBody struct {
-	Name *string `json:"name"`
-}
-
-type renameResponse struct {
-	Repository   repositories.Repository `json:"repository"`
-	PreviousName *string                 `json:"previousName"`
-	Changed      bool                    `json:"changed"`
+	return target, nil
 }
 
 // RenamedEvent is qits-projects' event for a rename.
@@ -368,65 +330,58 @@ type deletedPayload struct {
 // rename gives a repository a new name: it answers to that name alone, its
 // wrapper entry and path follow it in one commit, and RepositoryRenamed
 // goes out. The wrapper repository itself is refused.
-func (a *api) rename(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	rep, ok := a.row(w, r)
-	if !ok || !a.desk(w, r, rep.ProjectID) {
-		return
+func (a *api) rename(ctx context.Context, call apigen.RenameProjectRepositoryCall) (none apigen.RenameProjectRepositoryAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
+	if err != nil {
+		return none, err
 	}
-	var body renameBody
-	if !decode(w, r, &body) {
-		return
+	if err := a.desk(ctx, rep.ProjectID); err != nil {
+		return none, err
 	}
-	if body.Name == nil || !wrapper.Segment(strings.TrimSpace(*body.Name)) {
-		badRequest(w, "name must be "+nameRule)
-		return
+	body, err := app.Object(ctx, call.Body, maxBody, unread)
+	if err != nil {
+		return none, err
 	}
-	name := strings.TrimSpace(*body.Name)
+	if !wrapper.Segment(strings.TrimSpace(body.Name)) {
+		return none, app.BadRequest("name must be " + nameRule)
+	}
+	name := strings.TrimSpace(body.Name)
 	if same(rep.Archetype, ptr(repositories.WrapperArchetype)) {
-		badRequest(w, "This is the project's wrapper repository, whose name comes from the project's slug; rename the project instead.")
-		return
+		return none, app.BadRequest("This is the project's wrapper repository, whose name comes from the project's slug; rename the project instead.")
 	}
 	if same(rep.Archetype, ptr(repositories.AgentConfigArchetype)) {
-		badRequest(w, "This is the project's agent configuration repository, which keeps the name "+repositories.AgentConfigName+".")
-		return
+		return none, app.BadRequest("This is the project's agent configuration repository, which keeps the name " + repositories.AgentConfigName + ".")
 	}
-	if slug := rep.ProjectSlug; !a.free(w, show(slug), name) {
-		return
+	if err := free(show(rep.ProjectSlug), name); err != nil {
+		return none, err
 	}
 	rows, err := a.rows.ListProject(ctx, rep.ProjectID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return
+		return none, app.Fault("list a project's repository rows", err)
 	}
-	c, ok := a.readCatalog(w, r, rows)
-	if !ok {
-		return
+	c, err := a.readCatalog(ctx, rows)
+	if err != nil {
+		return none, err
 	}
 	entry, declared := c.declaring(rep)
 	dir := wrapper.Dir(entry.Path)
 	moves := declared && entry.Name != name
 	if moves {
 		if !wrapper.SafePath(entry.Path) {
-			fail(w, http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper entry's path '"+entry.Path+"' is not a path this host writes.")
-			return
+			return none, app.Refuse(http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper entry's path '"+entry.Path+"' is not a path this host writes.")
 		}
 		if _, err := wrapper.Rename(c.content, entry.Name, name, dir); err != nil {
-			a.commitFailed(w, r, err)
-			return
+			return none, commitFailed(err)
 		}
 	}
 	renamed, err := a.rows.Rename(ctx, rep.ID, name)
 	switch {
 	case errors.Is(err, repositories.ErrNameTaken):
-		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses another repository in this project.")
-		return
+		return none, app.Refuse(http.StatusConflict, "name-taken", "The name '"+name+"' already addresses another repository in this project.")
 	case errors.Is(err, repositories.ErrNoProject):
-		fail(w, http.StatusNotFound, "no-such-project", "")
-		return
+		return none, app.Refuse(http.StatusNotFound, "no-such-project", "")
 	case err != nil:
-		a.d.Fail(w, r, "rename a repository", err)
-		return
+		return none, app.Fault("rename a repository", err)
 	}
 	if renamed.Changed && moves {
 		if err := a.moveEntry(ctx, c, entry, name, dir); err != nil {
@@ -436,8 +391,7 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 			if rerr := a.rows.Restore(undo, rep.ID, renamed); rerr != nil {
 				a.d.Log.Error("could not put back the names of a rename that failed", "repository", rep.ID, "error", rerr)
 			}
-			a.commitFailed(w, r, err)
-			return
+			return none, commitFailed(err)
 		}
 	}
 	if renamed.Changed {
@@ -445,10 +399,13 @@ func (a *api) rename(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := a.rows.Get(ctx, rep.ID)
 	if err != nil {
-		a.d.Fail(w, r, "read a repository row", err)
-		return
+		return none, app.Fault("read a repository row", err)
 	}
-	app.JSON(w, http.StatusOK, renameResponse{out, renamed.Previous, renamed.Changed})
+	row, err := one(out)
+	if err != nil {
+		return none, err
+	}
+	return apigen.RenameProjectRepository200(renameResponse{Repository: row, PreviousName: renamed.Previous, Changed: renamed.Changed}), nil
 }
 
 // moveEntry renames the wrapper's entry and moves its gitlink to the new
@@ -495,56 +452,45 @@ func (a *api) announceRename(ctx context.Context, rep repositories.Repository, p
 	}
 }
 
-type mainBranchBody struct {
-	Branch *string `json:"branch"`
-}
-
-type oneResponse struct {
-	Repository repositories.Repository `json:"repository"`
-}
-
 // setMainBranch sets the branch a repository's main is; it must exist.
-func (a *api) setMainBranch(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	rep, ok := a.row(w, r)
-	if !ok || !a.desk(w, r, rep.ProjectID) {
-		return
-	}
-	var body mainBranchBody
-	if !decode(w, r, &body) {
-		return
-	}
-	if body.Branch == nil || !gitrepo.BranchName(*body.Branch) {
-		badRequest(w, "branch must be a branch name")
-		return
-	}
-	repo := a.bare(w, r, rep.ID, "This host holds no repository "+rep.ID+".")
-	if repo == nil {
-		return
-	}
-	tip, err := wrapper.Tip(ctx, repo, *body.Branch)
+func (a *api) setMainBranch(ctx context.Context, call apigen.SetProjectRepositoryMainBranchCall) (none apigen.SetProjectRepositoryMainBranchAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
 	if err != nil {
-		a.d.Fail(w, r, "read a branch", err)
-		return
+		return none, err
+	}
+	if err := a.desk(ctx, rep.ProjectID); err != nil {
+		return none, err
+	}
+	body, err := app.Object(ctx, call.Body, maxBody, unread)
+	if err != nil {
+		return none, err
+	}
+	if !gitrepo.BranchName(body.Branch) {
+		return none, app.BadRequest("branch must be a branch name")
+	}
+	repo, err := a.bare(rep.ID, "This host holds no repository "+rep.ID+".")
+	if err != nil {
+		return none, err
+	}
+	tip, err := wrapper.Tip(ctx, repo, body.Branch)
+	if err != nil {
+		return none, app.Fault("read a branch", err)
 	}
 	if tip == "" {
-		fail(w, http.StatusBadRequest, "unknown-branch", "Unknown branch: "+*body.Branch)
-		return
+		return none, app.Refuse(http.StatusBadRequest, "unknown-branch", "Unknown branch: "+body.Branch)
 	}
-	if err := a.rows.SetMainBranch(ctx, rep.ID, *body.Branch); err != nil {
-		a.d.Fail(w, r, "set a main branch", err)
-		return
+	if err := a.rows.SetMainBranch(ctx, rep.ID, body.Branch); err != nil {
+		return none, app.Fault("set a main branch", err)
 	}
 	out, err := a.rows.Get(ctx, rep.ID)
 	if err != nil {
-		a.d.Fail(w, r, "read a repository row", err)
-		return
+		return none, app.Fault("read a repository row", err)
 	}
-	app.JSON(w, http.StatusOK, oneResponse{out})
-}
-
-type deleteResponse struct {
-	Success bool `json:"success"`
+	row, err := one(out)
+	if err != nil {
+		return none, err
+	}
+	return apigen.SetProjectRepositoryMainBranch200(apigen.RepositoryRowAnswer{Repository: row}), nil
 }
 
 // delete removes a repository: its row, its names and its bare, as DELETE
@@ -558,51 +504,44 @@ type deleteResponse struct {
 // removeFromWrapper=true asks to take its entry out of the wrapper first,
 // in a commit of its own. The wrapper itself is refused. The project
 // teardown (deleteAll) is not bound by the history rule.
-func (a *api) delete(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	rep, ok := a.row(w, r)
-	if !ok {
-		return
+func (a *api) delete(ctx context.Context, call apigen.DeleteProjectRepositoryCall) (none apigen.DeleteProjectRepositoryAnswer, _ error) {
+	rep, err := a.row(ctx, call.RepoID())
+	if err != nil {
+		return none, err
 	}
 	if same(rep.Archetype, ptr(repositories.WrapperArchetype)) {
-		badRequest(w, "This is the project's wrapper repository, the project root; it goes with the project, not on its own.")
-		return
+		return none, app.BadRequest("This is the project's wrapper repository, the project root; it goes with the project, not on its own.")
 	}
 	if !rep.Archived {
 		history, err := a.hasHistory(ctx, rep.ID)
 		if err != nil {
-			a.d.Fail(w, r, "read a repository's refs", err)
-			return
+			return none, app.Fault("read a repository's refs", err)
 		}
 		if history {
 			name := rep.ID
 			if rep.Name != nil && *rep.Name != "" {
 				name = *rep.Name
 			}
-			fail(w, http.StatusConflict, "archive-first", name+" has history. Retire it with archive (qits repositories archive --repository "+
+			return none, app.Refuse(http.StatusConflict, "archive-first", name+" has history. Retire it with archive (qits repositories archive --repository "+
 				name+"), which keeps it readable as archived_"+name+"; delete removes only an archived repository or one with no history.")
-			return
 		}
 	}
 	if repositories.Member(rep.Archetype) {
 		rows, err := a.rows.ListProject(ctx, rep.ProjectID)
 		if err != nil {
-			a.d.Fail(w, r, "list a project's repository rows", err)
-			return
+			return none, app.Fault("list a project's repository rows", err)
 		}
-		c, ok := a.readCatalog(w, r, rows)
-		if !ok {
-			return
+		c, err := a.readCatalog(ctx, rows)
+		if err != nil {
+			return none, err
 		}
 		if entry, declared := c.declaring(rep); declared {
-			if r.URL.Query().Get("removeFromWrapper") != "true" {
-				fail(w, http.StatusConflict, "still-declared", "The wrapper still declares this repository at '"+entry.Path+
+			if remove, err := call.RemoveFromWrapper(); err != nil || remove == nil || !*remove {
+				return none, app.Refuse(http.StatusConflict, "still-declared", "The wrapper still declares this repository at '"+entry.Path+
 					"'. Remove its entry from the wrapper first, or ask with removeFromWrapper=true.")
-				return
 			}
 			if !wrapper.SafePath(entry.Path) {
-				fail(w, http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper entry's path '"+entry.Path+"' is not a path this host writes.")
-				return
+				return none, app.Refuse(http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper entry's path '"+entry.Path+"' is not a path this host writes.")
 			}
 			_, _, err := a.writer.Commit(ctx, c.repo, a.address(*c.wrapperRow), c.branch, wrapper.Change{
 				Amend:    func(content string) (string, error) { return wrapper.Remove(content, entry.Name) },
@@ -610,25 +549,21 @@ func (a *api) delete(w http.ResponseWriter, r *http.Request) {
 				Message:  "chore(platform): remove " + entry.Path + " from the project",
 			})
 			if err != nil {
-				a.commitFailed(w, r, err)
-				return
+				return none, commitFailed(err)
 			}
 		}
 	}
 	if _, err := a.d.Repos.Delete(rep.ID); err != nil {
-		a.d.Fail(w, r, "delete a bare repository", err)
-		return
+		return none, app.Fault("delete a bare repository", err)
 	}
 	if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
-		a.d.Fail(w, r, "forget a repository's names", err)
-		return
+		return none, app.Fault("forget a repository's names", err)
 	}
 	if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
-		a.d.Fail(w, r, "delete a repository row", err)
-		return
+		return none, app.Fault("delete a repository row", err)
 	}
 	a.announceDeleted(ctx, rep)
-	app.JSON(w, http.StatusOK, deleteResponse{true})
+	return apigen.DeleteProjectRepository200(deleteResponse{Success: true}), nil
 }
 
 // hasHistory reports whether repository id's bare holds at least one ref.

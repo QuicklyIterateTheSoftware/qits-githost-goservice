@@ -1,11 +1,14 @@
 package browse
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
@@ -36,44 +39,36 @@ const rawCSP = "default-src 'none'; sandbox"
 // commitSHA is a full commit sha: an answer at one never changes.
 var commitSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
-type treeResponse struct {
-	Rev       string   `json:"rev"`
-	CommitSHA string   `json:"commitSha"`
-	Paths     []string `json:"paths"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	treeResponse = apigen.RepositoryTree
+	fileResponse = apigen.RepositoryFile
+)
 
 // tree answers every file path at a rev in one read, in git's tree order.
 // Directories are implied by the paths. A submodule gitlink is left out: it
 // has nothing to show here.
-func (a *api) tree(w http.ResponseWriter, r *http.Request) {
+func (a *api) tree(ctx context.Context, call apigen.GetRepositoryTreeCall) (none apigen.GetRepositoryTreeAnswer, _ error) {
 	const what = "list the tree"
-	o := a.open(w, r, what)
-	if o == nil {
-		return
-	}
-	commit := a.commit(w, r, o, what)
-	if commit == "" {
-		return
-	}
-	entries, err := o.repo.List(r.Context(), commit, true)
+	o, err := a.open(ctx, call.RepoID(), call.Rev(), what)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, err
 	}
-	out := treeResponse{Rev: o.rev, CommitSHA: commit, Paths: []string{}}
+	commit, err := a.commit(ctx, o, what)
+	if err != nil {
+		return none, err
+	}
+	entries, err := o.repo.List(ctx, commit, true)
+	if err != nil {
+		return none, app.Fault(what, err)
+	}
+	out := treeResponse{Rev: o.rev, CommitSha: commit, Paths: []string{}}
 	for _, e := range entries {
 		if e.Type != "commit" {
 			out.Paths = append(out.Paths, e.Path)
 		}
 	}
-	send(w, http.StatusOK, out)
-}
-
-type fileResponse struct {
-	Path    string  `json:"path"`
-	Binary  bool    `json:"binary"`
-	Size    int64   `json:"size"`
-	Content *string `json:"content,omitempty"`
+	return apigen.GetRepositoryTree200(out), nil
 }
 
 // readable is a file the viewer can show: a regular or executable blob, or
@@ -82,63 +77,51 @@ func readable(e gitrepo.Entry) bool {
 	return e.IsFile() || e.Mode == "120000"
 }
 
-// entry checks the path query parameter and finds it at the rev. It answers
-// the request itself and returns ok false when it cannot go on.
-func (a *api) entry(w http.ResponseWriter, r *http.Request, what string) (o *opened, e gitrepo.Entry, ok bool) {
-	id := r.PathValue("repoId")
+// entry checks the path query parameter and finds it at the rev.
+func (a *api) entry(ctx context.Context, id, rev, path, what string) (o *opened, e gitrepo.Entry, err error) {
 	if !gitrepo.ValidID(id) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return nil, e, false
+		return nil, e, badRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	q := r.URL.Query()
-	rev, path := q.Get("rev"), q.Get("path")
 	if rev != "" && !server.ValidRev(rev) {
-		badRequest(w, "rev must match "+server.RevPattern)
-		return nil, e, false
+		return nil, e, badRequest("rev must match " + server.RevPattern)
 	}
 	if path == "" || !server.ValidPath(path) {
-		badRequest(w, "path must be a repository-relative file path")
-		return nil, e, false
+		return nil, e, badRequest("path must be a repository-relative file path")
 	}
-	if o = a.openRev(w, r, id, rev, what); o == nil {
-		return nil, e, false
+	if o, err = a.openRev(ctx, id, rev, what); err != nil {
+		return nil, e, err
 	}
-	commit := a.commit(w, r, o, what)
-	if commit == "" {
-		return nil, e, false
-	}
-	e, found, err := o.repo.Lookup(r.Context(), commit, path)
+	commit, err := a.commit(ctx, o, what)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return nil, e, false
+		return nil, e, err
+	}
+	e, found, err := o.repo.Lookup(ctx, commit, path)
+	if err != nil {
+		return nil, e, app.Fault(what, err)
 	}
 	if !found || !readable(e) {
-		notFound(w, noSuchPath)
-		return nil, e, false
+		return nil, e, notFound(noSuchPath)
 	}
-	return o, e, true
+	return o, e, nil
 }
 
 // file answers one file as JSON. binary is true for a binary blob and for
 // one past MaxContentBytes; size is always the real size.
-func (a *api) file(w http.ResponseWriter, r *http.Request) {
+func (a *api) file(ctx context.Context, call apigen.GetRepositoryFileCall) (none apigen.GetRepositoryFileAnswer, _ error) {
 	const what = "read a file"
-	o, e, ok := a.entry(w, r, what)
-	if !ok {
-		return
-	}
-	path := r.URL.Query().Get("path")
-	data, tooBig, err := o.repo.Cat(r.Context(), e.SHA, e.Size, MaxContentBytes)
+	path := call.Path()
+	o, e, err := a.entry(ctx, call.RepoID(), call.Rev(), path, what)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return
+		return none, err
+	}
+	data, tooBig, err := o.repo.Cat(ctx, e.SHA, e.Size, MaxContentBytes)
+	if err != nil {
+		return none, app.Fault(what, err)
 	}
 	if tooBig || loc.IsBinary(data, true) {
-		send(w, http.StatusOK, fileResponse{Path: path, Binary: true, Size: e.Size})
-		return
+		return apigen.GetRepositoryFile200(fileResponse{Path: path, Binary: true, Size: e.Size}), nil
 	}
-	content := string(data)
-	send(w, http.StatusOK, fileResponse{Path: path, Size: e.Size, Content: &content})
+	return apigen.GetRepositoryFile200(fileResponse{Path: path, Size: e.Size, Content: string(data), Binary: false}), nil
 }
 
 type tooLargeBody struct {
@@ -146,17 +129,19 @@ type tooLargeBody struct {
 	Size  int64  `json:"size"`
 }
 
-// raw answers one file's bytes for a browser to show. The ETag is the blob
+// GetRaw answers one file's bytes for a browser to show. The ETag is the blob
 // id, so If-None-Match answers 304 without reading the blob. A rev spelled
 // as a full commit sha is cached for good; a branch or tag moves and is
 // revalidated every time.
-func (a *api) raw(w http.ResponseWriter, r *http.Request) {
+func (a *api) GetRaw(w http.ResponseWriter, r *http.Request) {
 	const what = "read a raw file"
-	o, e, ok := a.entry(w, r, what)
-	if !ok {
+	q := r.URL.Query()
+	path := q.Get("path")
+	o, e, err := a.entry(r.Context(), r.PathValue("repoId"), q.Get("rev"), path, what)
+	if err != nil {
+		a.failed(w, r, err)
 		return
 	}
-	path := r.URL.Query().Get("path")
 	etag := `"` + e.SHA + `"`
 	h := w.Header()
 	if matchesETag(strings.Join(r.Header.Values("If-None-Match"), ","), etag) {

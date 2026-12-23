@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
@@ -15,21 +16,11 @@ import (
 // it is generated content that would swamp the numbers.
 const MaxCountedBlobBytes = 2 * 1024 * 1024
 
-// LanguageLoc is one language's line counts at one commit.
-type LanguageLoc struct {
-	Language  string   `json:"language"`
-	Category  Category `json:"category"`
-	MainLines int64    `json:"mainLines"`
-	TestLines int64    `json:"testLines"`
-}
-
-// Summary is a commit's whole count: the answer of the per-repository /loc
-// and the stored payload, byte for byte. It carries no rev: it is a pure
-// function of the commit, so every spelling of the commit shares one row.
-type Summary struct {
-	CommitSHA string        `json:"commitSha"`
-	Languages []LanguageLoc `json:"languages"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	LanguageLoc = apigen.LanguageLoc
+	Summary     = apigen.LocResponse
+)
 
 // Scan counts the lines of commit, sorted largest total first, ties by name.
 //

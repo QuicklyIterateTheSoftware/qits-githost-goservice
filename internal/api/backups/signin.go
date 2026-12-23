@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 )
@@ -89,7 +90,7 @@ func note(text string) string { return "\r\n\x1b[33m" + text + "\x1b[0m\r\n" }
 // selects: the token is never echoed.
 func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 	if !originAdmitted(r) {
-		fail(w, http.StatusForbidden, "forbidden-origin", "The sign-in terminal opens from this host, a private platform page or a loopback page only.")
+		a.d.Answer(w, r, app.Refuse(http.StatusForbidden, "forbidden-origin", "The sign-in terminal opens from this host, a private platform page or a loopback page only."))
 		return
 	}
 	id := access.From(r.Context())
@@ -100,12 +101,13 @@ func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok := id.Person(); !ok && !id.HasRole(access.MachineRole) {
-		fail(w, http.StatusForbidden, "forbidden", "Only a person may sign in to a backup remote, verified here: a person's qits CLI"+
-			" holding qits:admin or qits:admin-agent. Service clients, agents, CI and workstation tokens do not count.")
+		a.d.Answer(w, r, app.Refuse(http.StatusForbidden, "forbidden", "Only a person may sign in to a backup remote, verified here: a person's qits CLI"+
+			" holding qits:admin or qits:admin-agent. Service clients, agents, CI and workstation tokens do not count."))
 		return
 	}
-	rep, ok := a.row(w, r)
-	if !ok {
+	rep, err := a.row(r.Context(), r.PathValue("repoId"))
+	if err != nil {
+		a.d.Answer(w, r, err)
 		return
 	}
 	// originAdmitted already judged the Origin, more widely than the

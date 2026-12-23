@@ -9,17 +9,19 @@
 package browse
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 // The error codes of a 404.
@@ -44,57 +46,87 @@ func Register(mux app.Mux, d *app.Deps) {
 		d.Announcer.Listeners = append(d.Announcer.Listeners, a.indexer)
 	}
 
+	plain := apicall.Options{PlainHTML: true}
+	gate := d.Gate(roles)
+	apigen.RegisterRepositoriesResource(mux, a, gate, d.Failed, plain)
+	apigen.RegisterRepositoryBrowseResource(mux, a, gate, d.Failed, plain)
+	apigen.RegisterRepositoryHistoryResource(mux, a, gate, d.Failed, plain)
+	apigen.RegisterLocListResource(mux, a, gate, d.Failed, plain)
+}
+
+// roles are who may call the operations.
+var roles = map[apicall.Operation][]string{
 	// The catalogue is open to everyone: it answers ids only.
-	mux.HandleFunc("GET /githost/api/repositories", a.catalogue)
+	apigen.OpListRepositories: nil,
 
-	browse := d.Auth.Require(access.BrowseRoles...)
-	routes := map[string]http.HandlerFunc{
-		"GET /githost/api/repositories/{repoId}":      a.describe,
-		"GET /githost/api/repositories/{repoId}/tags": a.tags,
-		"GET /githost/api/repositories/{repoId}/tree": a.tree,
-		"GET /githost/api/repositories/{repoId}/file": a.file,
-		"GET /githost/api/repositories/{repoId}/raw":  a.raw,
-		"GET /githost/api/repositories/{repoId}/loc":  a.repositoryLoc,
-		"GET /githost/api/loc":                        a.locList,
-		// The history reads (history.go, submodule.go): qits-projects'
-		// repository reads, with qits:system admitted as on every API.
-		"GET /githost/api/repositories/{repoId}/branches":                            a.branches,
-		"GET /githost/api/repositories/{repoId}/commits":                             a.commits,
-		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/changes":        a.changes,
-		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/diff":           a.diff,
-		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/submodule":      a.submoduleChanges,
-		"GET /githost/api/repositories/{repoId}/commits/{commitHash}/submodule/diff": a.submoduleDiff,
-		"GET /githost/api/repositories/{repoId}/commit-subjects":                     a.commitSubjects,
-		// Which commit added each API operation to a pact file (qits-3721).
-		"GET /githost/api/repositories/{repoId}/introductions": a.introductions,
-	}
-	for pattern, h := range routes {
-		mux.Handle(pattern, browse(h))
-	}
+	apigen.OpGetRepository:     access.BrowseRoles,
+	apigen.OpListTags:          access.BrowseRoles,
+	apigen.OpGetRepositoryTree: access.BrowseRoles,
+	apigen.OpGetRepositoryFile: access.BrowseRoles,
+	apigen.OpGetRaw:            access.BrowseRoles,
+	apigen.OpGetLoc:            access.BrowseRoles,
+	apigen.OpListLoc:           access.BrowseRoles,
+	// The history reads (history.go, submodule.go): qits-projects'
+	// repository reads, with qits:system admitted as on every API.
+	apigen.OpListRepositoryBranches: access.BrowseRoles,
+	apigen.OpListBranchCommits:      access.BrowseRoles,
+	apigen.OpListCommitChanges:      access.BrowseRoles,
+	apigen.OpGetCommitFileDiff:      access.BrowseRoles,
+	apigen.OpGetSubmoduleChanges:    access.BrowseRoles,
+	apigen.OpGetSubmoduleFileDiff:   access.BrowseRoles,
+	apigen.OpMeasureCommitSubjects:  access.BrowseRoles,
+	// Which commit added each API operation to a pact file (qits-3721).
+	apigen.OpFindIntroductions: access.BrowseRoles,
 }
 
-type errorBody struct {
-	Error string `json:"error"`
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	errorBody = apigen.ErrorBody
+)
+
+// refusal is an answer other than the asked one: an errorBody.
+type refusal struct {
+	status int
+	code   string
 }
 
-// send writes v as JSON. HTML characters stay as they are, as Jackson
-// writes them.
+func (r *refusal) Error() string { return r.code }
+
+func badRequest(msg string) error { return &refusal{http.StatusBadRequest, msg} }
+
+func notFound(code string) error { return &refusal{http.StatusNotFound, code} }
+
+// refusals are an operation's answers for the statuses a refusal may have. One of another status
+// is a fault: docs/openapi.yml has to name it first.
+type refusals[A any] map[int]func(errorBody) A
+
+func (rs refusals[A]) of(answer A, err error) (A, error) {
+	var r *refusal
+	if errors.As(err, &r) && rs[r.status] != nil {
+		return rs[r.status](errorBody{Error: r.code}), nil
+	}
+	return answer, err
+}
+
+// send writes v as JSON for the operations that write their answers themselves, as the generated
+// ones are written.
 func send(w http.ResponseWriter, status int, v any) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	_ = enc.Encode(v)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write(buf.Bytes())
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(v)
 }
 
-func badRequest(w http.ResponseWriter, msg string) {
-	send(w, http.StatusBadRequest, errorBody{msg})
-}
-
-func notFound(w http.ResponseWriter, code string) {
-	send(w, http.StatusNotFound, errorBody{code})
+// failed answers err for such an operation.
+func (a *api) failed(w http.ResponseWriter, r *http.Request, err error) {
+	var refused *refusal
+	if errors.As(err, &refused) {
+		send(w, refused.status, errorBody{Error: refused.code})
+		return
+	}
+	a.d.Failed(r, err)
+	w.WriteHeader(http.StatusInternalServerError)
 }
 
 // opened is a request's repository and the rev it reads, both checked.
@@ -107,69 +139,60 @@ type opened struct {
 }
 
 // open checks the repository id and the rev query parameter, and opens the
-// repository. It answers the request itself and returns nil when it cannot
-// go on.
-func (a *api) open(w http.ResponseWriter, r *http.Request, what string) *opened {
-	id := r.PathValue("repoId")
+// repository. What it refuses is a refusal.
+func (a *api) open(ctx context.Context, id, rev, what string) (*opened, error) {
 	if !gitrepo.ValidID(id) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return nil
+		return nil, badRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	rev := r.URL.Query().Get("rev")
 	if rev != "" && !server.ValidRev(rev) {
-		badRequest(w, "rev must match "+server.RevPattern)
-		return nil
+		return nil, badRequest("rev must match " + server.RevPattern)
 	}
-	return a.openRev(w, r, id, rev, what)
+	return a.openRev(ctx, id, rev, what)
 }
 
-func (a *api) openRev(w http.ResponseWriter, r *http.Request, id, rev, what string) *opened {
-	repo := a.bare(w, r, id, what)
-	if repo == nil {
-		return nil
+func (a *api) openRev(ctx context.Context, id, rev, what string) (*opened, error) {
+	repo, err := a.bare(id, what)
+	if err != nil {
+		return nil, err
 	}
 	o := &opened{repo: repo, rev: rev, asked: rev}
 	if rev == "" {
-		branch, err := defaultBranch(r.Context(), repo)
+		branch, err := defaultBranch(ctx, repo)
 		if err != nil {
-			a.d.Fail(w, r, what, err)
-			return nil
+			return nil, app.Fault(what, err)
 		}
 		o.rev = branch
 	}
-	return o
+	return o, nil
 }
 
-// bare opens repository id. It answers the request and returns nil when there
-// is none (404) or its directory cannot be read (500).
-func (a *api) bare(w http.ResponseWriter, r *http.Request, id, what string) *gitrepo.Repo {
+// bare opens repository id: a 404 when there is none, a fault when its
+// directory cannot be read.
+func (a *api) bare(id, what string) (*gitrepo.Repo, error) {
 	repo, err := a.d.Repos.Open(id)
 	switch {
 	case err != nil:
-		a.d.Fail(w, r, what, err)
+		return nil, app.Fault(what, err)
 	case repo == nil:
-		notFound(w, noSuchRepository)
+		return nil, notFound(noSuchRepository)
 	}
-	return repo
+	return repo, nil
 }
 
-// commit resolves the opened rev to its commit. It answers no-such-rev
-// itself and returns "" when the rev names no commit.
-func (a *api) commit(w http.ResponseWriter, r *http.Request, o *opened, what string) string {
+// commit resolves the opened rev to its commit; one that names none is
+// no-such-rev.
+func (a *api) commit(ctx context.Context, o *opened, what string) (string, error) {
 	if o.rev == "" {
-		notFound(w, noSuchRev)
-		return ""
+		return "", notFound(noSuchRev)
 	}
-	sha, ok, err := o.repo.ResolveCommit(r.Context(), o.rev)
+	sha, ok, err := o.repo.ResolveCommit(ctx, o.rev)
 	if err != nil {
-		a.d.Fail(w, r, what, err)
-		return ""
+		return "", app.Fault(what, err)
 	}
 	if !ok {
-		notFound(w, noSuchRev)
-		return ""
+		return "", notFound(noSuchRev)
 	}
-	return sha
+	return sha, nil
 }
 
 // defaultBranch is the branch HEAD names, without refs/heads/. A detached

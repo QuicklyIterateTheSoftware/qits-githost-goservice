@@ -6,7 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
@@ -118,7 +118,7 @@ func TestPlumbingFailsOnABrokenRepository(t *testing.T) {
 		t.Error("sidesOf")
 	}
 	h := &handler{d: &app.Deps{Log: discard}}
-	if _, err := h.conflict(ctx, o, "refs/heads/x", mergeResult{unmerged: []string{"a"}}, sha, sha, head{"x", sha}, nil, nil); err == nil {
+	if _, err := h.conflict(ctx, o, "merge", "refs/heads/x", mergeResult{unmerged: []string{"a"}}, sha, sha, head{"x", sha}, nil, nil); err == nil {
 		t.Error("conflict")
 	}
 	if _, err := containedInAnother(ctx, o, head{"a", sha}, []head{{"a", sha}, {"b", strings.Repeat("2", 40)}}); err == nil {
@@ -274,11 +274,11 @@ func TestMergeTreeOfUnrelatedObjects(t *testing.T) {
 func TestPersonOf(t *testing.T) {
 	h := &handler{d: &app.Deps{Config: config.Config{AuthorName: "qits", AuthorEmail: "qits@local"}}}
 	name, email := " A <b>\nC ", "a@b>"
-	if got := h.personOf(&author{Name: &name, Email: &email}); got != (person{"A bC", "a@b"}) {
+	if got := h.personOf(&apigen.Author{Name: name, Email: email}); got != (person{"A bC", "a@b"}) {
 		t.Fatalf("named: %+v", got)
 	}
 	blank := " "
-	if got := h.personOf(&author{Name: &name, Email: &blank}); got != (person{"qits", "qits@local"}) {
+	if got := h.personOf(&apigen.Author{Name: name, Email: blank}); got != (person{"qits", "qits@local"}) {
 		t.Fatalf("half: %+v", got)
 	}
 }
@@ -308,13 +308,11 @@ func TestMergeAttributes(t *testing.T) {
 
 // A body that cannot be read is a 400.
 func TestAnUnreadableBodyIsA400(t *testing.T) {
-	r := httptest.NewRequest("POST", "/", io.MultiReader(strings.NewReader("{"), failingReader{}))
-	w := httptest.NewRecorder()
-	if v, ok := readBody[tagRequest](w, r); ok || v != nil || w.Code != http.StatusBadRequest {
-		t.Fatalf("%v %v %d", v, ok, w.Code)
-	}
-	if !strings.Contains(w.Body.String(), "could not be read") {
-		t.Fatalf("body %s", w.Body)
+	read := func(int64) (apigen.TagRequest, error) { return apigen.TagRequest{}, &http.MaxBytesError{Limit: 1} }
+	v, err := readBody(t.Context(), read)
+	var r *app.Refusal
+	if v != nil || !errors.As(err, &r) || r.Status != http.StatusBadRequest || !strings.Contains(r.Detail, "could not be read") {
+		t.Fatalf("%v %v", v, err)
 	}
 }
 

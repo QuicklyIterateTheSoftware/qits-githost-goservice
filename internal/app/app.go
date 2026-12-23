@@ -121,20 +121,20 @@ func Text(w http.ResponseWriter, status int, msg string) {
 
 // Fail logs why r failed and answers 500.
 func (d *Deps) Fail(w http.ResponseWriter, r *http.Request, what string, err error) {
-	d.LogFailure(r, what+" failed", err)
+	d.LogFailure(r.Context(), what+" failed", err)
 	w.WriteHeader(http.StatusInternalServerError)
 }
 
-// LogFailure logs err, why r or a part of it failed: at debug when r's own
+// LogFailure logs err, why a request or a part of it failed. ctx is the request's: at debug when its
 // caller went away and err is that cancellation, else at error. A call beneath
 // that was cancelled or timed out while the caller waits is an error
 // (qits-4800).
-func (d *Deps) LogFailure(r *http.Request, msg string, err error, args ...any) {
+func (d *Deps) LogFailure(ctx context.Context, msg string, err error, args ...any) {
 	level := slog.LevelError
-	if httpx.CallerGone(r, err) {
+	if httpx.CallerGone((&http.Request{}).WithContext(ctx), err) {
 		level = slog.LevelDebug
 	}
-	d.Log.Log(r.Context(), level, msg, append(args, "error", err)...)
+	d.Log.Log(ctx, level, msg, append(args, "error", err)...)
 }
 
 // cleanupTimeout bounds a clean-up. It outlasts the patience of the database

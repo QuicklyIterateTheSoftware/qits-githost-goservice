@@ -8,8 +8,10 @@ import (
 
 	"qits.wohlben.eu/qits-githost-goservice/docs"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/transport"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 	"qits.wohlben.eu/qits-integrations-golib/apidocs"
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
@@ -30,6 +32,7 @@ func New(d *app.Deps, backend *transport.Backend, probes *health.Registry, route
 // under /githost/q, and the REST route groups.
 func Register(mux app.Mux, d *app.Deps, backend *transport.Backend, probes *health.Registry, routes ...Routes) {
 	git := d.Auth.RequireForGit(access.GitRoles...)(&gitHandler{d: d, backend: backend})
+	apigen.RegisterDefault(mux, storage{git}, apicall.Open, d.Failed)
 	mux.Handle("/git", git)
 	mux.Handle("/git/", git)
 	if d.Config.Bootstrap.Enabled {
@@ -50,3 +53,9 @@ func Register(mux app.Mux, d *app.Deps, backend *transport.Backend, probes *heal
 		register(mux, d)
 	}
 }
+
+// storage serves the one operation of the Git addresses that is a route of its
+// own. git asks who calls, and answers the list for GET /git.
+type storage struct{ git http.Handler }
+
+func (s storage) ListGitRepositories(w http.ResponseWriter, r *http.Request) { s.git.ServeHTTP(w, r) }

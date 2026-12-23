@@ -3,43 +3,41 @@ package browse
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
-type repositoryRecord struct {
-	ID                   string `json:"id"`
-	ProtectDefaultBranch bool   `json:"protectDefaultBranch"`
-	// Unreadable is a repository whose directory cannot be read; left out
-	// of the answer for every other one.
-	Unreadable bool `json:"unreadable,omitempty"`
-}
-
-type repositoriesResponse struct {
-	Repositories []repositoryRecord `json:"repositories"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	repositoryRecord     = apigen.RepositoryRecord
+	repositoriesResponse = apigen.RepositoriesResponse
+	describeResponse     = apigen.RepositoryDescription
+	tagInfo              = apigen.RepositoryTag
+	tagsResponse         = apigen.RepositoryTags
+)
 
 // catalogue answers every repository on disk, sorted, with its effective
 // protection: the repository's override, else the platform switch. Both
 // reads must succeed; an override that cannot be read is a 500, not a
 // guess. A repository that cannot be read is in the answer, marked.
-func (a *api) catalogue(w http.ResponseWriter, r *http.Request) {
+func (a *api) catalogue(ctx context.Context, call apigen.ListRepositoriesCall) (none apigen.ListRepositoriesAnswer, _ error) {
 	ids, unreadable, err := a.d.ListRepositories()
 	if err != nil {
-		a.d.Fail(w, r, "list repositories", err)
-		return
+		return none, app.Fault("list repositories", err)
 	}
-	rows, err := a.d.Queries().ProtectionOverrides(r.Context())
+	rows, err := a.d.Queries().ProtectionOverrides(ctx)
 	if err != nil {
-		a.d.Fail(w, r, "read the protection overrides", err)
-		return
+		return none, app.Fault("read the protection overrides", err)
 	}
 	overrides := map[string]bool{}
 	for _, row := range rows {
@@ -51,39 +49,29 @@ func (a *api) catalogue(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			protect = a.d.Config.ProtectDefaultBranch
 		}
-		out.Repositories = append(out.Repositories, repositoryRecord{id, protect, unreadable[id] != nil})
+		out.Repositories = append(out.Repositories, repositoryRecord{ID: id, ProtectDefaultBranch: protect, Unreadable: orNil(unreadable[id] != nil)})
 	}
-	send(w, http.StatusOK, out)
-}
-
-type describeResponse struct {
-	ID            string   `json:"id"`
-	DefaultBranch string   `json:"defaultBranch"`
-	Branches      []string `json:"branches"`
+	return apigen.ListRepositories200(out), nil
 }
 
 // describe answers the default branch and every branch. No branches means
 // an empty repository: nothing to browse yet.
-func (a *api) describe(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("repoId")
+func (a *api) describe(ctx context.Context, call apigen.GetRepositoryCall) (none apigen.GetRepositoryAnswer, _ error) {
+	id := call.RepoID()
 	if !gitrepo.ValidID(id) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+		return none, badRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	repo := a.bare(w, r, id, "describe repository")
-	if repo == nil {
-		return
+	repo, err := a.bare(id, "describe repository")
+	if err != nil {
+		return none, err
 	}
-	ctx := r.Context()
 	branch, err := defaultBranch(ctx, repo)
 	if err != nil {
-		a.d.Fail(w, r, "describe repository", err)
-		return
+		return none, app.Fault("describe repository", err)
 	}
 	out, err := repo.ForEachRef(ctx, "--format=%(refname)", "refs/heads/")
 	if err != nil {
-		a.d.Fail(w, r, "describe repository", err)
-		return
+		return none, app.Fault("describe repository", err)
 	}
 	branches := []string{}
 	for _, line := range strings.Split(string(out), "\n") {
@@ -92,18 +80,7 @@ func (a *api) describe(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	slices.Sort(branches)
-	send(w, http.StatusOK, describeResponse{id, branch, branches})
-}
-
-type tagInfo struct {
-	Name      string  `json:"name"`
-	CommitSHA string  `json:"commitSha"`
-	TaggedAt  *string `json:"taggedAt"`
-}
-
-type tagsResponse struct {
-	ID   string    `json:"id"`
-	Tags []tagInfo `json:"tags"`
+	return apigen.GetRepository200(describeResponse{ID: id, DefaultBranch: branch, Branches: branches}), nil
 }
 
 // tags answers the tags newest first, each with its peeled commit. The
@@ -111,29 +88,25 @@ type tagsResponse struct {
 // lightweight one; the name, descending, breaks a tie, and a tag with no
 // clock comes last. Calver names do not sort as text, so the clock is the
 // order. limit trims after the sort.
-func (a *api) tags(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("repoId")
+func (a *api) tags(ctx context.Context, call apigen.ListTagsCall) (none apigen.ListTagsAnswer, _ error) {
+	id := call.RepoID()
 	if !gitrepo.ValidID(id) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+		return none, badRequest("repoId must match " + gitrepo.IDPattern)
 	}
 	limit := 0
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		n, err := strconv.Atoi(raw)
-		if err != nil || n <= 0 {
-			badRequest(w, "limit must be a positive count")
-			return
+	if n, err := call.Limit(); n != nil || err != nil && !errors.Is(err, apicall.ErrEmpty) {
+		if err != nil || *n <= 0 {
+			return none, badRequest("limit must be a positive count")
 		}
-		limit = n
+		limit = int(*n)
 	}
-	repo := a.bare(w, r, id, "list tags")
-	if repo == nil {
-		return
-	}
-	tags, err := readTags(r.Context(), repo)
+	repo, err := a.bare(id, "list tags")
 	if err != nil {
-		a.d.Fail(w, r, "list tags", err)
-		return
+		return none, err
+	}
+	tags, err := readTags(ctx, repo)
+	if err != nil {
+		return none, app.Fault("list tags", err)
 	}
 	slices.SortStableFunc(tags, func(x, y datedTag) int {
 		switch {
@@ -153,7 +126,15 @@ func (a *api) tags(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Tags = append(out.Tags, t.info)
 	}
-	send(w, http.StatusOK, out)
+	return apigen.ListTags200(out), nil
+}
+
+// orNil leaves a member out unless it is true.
+func orNil(b bool) *bool {
+	if !b {
+		return nil
+	}
+	return &b
 }
 
 type datedTag struct {
@@ -206,11 +187,11 @@ func readTags(ctx context.Context, repo *gitrepo.Repo) ([]datedTag, error) {
 		default:
 			continue
 		}
-		dt := datedTag{info: tagInfo{Name: t.name, CommitSHA: commit}}
+		dt := datedTag{info: tagInfo{Name: t.name, CommitSha: commit, TaggedAt: nil}}
 		if secs, err := strconv.ParseInt(date, 10, 64); err == nil {
 			at := time.Unix(secs, 0).UTC()
 			s := events.JavaInstant(at)
-			dt.at, dt.info.TaggedAt = &at, &s
+			dt.at, dt.info.TaggedAt = &at, app.Instant(&s)
 		}
 		tags = append(tags, dt)
 	}

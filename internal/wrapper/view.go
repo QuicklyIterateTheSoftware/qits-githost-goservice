@@ -3,32 +3,16 @@ package wrapper
 import (
 	"context"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 )
 
-// View is a project's catalog as its wrapper's .gitmodules declares it at
-// the wrapper's main branch, each entry joined to the repository its name
-// resolves to (qits-projects' WrapperReconcileService.WrapperView).
-type View struct {
-	// RepositoryID is the wrapper repository's own id.
-	RepositoryID string `json:"repositoryId"`
-	// Branch is the branch the file was read at.
-	Branch  string      `json:"branch"`
-	Entries []ViewEntry `json:"entries"`
-}
-
-// ViewEntry is one declared entry. Name is the path's last segment, the
-// name ../<name>.git resolves to; Component is the path's second segment
-// when the path is components/<component>/<name>.
-type ViewEntry struct {
-	Path         string  `json:"path"`
-	Name         string  `json:"name"`
-	Component    *string `json:"component"`
-	URL          *string `json:"url"`
-	Branch       *string `json:"branch"`
-	RepositoryID *string `json:"repositoryId"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	View      = apigen.WrapperView
+	ViewEntry = apigen.WrapperViewEntriesItem
+)
 
 // Resolver answers the repository a name of the project resolves to.
 type Resolver func(ctx context.Context, name string) (id string, ok bool, err error)
@@ -75,7 +59,7 @@ func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.R
 			continue
 		}
 		seen[e.Path] = true
-		ve := ViewEntry{Path: e.Path, Name: Base(e.Path), URL: optional(e.URL), Branch: optional(e.Branch)}
+		ve := ViewEntry{Path: e.Path, Name: Base(e.Path), URL: optional(e.URL), Branch: optional(e.Branch), Component: nil, RepositoryID: nil}
 		if p, ok := ParsePath(e.Path); ok {
 			ve.Component = &p.Component
 		}

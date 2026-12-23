@@ -18,20 +18,19 @@ package catalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 // maxBody caps a request body.
@@ -47,6 +46,9 @@ type Twins interface {
 	// a person reads.
 	Admit(ctx context.Context, projectID, url, name string) error
 }
+
+// unread is the sentence for a body that cannot be read.
+var unread = fmt.Sprintf("the body could not be read (at most %d bytes): ", maxBody)
 
 type api struct {
 	d      *app.Deps
@@ -70,111 +72,78 @@ func RegisterWith(twins Twins) server.Routes {
 			writer: &wrapper.Writer{Ident: wrapper.Ident{Name: d.Config.AuthorName, Email: d.Config.AuthorEmail}, Announcer: d.Announcer},
 			twins:  twins,
 		}
-		// The roles are qits-projects' routes', and qits:system (Require
-		// always admits it).
-		people := d.Auth.Require(access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole)
-		creators := d.Auth.Require(access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole)
-		admins := d.Auth.Require(access.AdminRole, access.AdminAgentRole)
-		machine := d.Auth.Require(access.MachineRole)
-		mux.Handle("POST /githost/api/projects/{project}/repositories", creators(http.HandlerFunc(a.create)))
-		mux.Handle("POST /githost/api/projects/{project}/repositories/adopt", machine(http.HandlerFunc(a.adopt)))
-		mux.Handle("POST /githost/api/projects/{project}/repositories/reconcile", people(http.HandlerFunc(a.reconcile)))
-		mux.Handle("POST /githost/api/projects/{project}/agent-config-repository", creators(http.HandlerFunc(a.ensureAgentConfig)))
-		mux.Handle("POST /githost/api/projects/{project}/wrapper-repository", admins(http.HandlerFunc(a.createWrapper)))
-		mux.Handle("DELETE /githost/api/projects/{project}/repositories", admins(http.HandlerFunc(a.deleteAll)))
-		mux.Handle("PATCH /githost/api/repositories/{repoId}", people(http.HandlerFunc(a.rename)))
-		mux.Handle("PUT /githost/api/repositories/{repoId}/main-branch", people(http.HandlerFunc(a.setMainBranch)))
-		mux.Handle("DELETE /githost/api/repositories/{repoId}", admins(http.HandlerFunc(a.delete)))
-		mux.Handle("DELETE /githost/api/repositories/{repoId}/branches", admins(http.HandlerFunc(a.deleteBranch)))
+		apigen.RegisterRepositoryCatalogResource(mux, a, d.Gate(roles), d.Failed)
 	}
 }
 
-type errorBody struct {
-	Error  string `json:"error"`
-	Detail string `json:"detail,omitempty"`
+// The roles are qits-projects' routes', and qits:system (Require always
+// admits it).
+var (
+	people   = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole}
+	creators = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole}
+	admins   = []string{access.AdminRole, access.AdminAgentRole}
+)
+
+// roles are who may call the operations.
+var roles = map[apicall.Operation][]string{
+	apigen.OpCreateProjectRepository:        creators,
+	apigen.OpAdoptProjectRepository:         {access.MachineRole},
+	apigen.OpReconcileProjectRepositories:   people,
+	apigen.OpEnsureAgentConfigRepository:    creators,
+	apigen.OpCreateProjectWrapperRepository: admins,
+	apigen.OpDeleteProjectRepositories:      admins,
+	apigen.OpRenameProjectRepository:        people,
+	apigen.OpSetProjectRepositoryMainBranch: people,
+	apigen.OpDeleteProjectRepository:        admins,
+	apigen.OpDeleteRepositoryBranch:         admins,
 }
 
-func fail(w http.ResponseWriter, status int, code, detail string) {
-	app.JSON(w, status, errorBody{code, detail})
-}
-
-func badRequest(w http.ResponseWriter, detail string) {
-	fail(w, http.StatusBadRequest, "bad-request", detail)
-}
-
-// desk answers 403 and reports false for a delivery desk acting where it may
+// desk refuses a delivery desk acting where it may
 // not (app.DeskMayActIn).
-func (a *api) desk(w http.ResponseWriter, r *http.Request, projectID string) bool {
-	if !a.d.DeskMayActIn(r.Context(), access.From(r.Context()), projectID) {
-		fail(w, http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
-		return false
+func (a *api) desk(ctx context.Context, projectID string) error {
+	if !a.d.DeskMayActIn(ctx, access.From(ctx), projectID) {
+		return app.Refuse(http.StatusForbidden, "forbidden", "This delivery desk may act only in its own project, and this belongs to another.")
 	}
-	return true
+	return nil
 }
 
-// decode reads a JSON object body of at most maxBody bytes into v; it
-// answers 400 itself and reports false when it cannot.
-func decode(w http.ResponseWriter, r *http.Request, v any) bool {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
-	if err != nil {
-		badRequest(w, fmt.Sprintf("the body could not be read (at most %d bytes): %v", maxBody, err))
-		return false
-	}
-	if t := strings.TrimSpace(string(raw)); t == "" || t[0] != '{' {
-		badRequest(w, "the body must be a JSON object")
-		return false
-	}
-	if err := json.Unmarshal(raw, v); err != nil {
-		badRequest(w, "the body is not valid JSON: "+err.Error())
-		return false
-	}
-	return true
-}
-
-// project resolves the {project} path value, answering 404 itself.
-func (a *api) project(w http.ResponseWriter, r *http.Request) (repositories.Project, bool) {
-	p, err := a.rows.Project(r.Context(), r.PathValue("project"))
+// project resolves the {project} path value.
+func (a *api) project(ctx context.Context, idOrSlug string) (repositories.Project, error) {
+	p, err := a.rows.Project(ctx, idOrSlug)
 	switch {
 	case errors.Is(err, repositories.ErrNoProject):
-		fail(w, http.StatusNotFound, "no-such-project", "")
-		return p, false
+		return p, app.Refuse(http.StatusNotFound, "no-such-project", "")
 	case err != nil:
-		a.d.Fail(w, r, "read a project", err)
-		return p, false
+		return p, app.Fault("read a project", err)
 	}
-	return p, true
+	return p, nil
 }
 
-// row reads the {repoId} row, answering 400 or 404 itself.
-func (a *api) row(w http.ResponseWriter, r *http.Request) (repositories.Repository, bool) {
-	id := r.PathValue("repoId")
+// row reads the {repoId} row.
+func (a *api) row(ctx context.Context, id string) (repositories.Repository, error) {
 	if !gitrepo.ValidID(id) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return repositories.Repository{}, false
+		return repositories.Repository{}, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	rep, err := a.rows.Get(r.Context(), id)
+	rep, err := a.rows.Get(ctx, id)
 	switch {
 	case errors.Is(err, repositories.ErrNotFound):
-		fail(w, http.StatusNotFound, "no-such-repository", "")
-		return rep, false
+		return rep, app.Refuse(http.StatusNotFound, "no-such-repository", "")
 	case err != nil:
-		a.d.Fail(w, r, "read a repository row", err)
-		return rep, false
+		return rep, app.Fault("read a repository row", err)
 	}
-	return rep, true
+	return rep, nil
 }
 
-// bare opens the bare of row id. It answers the request and returns nil when
-// this host has none (404, detail) or cannot read it (500).
-func (a *api) bare(w http.ResponseWriter, r *http.Request, id, detail string) *gitrepo.Repo {
+// bare opens the bare of row id: a 404 with detail when this host has none.
+func (a *api) bare(id, detail string) (*gitrepo.Repo, error) {
 	repo, err := a.d.Repos.Open(id)
 	switch {
 	case err != nil:
-		a.d.Fail(w, r, "open a repository", err)
+		return nil, app.Fault("open a repository", err)
 	case repo == nil:
-		fail(w, http.StatusNotFound, "no-such-repository", detail)
+		return nil, app.Refuse(http.StatusNotFound, "no-such-repository", detail)
 	}
-	return repo
+	return repo, nil
 }
 
 // catalogOf is a project's wrapper row and bare, and its .gitmodules at the
@@ -189,46 +158,40 @@ type catalogOf struct {
 }
 
 // readCatalog reads the project's wrapper and its catalog. A .gitmodules
-// that cannot be read as one is a 422 it answers itself.
-func (a *api) readCatalog(w http.ResponseWriter, r *http.Request, rows []repositories.Repository) (catalogOf, bool) {
+// that cannot be read as one is a 422.
+func (a *api) readCatalog(ctx context.Context, rows []repositories.Repository) (catalogOf, error) {
 	c := catalogOf{wrapperRow: wrapper.WrapperOf(rows)}
 	if c.wrapperRow == nil {
-		return c, true
+		return c, nil
 	}
 	repo, err := a.d.Repos.Open(c.wrapperRow.ID)
 	if err != nil {
-		a.d.Fail(w, r, "open the project's wrapper", err)
-		return c, false
+		return c, app.Fault("open the project's wrapper", err)
 	}
 	c.repo = repo
 	if c.repo == nil {
 		c.wrapperRow = nil
-		return c, true
+		return c, nil
 	}
 	c.branch = wrapper.BranchOf(*c.wrapperRow)
-	content, _, err := wrapper.Gitmodules(r.Context(), c.repo, c.branch)
+	content, _, err := wrapper.Gitmodules(ctx, c.repo, c.branch)
 	if err == nil {
 		c.content = content
 		c.entries, err = wrapper.Parse(content)
 	}
-	if a.unreadable(w, r, err) {
-		return c, false
-	}
-	return c, true
+	return c, unreadable(err)
 }
 
-// unreadable answers a .gitmodules that cannot be read: 422 when it is not
-// one this host reads, 500 for a fault. It reports whether it answered.
-func (a *api) unreadable(w http.ResponseWriter, r *http.Request, err error) bool {
+// unreadable is the refusal of a .gitmodules that cannot be read: 422 when
+// it is not one this host reads, else a fault.
+func unreadable(err error) error {
 	switch {
 	case err == nil:
-		return false
+		return nil
 	case errors.Is(err, wrapper.ErrMalformed), errors.Is(err, wrapper.ErrNotAFile), errors.Is(err, wrapper.ErrTooLarge):
-		fail(w, http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper's .gitmodules cannot be read: "+err.Error())
-	default:
-		a.d.Fail(w, r, "read the wrapper's .gitmodules", err)
+		return app.Refuse(http.StatusUnprocessableEntity, "malformed-gitmodules", "The wrapper's .gitmodules cannot be read: "+err.Error())
 	}
-	return true
+	return app.Fault("read the wrapper's .gitmodules", err)
 }
 
 // declaring returns the entry of the catalog that declares rep: by one of
@@ -244,18 +207,26 @@ func (c catalogOf) declaring(rep repositories.Repository) (wrapper.Entry, bool) 
 	return wrapper.Entry{}, false
 }
 
-// commitFailed answers a wrapper commit that did not go through.
-func (a *api) commitFailed(w http.ResponseWriter, r *http.Request, err error) {
+// commitFailed is the refusal of a wrapper commit that did not go through.
+func commitFailed(err error) error {
 	switch {
 	case errors.Is(err, wrapper.ErrMoved):
-		fail(w, http.StatusConflict, "wrapper-moved", "The wrapper's main branch kept moving under the commit; try again.")
+		return app.Refuse(http.StatusConflict, "wrapper-moved", "The wrapper's main branch kept moving under the commit; try again.")
 	case errors.Is(err, wrapper.ErrNoBranch):
-		fail(w, http.StatusConflict, "wrapper-without-branch", "The wrapper repository has no commit on its main branch to commit onto.")
+		return app.Refuse(http.StatusConflict, "wrapper-without-branch", "The wrapper repository has no commit on its main branch to commit onto.")
 	case errors.Is(err, wrapper.ErrNameTaken), errors.Is(err, wrapper.ErrPathTaken):
-		fail(w, http.StatusConflict, "wrapper-entry-taken", err.Error())
-	default:
-		a.unreadable(w, r, err)
+		return app.Refuse(http.StatusConflict, "wrapper-entry-taken", err.Error())
 	}
+	return unreadable(err)
+}
+
+// one is the answer that is a row alone.
+func one(rep repositories.Repository) (apigen.RepositoryRow, error) {
+	row, err := rep.Row()
+	if err != nil {
+		return row, app.Fault("read a repository row", err)
+	}
+	return row, nil
 }
 
 func ptr(s string) *string { return &s }

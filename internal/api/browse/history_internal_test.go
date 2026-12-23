@@ -11,7 +11,7 @@ import (
 
 func TestChangeTypes(t *testing.T) {
 	for code, want := range map[byte]string{'A': "ADDED", 'D': "DELETED", 'R': "RENAMED", 'C': "COPIED", 'T': "TYPE_CHANGED", 'M': "MODIFIED", 'X': "MODIFIED"} {
-		if got := changeType(code); got != want {
+		if got := changeType(code); got.String() != want {
 			t.Errorf("%c: %s, want %s", code, got, want)
 		}
 	}
@@ -23,7 +23,7 @@ func TestChangeTypes(t *testing.T) {
 		"copy from a\ncopy to b\n":     "COPIED",
 		"@@ -1 +1 @@\n-a\n+b\n":        "MODIFIED",
 	} {
-		if got := patchChangeType(patch); got != want {
+		if got := patchChangeType(patch); got.String() != want {
 			t.Errorf("patch %q: %s, want %s", patch, got, want)
 		}
 	}
@@ -34,7 +34,7 @@ func TestChangeTypes(t *testing.T) {
 		" copy a => b (90%)\n":       "COPIED",
 		" mode change 100644 => 1\n": "MODIFIED",
 	} {
-		if got := summaryChangeType(summary); got != want {
+		if got := summaryChangeType(summary); got.String() != want {
 			t.Errorf("summary %q: %s, want %s", summary, got, want)
 		}
 	}

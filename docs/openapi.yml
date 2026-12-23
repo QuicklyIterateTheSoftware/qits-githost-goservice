@@ -1,4 +1,6 @@
-# Edit by hand. internal/contracts (TestOpenAPI, TestRoles) holds it to the code.
+# Edit by hand, then run openapigen (README.md): internal/apigen, the types and routes the
+# service is made of, is generated from it. Properties stand in the order they are sent,
+# and required says that a field is always there.
 ---
 openapi: 3.1.0
 components:
@@ -77,6 +79,7 @@ components:
   schemas:
     GitRepositoryList:
       type: object
+      required: [repositories]
       properties:
         repositories:
           type: array
@@ -94,6 +97,7 @@ components:
           type: string
     GitRepository:
       type: object
+      required: [repoId, defaultBranch]
       properties:
         repoId:
           type: string
@@ -103,11 +107,7 @@ components:
       type: object
       description: "One repository's whole name set, as qits-projects states it. Applied\
         \ only when revision is newer than the one held."
-      required:
-      - projectId
-      - projectSlug
-      - names
-      - revision
+      required: [projectId, projectSlug, names, revision]
       properties:
         projectId:
           type: string
@@ -129,6 +129,7 @@ components:
       type: object
       description: "The name set this host holds. A repository nobody stated names\
         \ for answers a null project, no names and revision -1."
+      required: [repoId, projectId, projectSlug, names, revision]
       properties:
         repoId:
           type: string
@@ -151,6 +152,7 @@ components:
       type: object
       description: "The set held after the statement; applied is false when the statement\
         \ was not newer, and the set is then the one already held."
+      required: [repoId, projectId, projectSlug, names, revision, applied]
       properties:
         repoId:
           type: string
@@ -173,6 +175,7 @@ components:
           type: boolean
     GitTree:
       type: object
+      required: [entries]
       properties:
         entries:
           type: array
@@ -181,6 +184,7 @@ components:
     GitTreeEntry:
       type: object
       description: A gitlink (type commit) alone carries sha and mode
+      required: [name, type]
       properties:
         name:
           type: string
@@ -209,10 +213,7 @@ components:
       - DOCS
     CommitRequest:
       type: object
-      required:
-      - ref
-      - message
-      - expectedOld
+      required: [ref, message, expectedOld]
       properties:
         ref:
           type: string
@@ -221,7 +222,7 @@ components:
         files:
           type: object
           additionalProperties:
-            type: string
+            type: [string, "null"]
         deletePaths:
           type: array
           items:
@@ -229,7 +230,7 @@ components:
         gitlinks:
           type: object
           additionalProperties:
-            type: string
+            type: [string, "null"]
         author:
           $ref: "#/components/schemas/Author"
         projectId:
@@ -237,7 +238,7 @@ components:
         repoName:
           type: string
         parent:
-          type: string
+          type: [string, "null"]
           description: "The commit to build on, a full 40-hex sha. Without it, expectedOld.\
             \ Required when expectedOld is 40 zeros."
         expectedOld:
@@ -246,13 +247,250 @@ components:
             \ or 40 zeros for a ref that must not exist yet, which is then created on parent.\
             \ The ref moves as a compare-and-swap from it; a ref elsewhere is a 409 ref-moved.\
             \ Required (qits-3588): a commit without it is a 400."
+    RepositoryDescription:
+      type: object
+      required: [id, defaultBranch, branches]
+      properties:
+        id:
+          type: string
+        defaultBranch:
+          type: string
+        branches:
+          type: array
+          items:
+            type: string
+    # The instants the answers have are raw: they are sent as Java writes them, with 0, 3, 6 or 9
+    # digits of a second.
+    RepositoryTag:
+      type: object
+      required: [name, commitSha, taggedAt]
+      properties:
+        name:
+          type: string
+        commitSha:
+          type: string
+        taggedAt:
+          type: [string, "null"]
+          format: date-time
+          x-qits-raw: true
+    RepositoryTags:
+      type: object
+      required: [id, tags]
+      properties:
+        id:
+          type: string
+        tags:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositoryTag"
+    RepositoryTree:
+      type: object
+      required: [rev, commitSha, paths]
+      properties:
+        rev:
+          type: string
+        commitSha:
+          type: string
+        paths:
+          type: array
+          items:
+            type: string
+    RepositoryFile:
+      type: object
+      required: [path, binary, size]
+      properties:
+        path:
+          type: string
+        binary:
+          type: boolean
+        size:
+          type: integer
+          format: int64
+        content:
+          type: string
+          description: The text; left out of a binary file and of one past 2 MiB, which are binary true
+    CreatedTag:
+      type: object
+      required: [tag, sha, object]
+      properties:
+        tag:
+          type: string
+        sha:
+          type: string
+        object:
+          type: string
+    CommitResult:
+      type: object
+      required: [ref, sha, parent, outcome]
+      properties:
+        ref:
+          type: string
+        sha:
+          type: string
+        parent:
+          type: string
+        outcome:
+          type: string
+          enum: [committed, unchanged]
+    BranchTip:
+      type: object
+      required: [ref, sha, parents, message]
+      properties:
+        ref:
+          type: string
+        sha:
+          type: string
+        parents:
+          type: array
+          items:
+            type: string
+        message:
+          type: string
+    Containment:
+      type: object
+      required: [repoId, commit, in, contains]
+      properties:
+        repoId:
+          type: string
+        commit:
+          type: string
+        in:
+          type: string
+        contains:
+          type: boolean
+    ResolvedVersion:
+      type: object
+      required: [path, line, ours, theirs, chosen]
+      properties:
+        path:
+          type: string
+        line:
+          type: integer
+          format: int32
+        ours:
+          type: string
+        theirs:
+          type: string
+        chosen:
+          type: string
+    ResolvedGitlink:
+      type: object
+      required: [path, name, from, to, tag]
+      properties:
+        path:
+          type: string
+        name:
+          type: string
+        from:
+          type: string
+        to:
+          type: string
+        tag:
+          type: string
+    MergeResult:
+      type: object
+      required: [target, sha, outcome, parents, skipped, resolved, resolvedVersions,
+        resolvedGitlinks]
+      properties:
+        target:
+          type: string
+        sha:
+          type: string
+        outcome:
+          type: string
+          enum: [unchanged, fast-forward, merged]
+        parents:
+          type: array
+          items:
+            type: string
+        skipped:
+          type: array
+          items:
+            type: string
+        resolved:
+          type: array
+          items:
+            type: string
+        resolvedVersions:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResolvedVersion"
+        resolvedGitlinks:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResolvedGitlink"
+    MergeConflictPath:
+      type: object
+      required: [path, head, headSha, reason, kind, base, ours, theirs, declined]
+      properties:
+        path:
+          type: string
+        head:
+          type: string
+        headSha:
+          type: string
+        reason:
+          type: string
+        kind:
+          type: string
+          enum: [file, gitlink]
+        base:
+          type: [string, "null"]
+        ours:
+          type: [string, "null"]
+        theirs:
+          type: [string, "null"]
+        declined:
+          type: [string, "null"]
+    MergeRefused:
+      type: object
+      description: "A conflict (error merge-conflict) has target and conflicts; every other refusal has detail."
+      required: [error]
+      properties:
+        error:
+          type: string
+        detail:
+          type: string
+        target:
+          type: string
+        conflicts:
+          type: array
+          items:
+            $ref: "#/components/schemas/MergeConflictPath"
+    TagRefused:
+      type: object
+      description: "A tag that is there (error tag-exists) has tag and sha, the object it names; every other refusal has detail."
+      required: [error]
+      properties:
+        error:
+          type: string
+        detail:
+          type: string
+        tag:
+          type: string
+        sha:
+          type: string
+    RepositoryRowBackup:
+      type: object
+      description: "The last backup as a writer states it. outcome is one of SUCCEEDED, AUTH_REQUIRED, UNREACHABLE and FAILED."
+      required: [outcome]
+      properties:
+        outcome:
+          type: string
+        at:
+          type: [string, "null"]
+          format: date-time
+        detail:
+          type: [string, "null"]
     ErrorBody:
       type: object
+      required: [error]
       properties:
         error:
           type: string
     LanguageLoc:
       type: object
+      required: [language, category, mainLines, testLines]
       properties:
         language:
           type: string
@@ -266,6 +504,7 @@ components:
           format: int64
     LocEntry:
       type: object
+      required: [repositoryId, repository, commitSha, status, languages]
       properties:
         repositoryId:
           type: string
@@ -275,7 +514,8 @@ components:
           - "null"
           description: The repository's name; null when it has none
         commitSha:
-          type: string
+          type: [string, "null"]
+          description: The commit counted; null when there is none
         status:
           $ref: "#/components/schemas/LocStatus"
         languages:
@@ -284,6 +524,7 @@ components:
             $ref: "#/components/schemas/LanguageLoc"
     LocListResponse:
       type: object
+      required: [entries]
       properties:
         entries:
           type: array
@@ -291,6 +532,7 @@ components:
             $ref: "#/components/schemas/LocEntry"
     LocResponse:
       type: object
+      required: [commitSha, languages]
       properties:
         commitSha:
           type: string
@@ -308,10 +550,7 @@ components:
       - UNREADABLE
     MergeRequest:
       type: object
-      required:
-      - target
-      - sources
-      - expectedTargetSha
+      required: [target, sources, expectedTargetSha]
       properties:
         target:
           type: string
@@ -326,7 +565,9 @@ components:
         resolutions:
           type: array
           items:
-            $ref: "#/components/schemas/Resolution"
+            oneOf:
+            - $ref: "#/components/schemas/Resolution"
+            - type: "null"
         projectId:
           type: string
         repoName:
@@ -345,6 +586,7 @@ components:
             \ without it is a 400."
     Branch:
       type: object
+      required: [name, sha, canCleanup, parent, ahead, behind]
       properties:
         name:
           type: string
@@ -369,6 +611,7 @@ components:
           format: int32
     BranchList:
       type: object
+      required: [branches]
       properties:
         branches:
           type: array
@@ -377,6 +620,7 @@ components:
     Commit:
       type: object
       description: "qits-projects' CommitDto. date is the committer date (git %cI); message the first line; files empty for a merge; fold always false here."
+      required: [hash, shortHash, author, email, date, message, files, parents, fold]
       properties:
         hash:
           type: string
@@ -402,6 +646,7 @@ components:
           type: boolean
     CommitLog:
       type: object
+      required: [branch, parent, commits, truncated]
       properties:
         branch:
           type: string
@@ -418,6 +663,7 @@ components:
     CommitFileChange:
       type: object
       description: "qits-projects' CommitFileChangeDto. A side that does not exist has null mode and sha. submodule is set on a gitlink (mode 160000 on either side), null on every other file."
+      required: [path, oldPath, changeType, oldMode, newMode, oldSha, newSha, submodule]
       properties:
         path:
           type: string
@@ -457,6 +703,7 @@ components:
     SubmoduleRef:
       type: object
       description: "qits-projects' SubmoduleRefDto, as its release request labels a fold's gitlinks: the commit's .gitmodules names the submodule, the superproject's project resolves the name. detail is null when both sides are gitlinks of a repository of the project; otherwise it says why the change cannot be expanded: The fold does not declare this path as a submodule; The fold's manifest gives this submodule no name to resolve; This submodule is not a repository of this project; Added by this release; Removed by this release."
+      required: [repositoryId, name, oldSha, newSha, detail]
       properties:
         repositoryId:
           type:
@@ -480,6 +727,7 @@ components:
           - "null"
     CommitChanges:
       type: object
+      required: [commit, parent, files, truncated, total]
       properties:
         commit:
           type: string
@@ -499,6 +747,7 @@ components:
           format: int32
     CommitFileDiff:
       type: object
+      required: [path, changeType, diff, truncated]
       properties:
         path:
           type: string
@@ -507,12 +756,14 @@ components:
           description: "The rename's source; present only when the request named oldPath and the file was renamed or copied"
         changeType:
           type: string
+          enum: [ADDED, MODIFIED, DELETED, RENAMED, COPIED]
         diff:
           type: string
         truncated:
           type: boolean
     CommitSubjectCounts:
       type: object
+      required: [total, merge, bump, release, platform, subject, nonComplying]
       properties:
         total:
           type: integer
@@ -537,6 +788,7 @@ components:
           format: int32
     NonComplyingCommit:
       type: object
+      required: [hash, shortHash, subject, authorName, authorEmail, date]
       properties:
         hash:
           type: string
@@ -552,6 +804,7 @@ components:
           type: string
     Introduction:
       type: object
+      required: [operationId, hash, shortHash, subject, authorName, authorEmail, date, qualifiedIds]
       properties:
         operationId:
           type: string
@@ -573,6 +826,7 @@ components:
             type: string
     Introductions:
       type: object
+      required: [repositoryId, rev, commitSha, path, introductions, absent, untraced, truncated]
       properties:
         repositoryId:
           type: string
@@ -598,6 +852,7 @@ components:
           type: boolean
     CommitSubjects:
       type: object
+      required: [repositoryId, branch, limit, counts, nonComplying, qualifiedIds]
       properties:
         repositoryId:
           type: string
@@ -619,6 +874,7 @@ components:
     SubmoduleChanges:
       type: object
       description: "qits-projects' SubmoduleChangesDto. repositoryId, name and the shas are null where the chain stopped before them; detail is null only for a full, plain answer."
+      required: [path, repositoryId, name, oldSha, newSha, commits, files, truncated, detail]
       properties:
         path:
           type: string
@@ -655,6 +911,7 @@ components:
     BackupScheduled:
       type: object
       description: "A backup of one repository was queued (qits-projects' BackupSyncRequest.Response)."
+      required: [repositoryId, scheduled]
       properties:
         repositoryId:
           type: string
@@ -663,6 +920,7 @@ components:
     ProjectBackupScheduled:
       type: object
       description: "Backups of a project's repositories were queued (qits-projects' BackupSyncProjectRequest.Response)."
+      required: [projectId, scheduled]
       properties:
         projectId:
           type: string
@@ -679,14 +937,11 @@ components:
     RepositoryBackupReset:
       type: object
       description: "One reset of a repository's backup twin (qits-projects' RepositoryBackupResetDto)."
+      required: [repositoryId, kind, twinShaBefore, pushedSha, decidedBy, decidedAt, reason,
+        repository]
       properties:
         repositoryId:
           type: string
-        repository:
-          type:
-          - string
-          - "null"
-          description: The repository's name; null when it has none
         kind:
           type: string
           enum:
@@ -704,11 +959,18 @@ components:
         decidedAt:
           type: string
           format: date-time
+          x-qits-raw: true
         reason:
           type: string
+        repository:
+          type:
+          - string
+          - "null"
+          description: The repository's name; null when it has none
     RepositoryBackupResets:
       type: object
       description: "A repository's backup twin resets, newest first."
+      required: [resets]
       properties:
         resets:
           type: array
@@ -717,6 +979,7 @@ components:
     SyncStatus:
       type: object
       description: "How the repository's main stands against its backup twin's (qits-projects' SyncStatusDto)."
+      required: [branch, remoteReachable, remoteExists, ahead, behind]
       properties:
         branch:
           type: string
@@ -736,6 +999,8 @@ components:
           description: "Commits the twin's main has that ours has not; null when they could not be counted"
     ArchiveRepositoryRequest:
       type: object
+      # A purge deletes, so only the exact member purge asks for one: the handler reads it.
+      x-qits-raw: true
       description: "Optional options when archiving a repository (epic qits-3743)."
       properties:
         purge:
@@ -744,6 +1009,8 @@ components:
     RepositoryArchive:
       type: object
       description: "What an archive or unarchive did (qits-projects' RepositoryArchiveDto, epic qits-3743)."
+      required: [outcome, archived, previousName, name, purged, removedPackages, branch, commit,
+        releaseRequestId, qualifiedId, detail]
       properties:
         outcome:
           type: string
@@ -788,8 +1055,7 @@ components:
           type: string
     CollectTagsRequest:
       type: object
-      required:
-      - pins
+      required: [pins]
       properties:
         dryRun:
           type: boolean
@@ -799,12 +1065,10 @@ components:
           $ref: "#/components/schemas/TagCollectionPinSources"
     TagCollectionPinSources:
       type: object
+      # Searched for versions as it comes.
+      x-qits-raw: true
       description: "Each the whole answer of its source, an object or an array; every release version anywhere in it is pinned."
-      required:
-      - deployments
-      - dependencies
-      - workspaceLaunches
-      - projectLaunches
+      required: [deployments, dependencies, workspaceLaunches, projectLaunches]
       properties:
         deployments:
           description: GET /deployments/api/pins
@@ -819,6 +1083,7 @@ components:
           description: GET /projects/api/pins
     TagCollectionReport:
       type: object
+      required: [dryRun, repositories, examined, deleted, kept, errors]
       properties:
         dryRun:
           type: boolean
@@ -840,6 +1105,7 @@ components:
             type: string
     DeletedTag:
       type: object
+      required: [repository, tag, host, twin]
       properties:
         repository:
           type: string
@@ -851,6 +1117,7 @@ components:
           type: boolean
     KeptTags:
       type: object
+      required: [newest, pinnedVersion, gitlink, inFlight, young]
       properties:
         newest:
           type: integer
@@ -869,15 +1136,21 @@ components:
           format: int32
     PrimitiveError:
       type: object
+      required: [error]
       properties:
         error:
           type: string
         detail:
           type: string
+    RepositoryArchetype:
+      type: string
+      enum: [PROJECT, SERVICE, DAEMON, LIBRARY, FRONTEND, APP, CLI, IMAGE, SERVICE_TEMPLATE, FORK, AGENT_CONFIG]
     RepositoryRow:
       type: object
       description: "A repository row: qits-projects' RepositoryDto, then what the githost\
         \ adds (qits-3383)."
+      required: [id, name, backupUrl, mainBranch, archetype, component, projectId, lastBackup,
+        cloneUrl, projectSlug, shortSlug, archived, archivedAt, configWarning, names, namesRevision]
       properties:
         id:
           type: string
@@ -895,22 +1168,9 @@ components:
           - string
           - "null"
         archetype:
-          type:
-          - string
-          - "null"
-          enum:
-          - PROJECT
-          - SERVICE
-          - DAEMON
-          - LIBRARY
-          - FRONTEND
-          - APP
-          - CLI
-          - IMAGE
-          - SERVICE_TEMPLATE
-          - FORK
-          - AGENT_CONFIG
-          - null
+          oneOf:
+          - $ref: "#/components/schemas/RepositoryArchetype"
+          - type: "null"
         component:
           type:
           - string
@@ -944,6 +1204,7 @@ components:
           - string
           - "null"
           format: date-time
+          x-qits-raw: true
         configWarning:
           type:
           - string
@@ -959,6 +1220,7 @@ components:
           description: The name set's revision; -1 when nobody stated one
     RepositoryRowLastBackup:
       type: object
+      required: [outcome, at, detail, succeededAt, unsyncedCommits]
       properties:
         outcome:
           type: string
@@ -972,6 +1234,7 @@ components:
           - string
           - "null"
           format: date-time
+          x-qits-raw: true
         detail:
           type:
           - string
@@ -982,6 +1245,7 @@ components:
           - string
           - "null"
           format: date-time
+          x-qits-raw: true
           readOnly: true
           description: When a backup last succeeded; kept through later failures. Null
             when none did.
@@ -997,6 +1261,7 @@ components:
             null when no backup succeeded, the count is unknown or there is no twin.
     RepositoryRowList:
       type: object
+      required: [repositories]
       properties:
         repositories:
           type: array
@@ -1004,6 +1269,7 @@ components:
             allOf:
             - $ref: "#/components/schemas/RepositoryRow"
             - type: object
+              required: [declared]
               properties:
                 declared:
                   type: boolean
@@ -1017,6 +1283,7 @@ components:
       description: "A project's rows, then the same rows as qits-projects' project\
         \ list answers them: each with whether the wrapper declares it, and the wrapper's\
         \ catalog (qits-3385)."
+      required: [repositories, entries, wrapper]
       properties:
         repositories:
           type: array
@@ -1026,6 +1293,7 @@ components:
           type: array
           items:
             type: object
+            required: [repository, declared]
             properties:
               repository:
                 $ref: "#/components/schemas/RepositoryRow"
@@ -1041,6 +1309,7 @@ components:
     WrapperView:
       type: object
       description: The wrapper's .gitmodules at its main branch
+      required: [repositoryId, branch, entries]
       properties:
         repositoryId:
           type: string
@@ -1050,6 +1319,7 @@ components:
           type: array
           items:
             type: object
+            required: [path, name, component, url, branch, repositoryId]
             properties:
               path:
                 type: string
@@ -1078,8 +1348,7 @@ components:
       type: object
       description: "A blank repository, seeded from the repository template. Attaching\
         \ an existing remote (url) is refused."
-      required:
-      - name
+      required: [name]
       properties:
         name:
           type: string
@@ -1096,10 +1365,18 @@ components:
           - string
           - "null"
           enum: [SERVICE, DAEMON, LIBRARY, FRONTEND, APP, CLI, IMAGE, null]
+          # Taken in any case.
+          x-qits-raw: true
           description: "The kind of component it is, in any case. Without it the repository\
             \ has no archetype until its .config/qits/repository.yml declares one"
+        url:
+          type:
+          - string
+          - "null"
+          description: "Refused when given: this host makes blank repositories only"
     ProjectRepositoryCreated:
       type: object
+      required: [repository, projectId, wrapperPath]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
@@ -1109,9 +1386,7 @@ components:
           type: string
     AdoptProjectRepository:
       type: object
-      required:
-      - repositoryId
-      - name
+      required: [repositoryId, name]
       properties:
         repositoryId:
           type: string
@@ -1130,6 +1405,7 @@ components:
           - "null"
     ProjectRepositoryAdopted:
       type: object
+      required: [repository, projectId]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
@@ -1137,8 +1413,7 @@ components:
           type: string
     RestoreProjectRepository:
       type: object
-      required:
-      - name
+      required: [name]
       properties:
         name:
           type: string
@@ -1162,9 +1437,12 @@ components:
           - string
           - "null"
           enum: [SERVICE, DAEMON, LIBRARY, FRONTEND, APP, CLI, IMAGE, null]
+          # Taken in any case.
+          x-qits-raw: true
           description: "The kind of component it is, in any case; none when absent"
     ProjectRepositoryRestored:
       type: object
+      required: [repository, projectId]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
@@ -1173,6 +1451,7 @@ components:
     RepositoryReconcile:
       type: object
       description: qits-projects' reconcile answer without its configuration part
+      required: [projectId, wrapperRepositoryId, branch, entries]
       properties:
         projectId:
           type: string
@@ -1183,50 +1462,53 @@ components:
         entries:
           type: array
           items:
-            type: object
-            properties:
-              path:
-                type:
-                - string
-                - "null"
-              name:
-                type:
-                - string
-                - "null"
-              repositoryId:
-                type:
-                - string
-                - "null"
-              archetype:
-                type:
-                - string
-                - "null"
-              component:
-                type:
-                - string
-                - "null"
-              outcome:
-                type: string
-                enum:
-                - ADOPTED
-                - KEPT
-                - COMPONENT_UPDATED
-                - SYNC_TARGET_UPDATED
-                - UNDECLARED
-                - SKIPPED
-              warning:
-                type:
-                - string
-                - "null"
+            $ref: "#/components/schemas/ReconciledEntry"
+    ReconciledEntry:
+      type: object
+      required: [path, name, repositoryId, archetype, component, outcome, warning]
+      properties:
+        path:
+          type:
+          - string
+          - "null"
+        name:
+          type:
+          - string
+          - "null"
+        repositoryId:
+          type:
+          - string
+          - "null"
+        archetype:
+          type:
+          - string
+          - "null"
+        component:
+          type:
+          - string
+          - "null"
+        outcome:
+          type: string
+          enum:
+          - ADOPTED
+          - KEPT
+          - COMPONENT_UPDATED
+          - SYNC_TARGET_UPDATED
+          - UNDECLARED
+          - SKIPPED
+        warning:
+          type:
+          - string
+          - "null"
     RenameProjectRepository:
       type: object
-      required:
-      - name
+      required: [name]
       properties:
         name:
           type: string
     ProjectRepositoryRenamed:
       type: object
+      required: [repository, previousName, changed]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
@@ -1238,15 +1520,13 @@ components:
           type: boolean
     SetMainBranch:
       type: object
-      required:
-      - branch
+      required: [branch]
       properties:
         branch:
           type: string
     ProjectWrapperRequest:
       type: object
-      required:
-      - slug
+      required: [slug]
       properties:
         slug:
           type: string
@@ -1258,14 +1538,14 @@ components:
           description: Refused when given; this host makes blank wrappers only
     ProjectRepositoriesDeleteRequest:
       type: object
-      required:
-      - confirm
+      required: [confirm]
       properties:
         confirm:
           type: string
           description: "The project's slug, to confirm"
     ProjectRepositoriesDeleted:
       type: object
+      required: [deleted]
       properties:
         deleted:
           type: array
@@ -1274,16 +1554,19 @@ components:
             type: string
     ProjectRepositoryDeleted:
       type: object
+      required: [success]
       properties:
         success:
           type: boolean
     RepositoryRowAnswer:
       type: object
+      required: [repository]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
     RepositoryRowResolved:
       type: object
+      required: [repositoryId, repository]
       properties:
         repositoryId:
           type: string
@@ -1295,9 +1578,7 @@ components:
         \ slug is kept. names, with namesRevision, is the whole name set, applied\
         \ only when namesRevision is newer than the one held; without names the names\
         \ stay."
-      required:
-      - projectId
-      - projectSlug
+      required: [projectId, projectSlug]
       properties:
         projectId:
           type: string
@@ -1336,6 +1617,8 @@ components:
           - string
           - "null"
           format: date-time
+          # Not read: the row keeps its own.
+          x-qits-raw: true
         configWarning:
           type:
           - string
@@ -1343,7 +1626,7 @@ components:
           maxLength: 4000
         lastBackup:
           oneOf:
-          - $ref: "#/components/schemas/RepositoryRowLastBackup"
+          - $ref: "#/components/schemas/RepositoryRowBackup"
           - type: "null"
         names:
           type: array
@@ -1355,14 +1638,14 @@ components:
           minimum: 0
     ShortSlugRequest:
       type: object
-      required:
-      - shortSlug
+      required: [shortSlug]
       properties:
         shortSlug:
           type: string
           pattern: "^[a-z]{4,6}$"
     RepositoriesResponse:
       type: object
+      required: [repositories]
       properties:
         repositories:
           type: array
@@ -1370,6 +1653,7 @@ components:
             $ref: "#/components/schemas/RepositoryRecord"
     RepositoryRecord:
       type: object
+      required: [id, protectDefaultBranch]
       properties:
         id:
           type: string
@@ -1380,6 +1664,7 @@ components:
           description: "true: the repository is there and its directory cannot be read now; left out otherwise"
     Resolution:
       type: object
+      required: [path, gitlink]
       properties:
         path:
           type: string
@@ -1387,6 +1672,7 @@ components:
           type: string
     TagRequest:
       type: object
+      required: [name, sha]
       properties:
         name:
           type: string
@@ -1402,6 +1688,7 @@ components:
           type: string
     TooLargeBody:
       type: object
+      required: [error, size]
       properties:
         error:
           type: string
@@ -1422,6 +1709,7 @@ paths:
   /git:
     get:
       operationId: listGitRepositories
+      x-qits-raw: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: "Every repository this host serves, by storage id, sorted"
       responses:
         "200":
@@ -1442,6 +1730,7 @@ paths:
     - $ref: "#/components/parameters/repoId"
     put:
       operationId: createRepository
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: "Create the repository, idempotently"
       requestBody:
         required: true
@@ -1473,6 +1762,7 @@ paths:
         - qits:system
     get:
       operationId: describeRepository
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: The repository's id and default branch
       responses:
         "200":
@@ -1492,6 +1782,7 @@ paths:
         - qits:system
     head:
       operationId: repositoryExists
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: Whether the repository exists
       responses:
         "200":
@@ -1509,6 +1800,7 @@ paths:
         - qits:system
     delete:
       operationId: deleteRepository
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: Delete the repository
       responses:
         "204":
@@ -1527,6 +1819,7 @@ paths:
     - $ref: "#/components/parameters/repoId"
     put:
       operationId: putRepositoryNames
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: State the repository's whole name set at a revision
       requestBody:
         required: true
@@ -1554,6 +1847,7 @@ paths:
         - qits:system
     get:
       operationId: getRepositoryNames
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: The name set this host holds for the repository
       responses:
         "200":
@@ -1578,6 +1872,7 @@ paths:
     - $ref: "#/components/parameters/rev"
     get:
       operationId: getRootTree
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: The root directory's entries at a revision
       responses:
         "200":
@@ -1605,6 +1900,7 @@ paths:
     - $ref: "#/components/parameters/path"
     get:
       operationId: getTree
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: A directory's entries at a revision
       responses:
         "200":
@@ -1632,6 +1928,7 @@ paths:
     - $ref: "#/components/parameters/path"
     get:
       operationId: getBlob
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: A file's raw bytes at a revision
       responses:
         "200":
@@ -1657,6 +1954,7 @@ paths:
     - $ref: "#/components/parameters/rev"
     get:
       operationId: getRootTreeById
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: "getRootTree, addressed by storage id"
       responses:
         "200":
@@ -1677,6 +1975,7 @@ paths:
     - $ref: "#/components/parameters/path"
     get:
       operationId: getTreeById
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: "getTree, addressed by storage id"
       responses:
         "200":
@@ -1697,6 +1996,7 @@ paths:
     - $ref: "#/components/parameters/path"
     get:
       operationId: getBlobById
+      x-qits-in-subtree: "the handler of the Git addresses tells the paths and the callers apart itself"
       summary: "getBlob, addressed by storage id"
       responses:
         "200":
@@ -1752,6 +2052,12 @@ paths:
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Loc List Resource
       security:
@@ -1867,6 +2173,10 @@ paths:
           description: Not Authorized
         "403":
           description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Catalog Resource
       security:
@@ -2035,6 +2345,10 @@ paths:
           description: Not Authorized
         "403":
           description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Catalog Resource
       security:
@@ -2205,6 +2519,10 @@ paths:
           description: Not Authorized
         "403":
           description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Archive Resource
       security:
@@ -2273,6 +2591,10 @@ paths:
           description: Not Authorized
         "403":
           description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Catalog Resource
       security:
@@ -2365,11 +2687,24 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/RepositoryDescription"
         "401":
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository and this is another"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "No such repository (no-such-repository)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
       security:
@@ -2429,6 +2764,10 @@ paths:
           description: Not Authorized
         "403":
           description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Catalog Resource
       security:
@@ -2637,6 +2976,7 @@ paths:
       - name: name
         in: path
         required: true
+        x-qits-rest: true
         schema:
           type: string
           pattern: .+
@@ -2655,15 +2995,30 @@ paths:
         schema:
           type: string
       responses:
-        "200":
-          description: OK
-          content:
-            application/json:
-              schema: {}
+        "204":
+          description: Deleted
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such repository (no-such-repository) or branch (no-such-branch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The default branch (protected-branch), or the branch is not at expectedSha (ref-moved)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Refs Resource
       security:
@@ -2676,6 +3031,7 @@ paths:
       - name: name
         in: path
         required: true
+        x-qits-rest: true
         schema:
           type: string
           pattern: .+
@@ -2686,11 +3042,24 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/BranchTip"
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such repository (no-such-repository) or branch (no-such-branch)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Refs Resource
       security:
@@ -2923,7 +3292,9 @@ paths:
         "200":
           description: OK
           content:
-            application/json: {}
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CommitResult"
         "422":
           description: The message matches no accepted commit-message form; nothing
             was written
@@ -2937,19 +3308,23 @@ paths:
           description: Not Allowed
         "400":
           description: "Bad Request, among them a commit without expectedOld"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
         "404":
           description: "No such repository (no-such-repository) or parent (no-such-commit)"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorBody"
+                $ref: "#/components/schemas/PrimitiveError"
         "409":
           description: "The ref is not at expectedOld, or exists where expectedOld\
             \ said 40 zeros (ref-moved); nothing was written"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorBody"
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Refs Resource
       security:
@@ -3249,11 +3624,24 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/Containment"
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such repository (no-such-repository) or commit (no-such-commit)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Refs Resource
       security:
@@ -3279,11 +3667,24 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/RepositoryFile"
         "401":
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository and this is another"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "No such repository (no-such-repository), revision (no-such-rev) or file (no-such-path)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
       security:
@@ -3298,6 +3699,7 @@ paths:
       summary: "Lines of code of one repository at one commit (default: the default\
         \ branch)"
       operationId: getLoc
+      x-qits-raw: "the stored count goes out as it was written"
       parameters:
       - $ref: "#/components/parameters/repository"
       - $ref: "#/components/parameters/projectOfRepository"
@@ -3322,6 +3724,12 @@ paths:
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository and this is another"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
       security:
@@ -3367,6 +3775,10 @@ paths:
           description: Not Authorized
         "403":
           description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Catalog Resource
       security:
@@ -3397,25 +3809,31 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/MergeResult"
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
         "400":
           description: "Bad Request, among them a merge without expectedTargetSha"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
         "404":
           description: "No such repository (no-such-repository) or source (no-such-source)"
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ErrorBody"
+                $ref: "#/components/schemas/PrimitiveError"
         "409":
           description: "A conflict (merge-conflict), or the target is not at expectedTargetSha\
             \ or moved during the fold (ref-moved); no ref moved"
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/MergeRefused"
       tags:
       - Repository Refs Resource
       security:
@@ -3426,6 +3844,7 @@ paths:
       summary: "One file's raw bytes at one revision (default: the default branch);\
         \ raster images inline, anything else an attachment"
       operationId: getRaw
+      x-qits-raw: "a file, with a 304"
       parameters:
       - $ref: "#/components/parameters/repository"
       - $ref: "#/components/parameters/projectOfRepository"
@@ -3468,6 +3887,12 @@ paths:
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository and this is another"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
       security:
@@ -3494,11 +3919,24 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/RepositoryTags"
         "401":
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository and this is another"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "No such repository (no-such-repository)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
       security:
@@ -3521,17 +3959,34 @@ paths:
               $ref: "#/components/schemas/TagRequest"
         required: true
       responses:
-        "200":
-          description: OK
+        "201":
+          description: Created
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/CreatedTag"
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
         "400":
           description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such repository (no-such-repository) or commit (no-such-object)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The tag is there (tag-exists) or came during the call (ref-moved)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TagRefused"
       tags:
       - Repository Refs Resource
       security:
@@ -3553,11 +4008,24 @@ paths:
           description: OK
           content:
             application/json:
-              schema: {}
+              schema:
+                $ref: "#/components/schemas/RepositoryTree"
         "401":
           description: Not Authorized
         "403":
           description: "None of the roles, or the token is bound to one repository and this is another"
+        "400":
+          description: "A parameter that is not of its form"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: "No such repository (no-such-repository) or revision (no-such-rev)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorBody"
       tags:
       - Repository Browse Resource
       security:
@@ -4111,6 +4579,12 @@ paths:
           description: Not Authorized
         "403":
           description: Not Allowed
+        "400":
+          description: "repoId is not of the form of an id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Records Resource
       security:
@@ -4188,6 +4662,12 @@ paths:
           description: Not Authorized
         "403":
           description: Not Allowed
+        "400":
+          description: "repoId is not of the form of an id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Repository Records Resource
       security:
@@ -4315,6 +4795,87 @@ x-qits-subtrees:
             another, or a qits:git:read token pushes"
         "404":
           description: No such repository
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:git:external
+        - qits:agent
+        - qits:ci-run
+        - qits:git:read
+      - Basic:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:git:external
+        - qits:agent
+        - qits:ci-run
+        - qits:git:read
+    put:
+      operationId: storagePut
+      summary: "createRepository and putRepositoryNames, by storage id"
+      responses:
+        "200":
+          description: As the operation says
+        "401":
+          description: Not Authorized
+        "403":
+          description: "None of the roles. These addresses are the host's own: besides qits:system they open only to the storage client, as the operation says."
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:git:external
+        - qits:agent
+        - qits:ci-run
+        - qits:git:read
+      - Basic:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:git:external
+        - qits:agent
+        - qits:ci-run
+        - qits:git:read
+    head:
+      operationId: storageHead
+      summary: "repositoryExists, by storage id"
+      responses:
+        "200":
+          description: As the operation says
+        "401":
+          description: Not Authorized
+        "403":
+          description: "None of the roles. These addresses are the host's own: besides qits:system they open only to the storage client, as the operation says."
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:git:external
+        - qits:agent
+        - qits:ci-run
+        - qits:git:read
+      - Basic:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+        - qits:git:external
+        - qits:agent
+        - qits:ci-run
+        - qits:git:read
+    delete:
+      operationId: storageDelete
+      summary: "deleteRepository, by storage id"
+      responses:
+        "200":
+          description: As the operation says
+        "401":
+          description: Not Authorized
+        "403":
+          description: "None of the roles. These addresses are the host's own: besides qits:system they open only to the storage client, as the operation says."
       security:
       - SecurityScheme:
         - qits:admin

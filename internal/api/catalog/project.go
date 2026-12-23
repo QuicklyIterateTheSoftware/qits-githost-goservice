@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -26,43 +27,48 @@ var errNameTaken = errors.New("catalog: the name is taken")
 // winner's row. A repository of another archetype under the name is not
 // the agent configuration: 409 agent-config-name-taken, and nothing is
 // made (qits-projects answers any repository under the name).
-func (a *api) ensureAgentConfig(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	p, ok := a.project(w, r)
-	if !ok || !a.desk(w, r, p.ID) {
-		return
+func (a *api) ensureAgentConfig(ctx context.Context, call apigen.EnsureAgentConfigRepositoryCall) (none apigen.EnsureAgentConfigRepositoryAnswer, _ error) {
+	p, err := a.project(ctx, call.Project())
+	if err != nil {
+		return none, err
+	}
+	if err := a.desk(ctx, p.ID); err != nil {
+		return none, err
 	}
 	if rep, found, err := a.named(ctx, p.ID, repositories.AgentConfigName); err != nil {
-		a.d.Fail(w, r, "read the agent configuration repository", err)
-		return
+		return none, app.Fault("read the agent configuration repository", err)
 	} else if found {
-		a.existingAgentConfig(w, rep)
-		return
+		return existingAgentConfig(rep)
 	}
 	rep, err := a.seeded(ctx, p, repositories.AgentConfigName, repositories.AgentConfigArchetype, wrapper.AgentConfigTemplate, wrapper.AgentConfigSeedMessage)
 	if errors.Is(err, errNameTaken) {
 		raced, found, rerr := a.named(ctx, p.ID, repositories.AgentConfigName)
 		if rerr == nil && found {
-			a.existingAgentConfig(w, raced)
-			return
+			return existingAgentConfig(raced)
 		}
 	}
 	if err != nil {
-		a.d.Fail(w, r, "create the agent configuration repository", err)
-		return
+		return none, app.Fault("create the agent configuration repository", err)
 	}
-	app.JSON(w, http.StatusCreated, rep)
+	row, err := one(rep)
+	if err != nil {
+		return none, err
+	}
+	return apigen.EnsureAgentConfigRepository201(row), nil
 }
 
 // existingAgentConfig answers rep, the repository under the agent
 // configuration's name, when it is the agent configuration.
-func (a *api) existingAgentConfig(w http.ResponseWriter, rep repositories.Repository) {
+func existingAgentConfig(rep repositories.Repository) (none apigen.EnsureAgentConfigRepositoryAnswer, _ error) {
 	if !same(rep.Archetype, ptr(repositories.AgentConfigArchetype)) {
-		fail(w, http.StatusConflict, "agent-config-name-taken", "Repository "+rep.ID+" answers to '"+repositories.AgentConfigName+
+		return none, app.Refuse(http.StatusConflict, "agent-config-name-taken", "Repository "+rep.ID+" answers to '"+repositories.AgentConfigName+
 			"' but is not an agent configuration repository (archetype "+show(rep.Archetype)+"); rename or delete it first.")
-		return
 	}
-	app.JSON(w, http.StatusOK, rep)
+	row, err := one(rep)
+	if err != nil {
+		return none, err
+	}
+	return apigen.EnsureAgentConfigRepository200(row), nil
 }
 
 // named is the row that answers to name in the project, if one does.
@@ -114,10 +120,10 @@ func (a *api) seeded(ctx context.Context, p repositories.Project, name, archetyp
 	return rep, err
 }
 
-type wrapperBody struct {
-	Slug     *string `json:"slug"`
-	Upstream *string `json:"upstream"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	deletedResponse = apigen.ProjectRepositoriesDeleted
+)
 
 // createWrapper makes the project's wrapper repository, the last step of a
 // project's creation (qits-projects' createWrapperRepository, greenfield):
@@ -125,93 +131,78 @@ type wrapperBody struct {
 // archetype PROJECT. {project} is the new project's id; the body names its
 // slug. 201 with the row; 200 with the row when the project already has
 // that wrapper, so a retry is safe. An upstream to clone is not taken.
-func (a *api) createWrapper(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	projectID := r.PathValue("project")
+func (a *api) createWrapper(ctx context.Context, call apigen.CreateProjectWrapperRepositoryCall) (none apigen.CreateProjectWrapperRepositoryAnswer, _ error) {
+	projectID := call.Project()
 	if !gitrepo.ValidID(projectID) {
-		badRequest(w, "project must be the project's id, matching "+gitrepo.IDPattern)
-		return
+		return none, app.BadRequest("project must be the project's id, matching " + gitrepo.IDPattern)
 	}
-	var body wrapperBody
-	if !decode(w, r, &body) {
-		return
+	body, err := app.Object(ctx, call.Body, maxBody, unread)
+	if err != nil {
+		return none, err
 	}
 	if body.Upstream != nil && strings.TrimSpace(*body.Upstream) != "" {
-		badRequest(w, "This host creates blank wrappers only: give no 'upstream'.")
-		return
+		return none, app.BadRequest("This host creates blank wrappers only: give no 'upstream'.")
 	}
-	if body.Slug == nil || !wrapper.Segment(*body.Slug) || !wrapper.Segment(repositories.WrapperName(*body.Slug)) {
-		badRequest(w, "slug must be "+nameRule+", short enough that <slug>-<slug> is too")
-		return
+	if !wrapper.Segment(body.Slug) || !wrapper.Segment(repositories.WrapperName(body.Slug)) {
+		return none, app.BadRequest("slug must be " + nameRule + ", short enough that <slug>-<slug> is too")
 	}
-	slug := *body.Slug
+	slug := body.Slug
 	name := repositories.WrapperName(slug)
-	if !a.slugFree(w, r, projectID, slug) {
-		return
+	if err := a.slugFree(ctx, projectID, slug); err != nil {
+		return none, err
 	}
 	rows, err := a.rows.ListProject(ctx, projectID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return
+		return none, app.Fault("list a project's repository rows", err)
 	}
 	if wr := wrapper.WrapperOf(rows); wr != nil {
 		if same(wr.Name, &name) {
-			app.JSON(w, http.StatusOK, *wr)
-			return
+			row, err := one(*wr)
+			if err != nil {
+				return none, err
+			}
+			return apigen.CreateProjectWrapperRepository200(row), nil
 		}
-		fail(w, http.StatusConflict, "wrapper-exists", "The project already has a wrapper repository, "+show(wr.Name)+".")
-		return
+		return none, app.Refuse(http.StatusConflict, "wrapper-exists", "The project already has a wrapper repository, "+show(wr.Name)+".")
 	}
 	rep, err := a.seeded(ctx, repositories.Project{ID: projectID, Slug: slug}, name, repositories.WrapperArchetype, wrapper.ProjectTemplate, wrapper.ProjectSeedMessage)
 	switch {
 	case errors.Is(err, errNameTaken):
-		fail(w, http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
-		return
+		return none, app.Refuse(http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
 	case err != nil:
-		a.d.Fail(w, r, "create a wrapper repository", err)
-		return
+		return none, app.Fault("create a wrapper repository", err)
 	}
-	app.JSON(w, http.StatusCreated, rep)
+	row, err := one(rep)
+	if err != nil {
+		return none, err
+	}
+	return apigen.CreateProjectWrapperRepository201(row), nil
 }
 
-// slugFree answers 409 and reports false when the slug cannot be the
+// slugFree refuses when the slug cannot be the
 // project's: the project is known under another slug, or another project
 // with repositories holds it (taking it would move their clone urls).
-func (a *api) slugFree(w http.ResponseWriter, r *http.Request, projectID, slug string) bool {
-	ctx := r.Context()
+func (a *api) slugFree(ctx context.Context, projectID, slug string) error {
 	if p, err := a.rows.Project(ctx, projectID); err == nil && p.ID == projectID && p.Slug != slug {
-		fail(w, http.StatusConflict, "slug-mismatch", "This host knows the project under the slug '"+p.Slug+"'.")
-		return false
+		return app.Refuse(http.StatusConflict, "slug-mismatch", "This host knows the project under the slug '"+p.Slug+"'.")
 	} else if err != nil && !errors.Is(err, repositories.ErrNoProject) {
-		a.d.Fail(w, r, "read a project", err)
-		return false
+		return app.Fault("read a project", err)
 	}
 	other, err := a.rows.Project(ctx, slug)
 	switch {
 	case errors.Is(err, repositories.ErrNoProject) || err == nil && other.ID == projectID:
-		return true
+		return nil
 	case err != nil:
-		a.d.Fail(w, r, "read a project", err)
-		return false
+		return app.Fault("read a project", err)
 	}
 	rows, err := a.rows.ListProject(ctx, other.ID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return false
+		return app.Fault("list a project's repository rows", err)
 	}
 	if len(rows) > 0 {
-		fail(w, http.StatusConflict, "slug-taken", "Another project with repositories holds the slug '"+slug+"'.")
-		return false
+		return app.Refuse(http.StatusConflict, "slug-taken", "Another project with repositories holds the slug '"+slug+"'.")
 	}
-	return true
-}
-
-type deleteAllBody struct {
-	Confirm *string `json:"confirm"`
-}
-
-type deletedResponse struct {
-	Deleted []string `json:"deleted"`
+	return nil
 }
 
 // deleteAll deletes every repository of the project, its wrapper last:
@@ -221,31 +212,26 @@ type deletedResponse struct {
 // see still uses one of them: a remote sign-in terminal, or another
 // project's wrapper whose .gitmodules points at it. Repositories of other
 // projects are never touched.
-func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	p, ok := a.project(w, r)
-	if !ok {
-		return
+func (a *api) deleteAll(ctx context.Context, call apigen.DeleteProjectRepositoriesCall) (none apigen.DeleteProjectRepositoriesAnswer, _ error) {
+	p, err := a.project(ctx, call.Project())
+	if err != nil {
+		return none, err
 	}
-	var body deleteAllBody
-	if !decode(w, r, &body) {
-		return
+	body, err := app.Object(ctx, call.Body, maxBody, unread)
+	if err != nil {
+		return none, err
 	}
-	if body.Confirm == nil || *body.Confirm != p.Slug {
-		fail(w, http.StatusBadRequest, "confirmation-mismatch", "confirm must be the project's slug, '"+p.Slug+"', to delete every repository of it.")
-		return
+	if body.Confirm != p.Slug {
+		return none, app.Refuse(http.StatusBadRequest, "confirmation-mismatch", "confirm must be the project's slug, '"+p.Slug+"', to delete every repository of it.")
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return
+		return none, app.Fault("list a project's repository rows", err)
 	}
 	if why, err := a.referenced(ctx, p, rows); err != nil {
-		a.d.Fail(w, r, "look for what uses a project's repositories", err)
-		return
+		return none, app.Fault("look for what uses a project's repositories", err)
 	} else if why != "" {
-		fail(w, http.StatusConflict, "still-referenced", why)
-		return
+		return none, app.Refuse(http.StatusConflict, "still-referenced", why)
 	}
 	// The wrapper last: while a delete is cut short, the project root stays.
 	rank := func(r repositories.Repository) int {
@@ -258,20 +244,17 @@ func (a *api) deleteAll(w http.ResponseWriter, r *http.Request) {
 	out := deletedResponse{Deleted: []string{}}
 	for _, rep := range rows {
 		if _, err := a.d.Repos.Delete(rep.ID); err != nil {
-			a.d.Fail(w, r, "delete a bare repository", err)
-			return
+			return none, app.Fault("delete a bare repository", err)
 		}
 		if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
-			a.d.Fail(w, r, "forget a repository's names", err)
-			return
+			return none, app.Fault("forget a repository's names", err)
 		}
 		if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
-			a.d.Fail(w, r, "delete a repository row", err)
-			return
+			return none, app.Fault("delete a repository row", err)
 		}
 		out.Deleted = append(out.Deleted, rep.ID)
 	}
-	app.JSON(w, http.StatusOK, out)
+	return apigen.DeleteProjectRepositories200(out), nil
 }
 
 // referenced says what this host can see still using one of rows, or ""

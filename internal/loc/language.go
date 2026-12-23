@@ -7,16 +7,18 @@ package loc
 import (
 	"regexp"
 	"strings"
+
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 )
 
 // Category says what a language's lines are.
-type Category string
+type Category = apigen.Category
 
 // The categories.
-const (
-	Code Category = "CODE" // code people write
-	Data Category = "DATA" // data a program reads
-	Docs Category = "DOCS" // prose
+var (
+	Code = apigen.CategoryCode // code people write
+	Data = apigen.CategoryData // data a program reads
+	Docs = apigen.CategoryDocs // prose
 )
 
 // byBasename names a language by the whole basename, before the first dot,

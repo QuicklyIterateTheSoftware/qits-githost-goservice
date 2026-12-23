@@ -1,0 +1,20 @@
+# The routes that are no operation the generated code registers. openapigen check refuses any
+# other route registered by hand (qits-4859). The Git addresses tell the paths below their mount
+# apart themselves; docs/openapi.yml has them under x-qits-subtrees.
+exceptions:
+  - route: /git
+    reason: the mount of the Git addresses; every method but GET is refused there
+  - route: /git/
+    reason: Git's own wire protocol, and the storage scheme and the content reads beside it
+  - route: /bootstrap-git/
+    reason: Git's own wire protocol of a cold boot
+  - route: /githost/q/
+    reason: the subtree of the health probes and the OpenAPI document
+  - route: GET /q/openapi
+    reason: the OpenAPI document
+  - route: GET /q/health/started
+    reason: a health probe
+  - route: GET /githost/public/ping
+    reason: the ping of the public side, a handler of its own under the claimed prefix
+  - route: "GET /githost/api/repositories/{repoId}/remote-login"
+    reason: the websocket of the sign-in terminal, which the document leaves out

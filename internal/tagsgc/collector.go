@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
@@ -21,36 +22,14 @@ import (
 // batch is how many tags one push to a twin deletes.
 const batch = 100
 
-// Report is what a collection judged, deleted, kept and failed
-// (qits-projects' TagCollectionReportDto).
-type Report struct {
-	DryRun       bool         `json:"dryRun"`
-	Repositories int          `json:"repositories"`
-	Examined     int          `json:"examined"`
-	Deleted      []DeletedTag `json:"deleted"`
-	Kept         KeptTags     `json:"kept"`
-	Errors       []string     `json:"errors"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	Report     = apigen.TagCollectionReport
+	DeletedTag = apigen.DeletedTag
+	KeptTags   = apigen.KeptTags
+)
 
-// DeletedTag is a tag that went (or would go, in a dry run) from this host
-// and from the twin.
-type DeletedTag struct {
-	Repository string `json:"repository"`
-	Tag        string `json:"tag"`
-	Host       bool   `json:"host"`
-	Twin       bool   `json:"twin"`
-}
-
-// KeptTags counts the kept tags by reason.
-type KeptTags struct {
-	Newest        int `json:"newest"`
-	PinnedVersion int `json:"pinnedVersion"`
-	Gitlink       int `json:"gitlink"`
-	InFlight      int `json:"inFlight"`
-	Young         int `json:"young"`
-}
-
-func (k *KeptTags) add(reason string) {
+func add(k *KeptTags, reason string) {
 	switch reason {
 	case Newest:
 		k.Newest++
@@ -98,7 +77,8 @@ func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun 
 	if err != nil {
 		return Report{}, err
 	}
-	rep := Report{DryRun: dryRun, Deleted: []DeletedTag{}, Errors: []string{}}
+	var kept KeptTags
+	rep := Report{DryRun: dryRun, Deleted: []DeletedTag{}, Errors: []string{}, Repositories: 0, Examined: 0, Kept: kept}
 	var rows []row
 	var reads []Read
 	inFlight := map[string]bool{}
@@ -125,7 +105,7 @@ func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun 
 		rows = append(rows, x)
 		reads = append(reads, read)
 	}
-	rep.Repositories = len(reads)
+	rep.Repositories = int32(len(reads))
 	if len(rep.Errors) > 0 {
 		c.Log.Warn("tag collection swept nothing: a repository could not be read", "errors", rep.Errors)
 		return rep, nil
@@ -149,9 +129,9 @@ func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun 
 	}
 	for i, read := range reads {
 		v := plan.Verdicts[read.ID]
-		rep.Examined += len(v.Kept) + len(v.Deleted)
+		rep.Examined += int32(len(v.Kept) + len(v.Deleted))
 		for _, reason := range v.Kept {
-			rep.Kept.add(reason)
+			add(&rep.Kept, reason)
 		}
 		host := map[string]bool{}
 		for _, t := range read.Tags {
@@ -159,9 +139,9 @@ func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun 
 		}
 		var res sweepResult
 		c.Backups.Exclusively(read.ID, func() { res = c.sweep(ctx, rows[i], read, host, v, plan.Facts, dryRun) })
-		rep.Examined += res.twinOnly
+		rep.Examined += int32(res.twinOnly)
 		for _, reason := range res.twinKept {
-			rep.Kept.add(reason)
+			add(&rep.Kept, reason)
 		}
 		rep.Deleted = append(rep.Deleted, res.deleted...)
 		rep.Errors = append(rep.Errors, res.errors...)
@@ -277,7 +257,7 @@ func (c *Collector) sweep(ctx context.Context, x row, read Read, host map[string
 	}
 	sides := map[string]*DeletedTag{}
 	for t := range gone {
-		sides[t] = &DeletedTag{Repository: x.name, Tag: t, Host: true}
+		sides[t] = &DeletedTag{Repository: x.name, Tag: t, Host: true, Twin: false}
 	}
 	if x.twin != "" {
 		twinTags, err := c.twinTags(ctx, x)
@@ -303,7 +283,7 @@ func (c *Collector) sweep(ctx context.Context, x row, read Read, host map[string
 			for t := range twinGone {
 				d := sides[t]
 				if d == nil {
-					d = &DeletedTag{Repository: x.name, Tag: t}
+					d = &DeletedTag{Repository: x.name, Tag: t, Host: false, Twin: false}
 					sides[t] = d
 				}
 				d.Twin = true

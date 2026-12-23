@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
@@ -26,15 +27,10 @@ import (
 // pair is the same once the format's tokens are masked, and every differing
 // token pair is one the format can order. Anything else stays a conflict.
 
-// resolvedVersion is one version the rule decided: at line (1-based) of the
-// merged path, ours met theirs and chosen was written.
-type resolvedVersion struct {
-	Path   string `json:"path"`
-	Line   int    `json:"line"`
-	Ours   string `json:"ours"`
-	Theirs string `json:"theirs"`
-	Chosen string `json:"chosen"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	resolvedVersion = apigen.ResolvedVersion
+)
 
 // token is one version on a line: [start, end) is the span replaced when
 // the other side wins, value the dotted number compared, and qualifier the
@@ -223,7 +219,7 @@ func choose(f *pinFormat, path string, line int, ours, theirs string) (string, [
 			if o < 0 {
 				pick = other[i].text
 			}
-			found = append(found, resolvedVersion{path, line, t.text, other[i].text, pick})
+			found = append(found, resolvedVersion{Path: path, Line: int32(line), Ours: t.text, Theirs: other[i].text, Chosen: pick})
 		}
 		b.WriteString(ours[from:t.start])
 		b.WriteString(pick)

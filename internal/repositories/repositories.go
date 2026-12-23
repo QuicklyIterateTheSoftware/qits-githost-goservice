@@ -5,6 +5,7 @@ package repositories
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/shortslug"
@@ -26,41 +28,40 @@ var Archetypes = []string{"PROJECT", "SERVICE", "DAEMON", "LIBRARY", "FRONTEND",
 // BackupOutcomes are how a backup can go (qits-projects' BackupOutcome).
 var BackupOutcomes = []string{"SUCCEEDED", "AUTH_REQUIRED", "UNREACHABLE", "FAILED"}
 
-// Repository is a row as the APIs answer it: qits-projects' RepositoryDto,
-// then what the githost adds.
+// Repository is a row; Row is how the APIs answer it.
 type Repository struct {
-	ID            string      `json:"id"`
-	Name          *string     `json:"name"`
-	BackupURL     *string     `json:"backupUrl"`
-	MainBranch    *string     `json:"mainBranch"`
-	Archetype     *string     `json:"archetype"`
-	Component     *string     `json:"component"`
-	ProjectID     string      `json:"projectId"`
-	LastBackup    *LastBackup `json:"lastBackup"`
-	CloneURL      *string     `json:"cloneUrl"`
-	ProjectSlug   *string     `json:"projectSlug"`
-	ShortSlug     *string     `json:"shortSlug"`
-	Archived      bool        `json:"archived"`
-	ArchivedAt    *string     `json:"archivedAt"`
-	ConfigWarning *string     `json:"configWarning"`
+	ID            string
+	Name          *string
+	BackupURL     *string
+	MainBranch    *string
+	Archetype     *string
+	Component     *string
+	ProjectID     string
+	LastBackup    *LastBackup
+	CloneURL      *string
+	ProjectSlug   *string
+	ShortSlug     *string
+	Archived      bool
+	ArchivedAt    *string
+	ConfigWarning *string
 	// Names are every name the repository answers to, sorted.
-	Names []string `json:"names"`
+	Names []string
 	// NamesRevision orders the name set; -1 when nobody stated one.
-	NamesRevision int64 `json:"namesRevision"`
+	NamesRevision int64
 }
 
 // LastBackup is how the last backup went; null on Repository when there
 // was none.
 type LastBackup struct {
-	Outcome string  `json:"outcome"`
-	At      *string `json:"at"`
-	Detail  *string `json:"detail"`
+	Outcome string
+	At      *string
+	Detail  *string
 	// SucceededAt is when a backup last succeeded; null when none did.
-	SucceededAt *string `json:"succeededAt"`
+	SucceededAt *string
 	// UnsyncedCommits is how many commits of main the twin misses: 0 after
 	// a success, null when no backup succeeded, the count is unknown or
 	// there is no twin.
-	UnsyncedCommits *int32 `json:"unsyncedCommits"`
+	UnsyncedCommits *int32
 }
 
 // Input is a whole row as a writer states it. The short slug is not part of
@@ -371,3 +372,49 @@ func ValidArchetype(a string) bool { return slices.Contains(Archetypes, a) }
 
 // ValidBackupOutcome reports whether o is a known backup outcome.
 func ValidBackupOutcome(o string) bool { return slices.Contains(BackupOutcomes, o) }
+
+// Row is the row as the APIs answer it. An archetype or an outcome that docs/openapi.yml lacks is
+// an error: it goes into the document first.
+func (r Repository) Row() (apigen.RepositoryRow, error) {
+	out := apigen.RepositoryRow{
+		ID: r.ID, Name: r.Name, BackupURL: r.BackupURL, MainBranch: r.MainBranch, Component: r.Component, ProjectID: r.ProjectID,
+		CloneURL: r.CloneURL, ProjectSlug: r.ProjectSlug, ShortSlug: r.ShortSlug, Archived: r.Archived, ArchivedAt: instant(r.ArchivedAt),
+		ConfigWarning: r.ConfigWarning, Names: r.Names, NamesRevision: r.NamesRevision,
+		Archetype: nil, LastBackup: nil,
+	}
+	if r.Archetype != nil {
+		archetype, err := apigen.ParseRepositoryArchetype(*r.Archetype)
+		if err != nil {
+			return out, err
+		}
+		out.Archetype = &archetype
+	}
+	if b := r.LastBackup; b != nil {
+		outcome, err := apigen.ParseRepositoryRowLastBackupOutcome(b.Outcome)
+		if err != nil {
+			return out, err
+		}
+		out.LastBackup = &apigen.RepositoryRowLastBackup{Outcome: outcome, At: instant(b.At), Detail: b.Detail,
+			SucceededAt: instant(b.SucceededAt), UnsyncedCommits: b.UnsyncedCommits}
+	}
+	return out, nil
+}
+
+// Listed is the row in the list of all, with whether its project's wrapper declares it.
+func (r Repository) Listed(declared bool) (apigen.RepositoryRowListRepositoriesItem, error) {
+	row, err := r.Row()
+	return apigen.RepositoryRowListRepositoriesItem{
+		ID: row.ID, Name: row.Name, BackupURL: row.BackupURL, MainBranch: row.MainBranch, Archetype: row.Archetype, Component: row.Component,
+		ProjectID: row.ProjectID, LastBackup: row.LastBackup, CloneURL: row.CloneURL, ProjectSlug: row.ProjectSlug, ShortSlug: row.ShortSlug,
+		Archived: row.Archived, ArchivedAt: row.ArchivedAt, ConfigWarning: row.ConfigWarning, Names: row.Names, NamesRevision: row.NamesRevision,
+		Declared: declared,
+	}, err
+}
+
+// instant is an instant in the digits it has: a time.Time would drop the zeros at its end.
+func instant(at *string) json.RawMessage {
+	if at == nil {
+		return nil
+	}
+	return json.RawMessage(`"` + *at + `"`)
+}

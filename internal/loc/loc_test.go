@@ -141,7 +141,7 @@ func TestScanSkipsLockfilesAndWhatGitattributesMarks(t *testing.T) {
 		"lib/vendor.js":             "a\n",
 		"lib/own.js":                "a\n",
 	})
-	want := []LanguageLoc{{"TypeScript", Code, 2, 0}, {"JavaScript", Code, 1, 0}}
+	want := []LanguageLoc{{Language: "TypeScript", Category: Code, MainLines: 2, TestLines: 0}, {Language: "JavaScript", Category: Code, MainLines: 1, TestLines: 0}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -154,7 +154,7 @@ func TestScanCountsAnUnsetOrFalseMark(t *testing.T) {
 		"keep.ts":        "a\nb\n",
 		"also.ts":        "a\n",
 	})
-	want := []LanguageLoc{{"TypeScript", Code, 3, 0}}
+	want := []LanguageLoc{{Language: "TypeScript", Category: Code, MainLines: 3, TestLines: 0}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -167,7 +167,7 @@ func TestScanPutsGoldenMastersAndPactsInTheTestColumn(t *testing.T) {
 		"docs/openapi.yml":          "a: 1\n",
 		"README.md":                 "# x\n",
 	})
-	want := []LanguageLoc{{"JSON", Data, 0, 4}, {"Markdown", Docs, 1, 0}, {"YAML", Data, 1, 0}}
+	want := []LanguageLoc{{Language: "JSON", Category: Data, MainLines: 0, TestLines: 4}, {Language: "Markdown", Category: Docs, MainLines: 1, TestLines: 0}, {Language: "YAML", Category: Data, MainLines: 1, TestLines: 0}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}
@@ -184,7 +184,7 @@ func TestScanSkipsBinaryOversizedAndSymlinks(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	want := []LanguageLoc{{"Markdown", Docs, 1, 0}}
+	want := []LanguageLoc{{Language: "Markdown", Category: Docs, MainLines: 1, TestLines: 0}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, want %+v", got, want)
 	}

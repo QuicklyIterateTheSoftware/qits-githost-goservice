@@ -3,8 +3,8 @@ package catalog
 import (
 	"context"
 	"errors"
-	"net/http"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -14,32 +14,20 @@ import (
 // The outcomes of a reconcile line (qits-projects'
 // WrapperReconcileService.Outcome). CREATED, a clone from the entry's
 // backend, is not one this host makes.
-const (
-	Adopted           = "ADOPTED"
-	Kept              = "KEPT"
-	ComponentUpdated  = "COMPONENT_UPDATED"
-	SyncTargetUpdated = "SYNC_TARGET_UPDATED"
-	Undeclared        = "UNDECLARED"
-	Skipped           = "SKIPPED"
+var (
+	Adopted           = apigen.ReconciledEntryOutcomeAdopted
+	Kept              = apigen.ReconciledEntryOutcomeKept
+	ComponentUpdated  = apigen.ReconciledEntryOutcomeComponentUpdated
+	SyncTargetUpdated = apigen.ReconciledEntryOutcomeSyncTargetUpdated
+	Undeclared        = apigen.ReconciledEntryOutcomeUndeclared
+	Skipped           = apigen.ReconciledEntryOutcomeSkipped
 )
 
-// outcome is one line of the answer (qits-projects' EntryOutcome).
-type outcome struct {
-	Path         *string `json:"path"`
-	Name         *string `json:"name"`
-	RepositoryID *string `json:"repositoryId"`
-	Archetype    *string `json:"archetype"`
-	Component    *string `json:"component"`
-	Outcome      string  `json:"outcome"`
-	Warning      *string `json:"warning"`
-}
-
-type reconcileResponse struct {
-	ProjectID           string    `json:"projectId"`
-	WrapperRepositoryID string    `json:"wrapperRepositoryId"`
-	Branch              string    `json:"branch"`
-	Entries             []outcome `json:"entries"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	reconcileResponse = apigen.RepositoryReconcile
+	outcome           = apigen.ReconciledEntry
+)
 
 // reconcile brings a project's rows in line with its wrapper's .gitmodules:
 // each declared entry gets a row when this host holds its repository, the
@@ -47,26 +35,26 @@ type reconcileResponse struct {
 // repository states in its own .config/qits/repository.yml, and the rows no
 // entry declares are reported UNDECLARED and left alone. It deletes nothing
 // and touches no project configuration.
-func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	p, ok := a.project(w, r)
-	if !ok || !a.desk(w, r, p.ID) {
-		return
+func (a *api) reconcile(ctx context.Context, call apigen.ReconcileProjectRepositoriesCall) (none apigen.ReconcileProjectRepositoriesAnswer, _ error) {
+	p, err := a.project(ctx, call.Project())
+	if err != nil {
+		return none, err
+	}
+	if err := a.desk(ctx, p.ID); err != nil {
+		return none, err
 	}
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
-		a.d.Fail(w, r, "list a project's repository rows", err)
-		return
+		return none, app.Fault("list a project's repository rows", err)
 	}
-	c, ok := a.readCatalog(w, r, rows)
-	if !ok {
-		return
+	c, err := a.readCatalog(ctx, rows)
+	if err != nil {
+		return none, err
 	}
 	if c.wrapperRow == nil {
-		badRequest(w, "The project has no wrapper repository on this host, so there is no catalog to reconcile against.")
-		return
+		return none, app.BadRequest("The project has no wrapper repository on this host, so there is no catalog to reconcile against.")
 	}
-	run := &reconcileRun{r: r, a: a, project: p, wrapper: *c.wrapperRow, byID: map[string]repositories.Repository{},
+	run := &reconcileRun{a: a, project: p, wrapper: *c.wrapperRow, byID: map[string]repositories.Repository{},
 		matched: map[string]bool{c.wrapperRow.ID: true}, seen: map[string]bool{}}
 	for _, row := range rows {
 		run.byID[row.ID] = row
@@ -77,7 +65,8 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(c.entries) == 0 {
 		out = append(out, outcome{RepositoryID: ptr(c.wrapperRow.ID), Outcome: Skipped, Warning: ptr("The wrapper declares no submodules, so nothing was registered and nothing was" +
-			" reported undeclared. Commit a .gitmodules entry per component and run this again.")})
+			" reported undeclared. Commit a .gitmodules entry per component and run this again."),
+			Path: nil, Name: nil, Archetype: nil, Component: nil})
 	} else {
 		for _, row := range rows {
 			if run.matched[row.ID] || row.Archetype == nil || !repositories.Member(row.Archetype) {
@@ -89,14 +78,14 @@ func (a *api) reconcile(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, outcome{Name: ptr(name), RepositoryID: ptr(row.ID), Archetype: row.Archetype, Component: row.Component,
 				Outcome: Undeclared, Warning: ptr("No wrapper entry names this repository, so it is not part of the project." +
-					" Delete it from the project setup page, or add the entry back to the wrapper.")})
+					" Delete it from the project setup page, or add the entry back to the wrapper."),
+				Path: nil})
 		}
 	}
-	app.JSON(w, http.StatusOK, reconcileResponse{p.ID, c.wrapperRow.ID, c.branch, out})
+	return apigen.ReconcileProjectRepositories200(reconcileResponse{ProjectID: p.ID, WrapperRepositoryID: c.wrapperRow.ID, Branch: c.branch, Entries: out}), nil
 }
 
 type reconcileRun struct {
-	r       *http.Request
 	a       *api
 	project repositories.Project
 	wrapper repositories.Repository
@@ -106,7 +95,7 @@ type reconcileRun struct {
 }
 
 func skipped(e wrapper.Entry, component *string, warning string) outcome {
-	o := outcome{Name: optional(e.Name), Component: component, Outcome: Skipped, Warning: ptr(warning)}
+	o := outcome{Name: optional(e.Name), Component: component, Outcome: Skipped, Warning: ptr(warning), Path: nil, RepositoryID: nil, Archetype: nil}
 	o.Path = optional(e.Path)
 	return o
 }
@@ -143,7 +132,7 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 	target, targetWarning, refusal := wrapper.BackupTarget(backupURL, e.URL)
 	id, found, err := x.a.d.Names.Resolve(ctx, x.project.ID, p.Name)
 	if err != nil {
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	if refusal != nil {
 		if _, ok := x.byID[id]; found && ok {
@@ -167,15 +156,15 @@ func (x *reconcileRun) entry(ctx context.Context, e wrapper.Entry) outcome {
 	there, err := x.a.d.Repos.Exists(id)
 	switch {
 	case err != nil:
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	case !there:
 		return skipped(e, &p.Component, "Nothing is served as '"+p.Name+"' on this host, so there is no repository to register.")
 	}
 	return x.adopt(ctx, e, id, p, target, targetWarning)
 }
 
-func (x *reconcileRun) failed(e wrapper.Entry, p wrapper.Path, err error) outcome {
-	x.a.d.LogFailure(x.r, "reconcile of a wrapper entry failed", err, "path", e.Path)
+func (x *reconcileRun) failed(ctx context.Context, e wrapper.Entry, p wrapper.Path, err error) outcome {
+	x.a.d.LogFailure(ctx, "reconcile of a wrapper entry failed", err, "path", e.Path)
 	why := err.Error()
 	if errors.Is(err, gitrepo.ErrUnreadable) {
 		why = gitrepo.ErrUnreadable.Error() // the log has the path and the cause
@@ -204,7 +193,7 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	e := wrapper.Entry{Name: p.Name, Path: p.Path}
 	cfg, configWarning, err := x.committed(ctx, row.ID, wrapper.BranchOf(row))
 	if err != nil {
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	c := repositories.Catalog{Component: &p.Component, Archetype: row.Archetype, BackupURL: row.BackupURL, ConfigWarning: configWarning}
 	var notes []string
@@ -223,7 +212,7 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 		c.BackupURL = &target
 	}
 	if err := x.a.rows.SetCatalog(ctx, row.ID, c); err != nil {
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	result := Kept
 	switch {
@@ -242,15 +231,15 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p wrapper.Path, target, targetWarning string) outcome {
 	repo, err := x.a.d.Repos.Open(id)
 	if err != nil {
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	head, err := repo.DefaultBranch(ctx)
 	if err != nil {
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	cfg, configWarning, err := x.committed(ctx, id, head)
 	if err != nil {
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	in := repositories.Input{ProjectID: x.project.ID, ProjectSlug: x.project.Slug, Name: &p.Name, MainBranch: &head,
 		Archetype: cfg.Archetype, Component: &p.Component, ConfigWarning: configWarning}
@@ -264,7 +253,7 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 	case errors.Is(err, repositories.ErrNameTaken), errors.Is(err, repositories.ErrExists):
 		return skipped(e, &p.Component, "'"+p.Name+"' could not be registered: "+err.Error())
 	case err != nil:
-		return x.failed(e, p, err)
+		return x.failed(ctx, e, p, err)
 	}
 	x.matched[id] = true
 	var notes []string

@@ -9,86 +9,21 @@ import (
 	"strconv"
 	"strings"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
-// resolution directs the gitlink conflict at path to the pin gitlink. It is
-// honoured only for a path git itself refused to decide, and only as a
-// submodule entry; anything else is a 400.
-type resolution struct {
-	Path    string `json:"path"`
-	Gitlink string `json:"gitlink"`
-}
-
-type mergeRequest struct {
-	Target      string        `json:"target"`
-	Sources     []string      `json:"sources"`
-	Message     *string       `json:"message"`
-	Author      *author       `json:"author"`
-	Resolutions []*resolution `json:"resolutions"`
-	ProjectID   *string       `json:"projectId"`
-	RepoName    *string       `json:"repoName"`
-	VersionPins bool          `json:"versionPins"`
-	Rebuild     bool          `json:"rebuild"`
-	GitlinkPins bool          `json:"gitlinkPins"`
-	// ExpectedTargetSha is where the caller read the target (qits-3551): its
-	// sha, or 40 zeros for a target that must not exist yet. The fold lands
-	// only while the target is there; elsewhere it is a 409 ref-moved.
-	// Required (qits-3589): a merge without it is a 400.
-	ExpectedTargetSha *string `json:"expectedTargetSha"`
-}
-
-type mergeResponse struct {
-	Target           string            `json:"target"`
-	SHA              string            `json:"sha"`
-	Outcome          string            `json:"outcome"`
-	Parents          []string          `json:"parents"`
-	Skipped          []string          `json:"skipped"`
-	Resolved         []string          `json:"resolved"`
-	ResolvedVersions []resolvedVersion `json:"resolvedVersions"`
-	ResolvedGitlinks []resolvedGitlink `json:"resolvedGitlinks"`
-}
-
-// conflictedPath is a conflict, reported rather than resolved. head is the
-// source as the caller spelled it: the head folded in when it broke. kind
-// is gitlink when the entry is a submodule on any of the three sides.
-// base, ours and theirs are the entry's id on each side, null where the
-// path is absent. declined says why the gitlink-pin rule did not decide it.
-type conflictedPath struct {
-	Path     string  `json:"path"`
-	Head     string  `json:"head"`
-	HeadSHA  string  `json:"headSha"`
-	Reason   string  `json:"reason"`
-	Kind     string  `json:"kind"`
-	Base     *string `json:"base"`
-	Ours     *string `json:"ours"`
-	Theirs   *string `json:"theirs"`
-	Declined *string `json:"declined"`
-}
-
-type mergeConflict struct {
-	Error     string           `json:"error"`
-	Target    string           `json:"target"`
-	Conflicts []conflictedPath `json:"conflicts"`
-}
+// The shapes of the API, as docs/openapi.yml has them.
+type (
+	mergeResponse  = apigen.MergeResult
+	conflictedPath = apigen.MergeConflictPath
+)
 
 // head is one head of the fold: its commit and how it was named.
 type head struct {
 	spelling string
 	sha      string
-}
-
-// answer is what a fold came to: a status and a body.
-type answer struct {
-	status int
-	body   any
-}
-
-func reply(status int, body any) *answer { return &answer{status, body} }
-
-func refusal(detail string) *answer {
-	return reply(http.StatusBadRequest, errorBody{"bad-request", detail})
 }
 
 // merge folds sources into target as git's octopus does: the target's own
@@ -97,50 +32,41 @@ func refusal(detail string) *answer {
 // are all the heads. On a conflict no ref moves and the answer is a 409; so
 // too when the target is not at expectedTargetSha (ref-moved), which every
 // merge sends (qits-3589).
-func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
-	if !gitrepo.ValidID(r.PathValue("repoId")) {
-		badRequest(w, "repoId must match "+gitrepo.IDPattern)
-		return
+func (h *handler) merge(ctx context.Context, call apigen.MergeBranchesCall) (none apigen.MergeBranchesAnswer, _ error) {
+	if !gitrepo.ValidID(call.RepoID()) {
+		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
 	}
-	req, ok := readBody[mergeRequest](w, r)
-	if !ok {
-		return
+	req, err := readBody(ctx, call.Body)
+	if err != nil {
+		return none, err
 	}
 	if req == nil {
-		badRequest(w, "a merge needs a body")
-		return
+		return none, app.BadRequest("a merge needs a body")
 	}
 	if !isBranchRef(req.Target) {
-		badRequest(w, "target must be a valid refs/heads/… ref name")
-		return
+		return none, app.BadRequest("target must be a valid refs/heads/… ref name")
 	}
 	if len(req.Sources) == 0 {
-		badRequest(w, "sources must name at least one ref, tag or sha")
-		return
+		return none, app.BadRequest("sources must name at least one ref, tag or sha")
 	}
 	if len(req.Sources) > maxSources {
-		badRequest(w, "at most "+strconv.Itoa(maxSources)+" sources")
-		return
+		return none, app.BadRequest("at most " + strconv.Itoa(maxSources) + " sources")
 	}
 	for _, source := range req.Sources {
 		if !validRev(source) {
-			badRequest(w, "source must match "+revPattern+": "+source)
-			return
+			return none, app.BadRequest("source must match " + revPattern + ": " + source)
 		}
 	}
 	// expectedTargetSha is required (qits-3589): a fold without it could land
 	// on a target the caller never read and overwrite another writer's fold.
-	if req.ExpectedTargetSha == nil || *req.ExpectedTargetSha == "" {
-		badRequest(w, "a merge needs expectedTargetSha: the target's current full 40-hex sha, or 40 zeros for a target that must not exist yet")
-		return
+	if req.ExpectedTargetSha == "" {
+		return none, app.BadRequest("a merge needs expectedTargetSha: the target's current full 40-hex sha, or 40 zeros for a target that must not exist yet")
 	}
-	if !shaRE.MatchString(*req.ExpectedTargetSha) {
-		badRequest(w, "expectedTargetSha must be a full 40-hex commit sha, or 40 zeros for no target")
-		return
+	if !shaRE.MatchString(req.ExpectedTargetSha) {
+		return none, app.BadRequest("expectedTargetSha must be a full 40-hex commit sha, or 40 zeros for no target")
 	}
 	if len(req.Resolutions) > maxFiles {
-		badRequest(w, "at most "+strconv.Itoa(maxFiles)+" resolutions in one merge")
-		return
+		return none, app.BadRequest("at most " + strconv.Itoa(maxFiles) + " resolutions in one merge")
 	}
 	directed := map[string]string{}
 	for _, res := range req.Resolutions {
@@ -149,29 +75,21 @@ func (h *handler) merge(w http.ResponseWriter, r *http.Request) {
 			if res != nil {
 				path = res.Path
 			}
-			badRequest(w, "not a repository-relative file path: "+path)
-			return
+			return none, app.BadRequest("not a repository-relative file path: " + path)
 		}
 		if !shaRE.MatchString(res.Gitlink) {
-			badRequest(w, "a resolution pins a full 40-hex commit sha; "+res.Path+" does not")
-			return
+			return none, app.BadRequest("a resolution pins a full 40-hex commit sha; " + res.Path + " does not")
 		}
 		if _, twice := directed[res.Path]; twice {
-			badRequest(w, "two resolutions for "+res.Path)
-			return
+			return none, app.BadRequest("two resolutions for " + res.Path)
 		}
 		directed[res.Path] = res.Gitlink
 	}
-	repo := h.open(w, r, "merge")
-	if repo == nil {
-		return
-	}
-	a, err := h.fold(r.Context(), repo, req, directed)
+	repo, err := h.open(call.RepoID(), "merge")
 	if err != nil {
-		h.d.Fail(w, r, "merge into "+req.Target+" of repository "+repo.ID, err)
-		return
+		return none, err
 	}
-	app.JSON(w, a.status, a.body)
+	return h.fold(ctx, repo, req, directed)
 }
 
 // orAbsent names where a ref stands for a refusal: its sha, or absent.
@@ -183,35 +101,36 @@ func orAbsent(sha string) string {
 }
 
 // fold is the merge itself, on an open repository.
-func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeRequest, directed map[string]string) (*answer, error) {
+func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *apigen.MergeRequest, directed map[string]string) (none apigen.MergeBranchesAnswer, _ error) {
+	what := "merge into " + req.Target + " of repository " + repo.ID
 	target := req.Target
 	addr := address(repo.ID, req.ProjectID, req.RepoName)
 	real := &odb{repo: repo}
 	targetOld, err := exactRef(ctx, repo, target)
 	if err != nil {
-		return nil, err
+		return none, app.Fault(what, err)
 	}
 	// The fold is checked against the head the caller read; every ref move
 	// below is a compare-and-swap from targetOld, so it holds to the end.
-	expected := *req.ExpectedTargetSha
+	expected := req.ExpectedTargetSha
 	if expected == gitrepo.ZeroSHA {
 		expected = ""
 	}
 	if targetOld != expected {
-		return reply(http.StatusConflict, errorBody{"ref-moved", target + " is at " + orAbsent(targetOld) + ", not " + orAbsent(expected)}), nil
+		return none, app.Refuse(http.StatusConflict, "ref-moved", target+" is at "+orAbsent(targetOld)+", not "+orAbsent(expected))
 	}
 
 	// The target first, as git octopus orders its parents; not in a rebuild,
 	// where the target's tip is what is being replaced.
 	var heads []head
 	seen := map[string]bool{}
-	if targetOld != "" && !req.Rebuild {
+	if targetOld != "" && !isTrue(req.Rebuild) {
 		tip, kind, err := commitOf(ctx, real, targetOld)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		if kind != isCommit {
-			return nil, fmt.Errorf("%s names no commit", target)
+			return none, app.Fault(what, fmt.Errorf("%s names no commit", target))
 		}
 		heads = append(heads, head{target, tip})
 		seen[tip] = true
@@ -219,17 +138,17 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 	for _, source := range req.Sources {
 		id, ok, err := resolve(ctx, real, source)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		if !ok {
-			return reply(http.StatusNotFound, errorBody{"no-such-source", source}), nil
+			return none, app.Refuse(http.StatusNotFound, "no-such-source", source)
 		}
 		commit, kind, err := commitOf(ctx, real, id)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		if kind != isCommit {
-			return refusal("source does not name a commit: " + source), nil
+			return none, app.BadRequest("source does not name a commit: " + source)
 		}
 		// A commit another source already named is one head, spelled twice.
 		if !seen[commit] {
@@ -243,7 +162,7 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 	for _, hd := range heads {
 		contained, err := containedInAnother(ctx, real, hd, heads)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		if contained {
 			if hd.spelling != target {
@@ -257,51 +176,53 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 	if len(effective) == 1 {
 		// Nothing was merged, so nothing was decided: a directive here named
 		// a path no conflict touched.
-		if a := unusedResolutions(directed, nil); a != nil {
-			return a, nil
+		if err := unusedResolutions(directed, nil); err != nil {
+			return none, err
 		}
 		only := effective[0]
 		parents, err := parentsOf(ctx, real, only.sha)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		if only.sha == targetOld {
-			return reply(http.StatusOK, mergeResponse{target, only.sha, "unchanged", parents, skipped, []string{}, []resolvedVersion{}, []resolvedGitlink{}}), nil
+			return apigen.MergeBranches200(mergeResponse{Target: target, Sha: only.sha, Outcome: apigen.MergeResultOutcomeUnchanged, Parents: parents, Skipped: skipped,
+				Resolved: []string{}, ResolvedVersions: []resolvedVersion{}, ResolvedGitlinks: []resolvedGitlink{}}), nil
 		}
 		refused, err := h.moveRef(ctx, repo, addr, target, targetOld, only.sha, "fast-forward: "+only.spelling)
-		if err != nil || refused != nil {
-			return conflictOr(refused), err
+		if err != nil {
+			return none, app.Fault(what, err)
 		}
-		return reply(http.StatusOK, mergeResponse{target, only.sha, "fast-forward", parents, skipped, []string{}, []resolvedVersion{}, []resolvedGitlink{}}), nil
+		if refused != nil {
+			return none, refused
+		}
+		return apigen.MergeBranches200(mergeResponse{Target: target, Sha: only.sha, Outcome: apigen.MergeResultOutcomeFastForward, Parents: parents, Skipped: skipped,
+			Resolved: []string{}, ResolvedVersions: []resolvedVersion{}, ResolvedGitlinks: []resolvedGitlink{}}), nil
 	}
 
 	wanted := make([]string, len(effective))
 	for i, hd := range effective {
 		wanted[i] = hd.sha
 	}
-	if req.Rebuild && targetOld != "" {
+	if isTrue(req.Rebuild) && targetOld != "" {
 		// The same heads in the same order are the fold the target holds.
 		current, err := parentsOf(ctx, real, targetOld)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		if slices.Equal(current, wanted) {
-			return reply(http.StatusOK, mergeResponse{target, targetOld, "unchanged", current, skipped, []string{}, []resolvedVersion{}, []resolvedGitlink{}}), nil
+			return apigen.MergeBranches200(mergeResponse{Target: target, Sha: targetOld, Outcome: apigen.MergeResultOutcomeUnchanged, Parents: current, Skipped: skipped,
+				Resolved: []string{}, ResolvedVersions: []resolvedVersion{}, ResolvedGitlinks: []resolvedGitlink{}}), nil
 		}
 	}
 
 	o, s, err := newScratch(repo)
 	if err != nil {
-		return nil, err
+		return none, app.Fault(what, err)
 	}
 	defer s.discard()
 	var rule *gitlinkRule
-	if req.GitlinkPins {
-		projectID := ""
-		if req.ProjectID != nil {
-			projectID = *req.ProjectID
-		}
-		rule = newGitlinkRule(h.d, real, projectID)
+	if isTrue(req.GitlinkPins) {
+		rule = newGitlinkRule(h.d, real, req.ProjectID)
 	}
 	p := h.personOf(req.Author)
 	accumulator := effective[0].sha
@@ -314,12 +235,12 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 		next := effective[i]
 		res, err := mergeTree(ctx, o, h.attributes, accumulator, next.sha)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 		folded := res.tree
 		if !res.clean {
-			if len(directed) == 0 && !req.VersionPins && rule == nil {
-				return h.conflict(ctx, o, target, res, accumulator, next.sha, next, nil, nil)
+			if len(directed) == 0 && !isTrue(req.VersionPins) && rule == nil {
+				return h.conflict(ctx, o, what, target, res, accumulator, next.sha, next, nil, nil)
 			}
 			// A directed step: a resolution, a rule, or several. The conflict
 			// is taken out of the question instead of patched: both sides are
@@ -327,7 +248,7 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 			// again, where those paths are the same on both sides.
 			sides, err := sidesOf(ctx, o, res, accumulator, next.sha, res.unmerged)
 			if err != nil {
-				return nil, err
+				return none, app.Fault(what, err)
 			}
 			applies := map[string]string{}
 			for _, path := range res.unmerged {
@@ -335,10 +256,10 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 				if !ok {
 					continue
 				}
-				if sides[path].kind != "gitlink" {
+				if sides[path].kind != apigen.MergeConflictPathKindGitlink {
 					// A directive decides a submodule pin git could not
 					// decide, and nothing else.
-					return refusal(path + " is not an unmerged gitlink conflict; a resolution decides only those"), nil
+					return none, app.BadRequest(path + " is not an unmerged gitlink conflict; a resolution decides only those")
 				}
 				applies[path] = pin
 			}
@@ -347,7 +268,7 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 			if rule != nil {
 				for _, path := range res.unmerged {
 					side := sides[path]
-					if _, ok := applies[path]; ok || side.kind != "gitlink" {
+					if _, ok := applies[path]; ok || side.kind != apigen.MergeConflictPathKindGitlink {
 						continue
 					}
 					verdict, why := rule.decide(ctx, path, side.ours, side.theirs, next.sha, next.spelling)
@@ -361,15 +282,15 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 			}
 			rewritten := map[string][]byte{}
 			var stepVersions []resolvedVersion
-			if req.VersionPins {
+			if isTrue(req.VersionPins) {
 				for _, path := range res.unmerged {
 					side := sides[path]
-					if _, ok := applies[path]; ok || side.kind != "file" || side.ours == nil || side.theirs == nil {
+					if _, ok := applies[path]; ok || side.kind != apigen.MergeConflictPathKindFile || side.ours == nil || side.theirs == nil {
 						continue
 					}
 					content, versions, ok, err := decideVersions(ctx, o, path, side.base, side.ours, side.theirs)
 					if err != nil {
-						return nil, err
+						return none, app.Fault(what, err)
 					}
 					if ok {
 						rewritten[path] = content
@@ -387,27 +308,27 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 			}
 			if len(residue) > 0 {
 				// Partly directed is not directed: answer what is left.
-				return h.conflict(ctx, o, target, res, accumulator, next.sha, next, residue, declined)
+				return h.conflict(ctx, o, what, target, res, accumulator, next.sha, next, residue, declined)
 			}
 			blobs, err := writeBlobs(ctx, o, rewritten)
 			if err != nil {
-				return nil, err
+				return none, app.Fault(what, err)
 			}
 			ours, err := directedHead(ctx, o, p, accumulator, applies, blobs, target)
 			if err != nil {
-				return nil, err
+				return none, app.Fault(what, err)
 			}
 			theirs, err := directedHead(ctx, o, p, next.sha, applies, blobs, next.spelling)
 			if err != nil {
-				return nil, err
+				return none, app.Fault(what, err)
 			}
 			retry, err := mergeTree(ctx, o, h.attributes, ours, theirs)
 			if err != nil {
-				return nil, err
+				return none, app.Fault(what, err)
 			}
 			if !retry.clean {
 				// One attempt, never a loop.
-				return h.conflict(ctx, o, target, retry, ours, theirs, next, nil, declined)
+				return h.conflict(ctx, o, what, target, retry, ours, theirs, next, nil, declined)
 			}
 			for path := range applies {
 				decided[path] = true
@@ -427,29 +348,32 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 		// names it, and it is discarded with the scratch if a later step fails.
 		accumulator, err = writeCommit(ctx, o, folded, []string{accumulator, next.sha}, p, "octopus fold onto "+target)
 		if err != nil {
-			return nil, err
+			return none, app.Fault(what, err)
 		}
 	}
 
-	if a := unusedResolutions(directed, decided); a != nil {
-		return a, nil
+	if err := unusedResolutions(directed, decided); err != nil {
+		return none, err
 	}
 	// The real heads, always: the rewritten sides are throwaways.
 	message := withTrailers(mergeMessage(req, effective), resolvedVersions, resolvedGitlinks)
 	merged, err := writeCommit(ctx, o, resultTree, wanted, p, message)
 	if err != nil {
-		return nil, err
+		return none, app.Fault(what, err)
 	}
 	if err := s.migrate(); err != nil {
-		return nil, err
+		return none, app.Fault(what, err)
 	}
 	reflog := "octopus merge"
-	if req.Rebuild {
+	if isTrue(req.Rebuild) {
 		reflog = "octopus merge (rebuilt from the sources)"
 	}
 	refused, err := h.moveRef(ctx, repo, addr, target, targetOld, merged, reflog)
-	if err != nil || refused != nil {
-		return conflictOr(refused), err
+	if err != nil {
+		return none, app.Fault(what, err)
+	}
+	if refused != nil {
+		return none, refused
 	}
 	resolved := []string{}
 	for path := range decided {
@@ -461,14 +385,8 @@ func (h *handler) fold(ctx context.Context, repo *gitrepo.Repo, req *mergeReques
 		}
 	}
 	slices.Sort(resolved)
-	return reply(http.StatusOK, mergeResponse{target, merged, "merged", wanted, skipped, resolved, resolvedVersions, resolvedGitlinks}), nil
-}
-
-func conflictOr(refused *errorBody) *answer {
-	if refused == nil {
-		return nil
-	}
-	return reply(http.StatusConflict, refused)
+	return apigen.MergeBranches200(mergeResponse{Target: target, Sha: merged, Outcome: apigen.MergeResultOutcomeMerged, Parents: wanted, Skipped: skipped,
+		Resolved: resolved, ResolvedVersions: resolvedVersions, ResolvedGitlinks: resolvedGitlinks}), nil
 }
 
 // containedInAnother reports whether another head already contains hd,
@@ -488,10 +406,10 @@ func containedInAnother(ctx context.Context, o *odb, hd head, heads []head) (boo
 
 // unusedResolutions refuses a directive that decided nothing: a resolution
 // that silently does nothing is how a caller ships a typo.
-func unusedResolutions(directed map[string]string, decided map[string]bool) *answer {
+func unusedResolutions(directed map[string]string, decided map[string]bool) error {
 	for _, path := range sortedKeys(directed) {
 		if !decided[path] {
-			return refusal(path + " did not conflict; a resolution decides only a path this merge could not")
+			return app.BadRequest(path + " did not conflict; a resolution decides only a path this merge could not")
 		}
 	}
 	return nil
@@ -499,7 +417,7 @@ func unusedResolutions(directed map[string]string, decided map[string]bool) *ans
 
 // sides is what the three sides of a merge hold at one path.
 type sides struct {
-	kind               string
+	kind               apigen.MergeConflictPathKind
 	base, ours, theirs *entry
 }
 
@@ -509,7 +427,7 @@ type sides struct {
 func sidesOf(ctx context.Context, o *odb, res mergeResult, ours, theirs string, paths []string) (map[string]sides, error) {
 	out := map[string]sides{}
 	for _, path := range paths {
-		s := sides{kind: "file", base: res.base[path]}
+		s := sides{kind: apigen.MergeConflictPathKindFile, base: res.base[path]}
 		var err error
 		if s.ours, err = lookup(ctx, o, ours, path); err != nil {
 			return nil, err
@@ -518,7 +436,7 @@ func sidesOf(ctx context.Context, o *odb, res mergeResult, ours, theirs string, 
 			return nil, err
 		}
 		if s.base.isGitlink() || s.ours.isGitlink() || s.theirs.isGitlink() {
-			s.kind = "gitlink"
+			s.kind = apigen.MergeConflictPathKindGitlink
 		}
 		out[path] = s
 	}
@@ -536,28 +454,29 @@ func entryID(e *entry) *string {
 // attributed to the head folded in and described on all three sides.
 // ours and theirs are the commits the sides are read from (rewritten heads
 // on a retry); the report still names the real head.
-func (h *handler) conflict(ctx context.Context, o *odb, target string, res mergeResult, ours, theirs string, next head, only []string, declined map[string]string) (*answer, error) {
+func (h *handler) conflict(ctx context.Context, o *odb, what, target string, res mergeResult, ours, theirs string, next head, only []string, declined map[string]string) (none apigen.MergeBranchesAnswer, _ error) {
 	paths := res.unmerged
 	if only != nil {
 		paths = only
 	}
 	described, err := sidesOf(ctx, o, res, ours, theirs, paths)
 	if err != nil {
-		return nil, err
+		return none, app.Fault(what, err)
 	}
 	conflicts := []conflictedPath{}
 	for _, path := range paths {
 		s := described[path]
 		c := conflictedPath{
-			Path: path, Head: next.spelling, HeadSHA: next.sha, Reason: "content", Kind: s.kind,
+			Path: path, Head: next.spelling, HeadSha: next.sha, Reason: "content", Kind: s.kind,
 			Base: entryID(s.base), Ours: entryID(s.ours), Theirs: entryID(s.theirs),
+			Declined: nil,
 		}
 		if why, ok := declined[path]; ok {
 			c.Declined = &why
 		}
 		conflicts = append(conflicts, c)
 	}
-	return reply(http.StatusConflict, mergeConflict{"merge-conflict", target, conflicts}), nil
+	return apigen.MergeBranches409(apigen.MergeRefused{Error: "merge-conflict", Target: target, Conflicts: conflicts}), nil
 }
 
 // directedHead is one side of a directed step rewritten to hold what was
@@ -584,9 +503,11 @@ func directedHead(ctx context.Context, o *odb, p person, commit string, pins, bl
 }
 
 // mergeMessage is the caller's message, or one that says what was folded.
-func mergeMessage(req *mergeRequest, heads []head) string {
-	if req.Message != nil && strings.TrimSpace(*req.Message) != "" {
-		return *req.Message
+func isTrue(b *bool) bool { return b != nil && *b }
+
+func mergeMessage(req *apigen.MergeRequest, heads []head) string {
+	if strings.TrimSpace(req.Message) != "" {
+		return req.Message
 	}
 	var names []string
 	for _, hd := range heads[1:] {
@@ -631,7 +552,7 @@ func withTrailers(message string, versions []resolvedVersion, gitlinks []resolve
 		b.WriteString("\n\n")
 	}
 	for _, v := range versions {
-		b.WriteString("Resolved-Version: " + v.Path + ":" + strconv.Itoa(v.Line) + " ours=" + v.Ours +
+		b.WriteString("Resolved-Version: " + v.Path + ":" + strconv.Itoa(int(v.Line)) + " ours=" + v.Ours +
 			" theirs=" + v.Theirs + " -> " + v.Chosen + "\n")
 	}
 	for _, g := range gitlinks {

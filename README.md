@@ -598,6 +598,12 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   document (`app.Documented`, the way qits-workspaces-goservice hides its streams). Every other
   operation has a golden master: the release's QA runs `qits contracts coverage` and refuses an
   operation no call in `golden-masters/index.json` records.
+- **The generated API** (qits-4859). `openapigen` makes `internal/apigen`, the types and the routes,
+  from `docs/openapi.yml`; run it after a change there and commit what it writes:
+  `go run qits.wohlben.eu/qits-integrations-golib/openapigen generate`. The release's gate runs its
+  `check`. The Git addresses (`/git`, `/bootstrap-git`) stay hand-written: their handler tells the
+  paths and the callers apart itself, so their operations are marked `x-qits-in-subtree`. The
+  routes that are no operation stand in `openapigen.yaml`.
 - **This service's own pacts.** The idp calls of `auth`, the publish and the catch-up reads of
   `eventstream`, the certificate fetch and the artifact purge of an archive. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.

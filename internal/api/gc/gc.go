@@ -8,16 +8,18 @@
 package gc
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strings"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/tagsgc"
+	"qits.wohlben.eu/qits-integrations-golib/apicall"
 )
 
 // maxBody caps a request body: the pin sources' answers.
@@ -46,53 +48,36 @@ func Register(mux app.Mux, d *app.Deps) {
 		Backups: d.Backups, Announcer: d.Announcer, KeepNewest: d.Config.TagGC.KeepNewest, MinAge: d.Config.TagGC.MinAge,
 		Log: d.Log,
 	}}
-	mux.Handle("POST /githost/api/gc/tags", d.Auth.Require(access.AdminRole, access.AdminAgentRole)(http.HandlerFunc(a.tags)))
+	apigen.RegisterGcResource(mux, a, d.Gate(map[apicall.Operation][]string{apigen.OpCollectTags: {access.AdminRole, access.AdminAgentRole}}), d.Failed)
 }
 
-type errorBody struct {
-	Error  string `json:"error"`
-	Detail string `json:"detail,omitempty"`
-}
-
-func fail(w http.ResponseWriter, status int, code, detail string) {
-	app.JSON(w, status, errorBody{code, detail})
-}
-
-// request is the body: dryRun is true unless the caller says false.
-type request struct {
-	DryRun *bool                      `json:"dryRun"`
-	Pins   map[string]json.RawMessage `json:"pins"`
-}
-
-func (a *api) tags(w http.ResponseWriter, r *http.Request) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
+func (a *api) tags(ctx context.Context, call apigen.CollectTagsCall) (none apigen.CollectTagsAnswer, _ error) {
+	const form = "The body is not a JSON object with dryRun and pins."
+	req, err := call.Body(maxBody)
 	var tooLarge *http.MaxBytesError
-	if errors.As(err, &tooLarge) {
-		fail(w, http.StatusRequestEntityTooLarge, "too-large", "The body is larger than 4 MiB.")
-		return
+	switch {
+	case errors.As(err, &tooLarge):
+		return none, app.Refuse(http.StatusRequestEntityTooLarge, "too-large", "The body is larger than 4 MiB.")
+	case err != nil:
+		return none, app.BadRequest(form)
 	}
-	if err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "The body could not be read.")
-		return
+	var pins map[string]json.RawMessage
+	if req.Pins != nil {
+		if err := json.Unmarshal(req.Pins, &pins); err != nil {
+			return none, app.BadRequest(form)
+		}
 	}
-	var req request
-	if err := json.Unmarshal(raw, &req); err != nil {
-		fail(w, http.StatusBadRequest, "bad-request", "The body is not a JSON object with dryRun and pins.")
-		return
-	}
-	pinned, detail := pinnedVersions(req.Pins)
+	pinned, detail := pinnedVersions(pins)
 	if detail != "" {
-		fail(w, http.StatusBadRequest, "bad-pins", detail)
-		return
+		return none, app.Refuse(http.StatusBadRequest, "bad-pins", detail)
 	}
 	dryRun := req.DryRun == nil || *req.DryRun
-	rep, err := a.collector.Collect(r.Context(), pinned, dryRun)
+	rep, err := a.collector.Collect(ctx, pinned, dryRun)
 	if err != nil {
-		a.d.LogFailure(r, "tag collection: the repositories could not be listed", err)
-		fail(w, http.StatusInternalServerError, "database", "The repositories could not be listed.")
-		return
+		a.d.LogFailure(ctx, "tag collection: the repositories could not be listed", err)
+		return none, app.Refuse(http.StatusInternalServerError, "database", "The repositories could not be listed.")
 	}
-	app.JSON(w, http.StatusOK, rep)
+	return apigen.CollectTags200(rep), nil
 }
 
 // pinnedVersions are the release versions the pin sources name; the detail
