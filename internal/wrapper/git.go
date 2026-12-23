@@ -193,7 +193,7 @@ func (w *Writer) Commit(ctx context.Context, repo *gitrepo.Repo, addr events.Add
 		if w.beforeUpdate != nil {
 			w.beforeUpdate(attempt)
 		}
-		if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: "+refrules.FirstLine(ch.Message), ref, commit, tip); err != nil {
+		if err := repo.UpdateRef(ctx, "-m", "qits-githost: "+refrules.FirstLine(ch.Message), ref, commit, tip); err != nil {
 			now, rerr := repo.RefSHA(ctx, ref)
 			if rerr == nil && now != tip {
 				continue // lost the race: read the new tip and build again
@@ -265,7 +265,7 @@ func (w *Writer) MoveRef(ctx context.Context, repo *gitrepo.Repo, addr events.Ad
 	if expect == "" {
 		expect = gitrepo.ZeroSHA
 	}
-	if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: "+refrules.FirstLine(reason), ref, new, expect); err != nil {
+	if err := repo.UpdateRef(ctx, "-m", "qits-githost: "+refrules.FirstLine(reason), ref, new, expect); err != nil {
 		if now, rerr := repo.RefSHA(ctx, ref); rerr == nil && now != old {
 			return fmt.Errorf("%w: %s", ErrMoved, ref)
 		}
@@ -400,7 +400,7 @@ func (w *Writer) Seed(ctx context.Context, repo *gitrepo.Repo, addr events.Addre
 		return "", err
 	}
 	ref := "refs/heads/" + branch
-	if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: "+refrules.FirstLine(message), ref, commit, gitrepo.ZeroSHA); err != nil {
+	if err := repo.UpdateRef(ctx, "-m", "qits-githost: "+refrules.FirstLine(message), ref, commit, gitrepo.ZeroSHA); err != nil {
 		return "", err
 	}
 	w.announce(ctx, repo, addr, ref, gitrepo.ZeroSHA, commit)

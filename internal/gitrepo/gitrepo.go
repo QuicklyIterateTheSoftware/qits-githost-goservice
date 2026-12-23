@@ -326,6 +326,18 @@ func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args .
 	return stdout.Bytes(), nil
 }
 
+// UpdateRef runs git update-ref with args. A caller who leaves before it does
+// not move the ref; one who leaves while it runs does not end it: a git killed
+// half way may have moved the ref with nobody to announce it, or leave its
+// lock behind.
+func (r *Repo) UpdateRef(ctx context.Context, args ...string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := r.Run(context.WithoutCancel(ctx), nil, append([]string{"update-ref"}, args...)...)
+	return err
+}
+
 // ended is err with the context error in it when ctx has ended: a git that was
 // killed for it says only "signal: killed".
 func ended(ctx context.Context, err error) error {

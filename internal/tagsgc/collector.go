@@ -330,7 +330,7 @@ func (c *Collector) deleteOnHost(ctx context.Context, x row, tags []string, obje
 	var moves []refrules.Command
 	for _, t := range tags {
 		ref := "refs/tags/" + t
-		if _, err := x.bare.Run(ctx, nil, "update-ref", "-m", "qits-githost: tag collection", "-d", ref, objects[t]); err != nil {
+		if err := x.bare.UpdateRef(ctx, "-m", "qits-githost: tag collection", "-d", ref, objects[t]); err != nil {
 			kept++
 			last = err
 			continue

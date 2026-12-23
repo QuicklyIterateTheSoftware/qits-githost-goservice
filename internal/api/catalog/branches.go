@@ -66,7 +66,7 @@ func (a *api) deleteBranch(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "no-such-branch", "Unknown branch: "+branch)
 		return
 	}
-	if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: delete "+ref, "-d", ref, sha); err != nil {
+	if err := repo.UpdateRef(ctx, "-m", "qits-githost: delete "+ref, "-d", ref, sha); err != nil {
 		if now, rerr := wrapper.Tip(ctx, repo, branch); rerr == nil && now != sha {
 			fail(w, http.StatusConflict, "ref-moved", ref+" moved while it was being deleted; try again.")
 			return

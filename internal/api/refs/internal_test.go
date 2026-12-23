@@ -2,9 +2,13 @@ package refs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
@@ -57,6 +61,50 @@ func TestARefThatMovedUnderTheWriteIsRefused(t *testing.T) {
 	// A prefix of another ref is not that ref.
 	if sha, _ := exactRef(ctx, repo, "refs/heads"); sha != "" {
 		t.Fatalf("refs/heads resolved to %s", sha)
+	}
+}
+
+// The caller leaves while git moves the ref: the move is answered and
+// announced (qits-4822).
+func TestARefMovedAsTheCallerLeavesIsAnnounced(t *testing.T) {
+	dir := t.TempDir()
+	moved, git := filepath.Join(dir, "moved"), filepath.Join(dir, "git")
+	script := "#!/bin/sh\ncase \"$*\" in *update-ref*) git \"$@\" && touch '" + moved + "' && exec sleep 1;; esac\nexec git \"$@\"\n"
+	if err := os.WriteFile(git, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	store, err := gitrepo.NewStore(t.TempDir(), git)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := store.Create(context.Background(), "r1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commit := testkit.Commit(t, repo, "", nil, nil, "feat(qits-1): a")
+	bus := &testkit.Bus{}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := &handler{d: &app.Deps{Repos: store, Announcer: &events.Announcer{Bus: bus, Log: log}, Log: log}}
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(moved); err == nil {
+				leave()
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}()
+	refused, err := h.moveRef(ctx, repo, events.Address{RepoID: "r1"}, "refs/heads/x", "", commit, "test")
+	if ctx.Err() == nil {
+		t.Fatal("the caller never left")
+	}
+	if n := len(bus.Take()); err != nil || refused != nil || n != 1 {
+		t.Fatalf("%d events, %v %v", n, refused, err)
+	}
+	// One who left before it moves nothing.
+	if _, err := h.moveRef(ctx, repo, events.Address{RepoID: "r1"}, "refs/heads/y", "", commit, "test"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a caller who had left: %v", err)
 	}
 }
 

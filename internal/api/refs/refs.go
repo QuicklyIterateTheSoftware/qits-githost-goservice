@@ -259,7 +259,7 @@ func (h *handler) moveRef(ctx context.Context, repo *gitrepo.Repo, addr events.A
 	if old == "" {
 		old = gitrepo.ZeroSHA
 	}
-	if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: "+reflog, ref, to, old); err != nil {
+	if err := repo.UpdateRef(ctx, "-m", "qits-githost: "+reflog, ref, to, old); err != nil {
 		current, rerr := exactRef(ctx, repo, ref)
 		if rerr == nil && current != expectedOld {
 			return &errorBody{"ref-moved", ref + ": LOCK_FAILURE"}, nil
@@ -719,7 +719,7 @@ func (h *handler) deleteBranch(w http.ResponseWriter, r *http.Request) {
 		conflictBody(w, "ref-moved", ref+" is at "+sha+", not "+expected[0])
 		return
 	}
-	if _, err := repo.Run(ctx, nil, "update-ref", "-m", "qits-githost: delete "+ref, "-d", ref, sha); err != nil {
+	if err := repo.UpdateRef(ctx, "-m", "qits-githost: delete "+ref, "-d", ref, sha); err != nil {
 		if current, rerr := exactRef(ctx, repo, ref); rerr == nil && current != sha {
 			conflictBody(w, "ref-moved", ref+": LOCK_FAILURE")
 			return
