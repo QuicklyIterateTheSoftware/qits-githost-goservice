@@ -1,0 +1,3 @@
+# How this wrapper is released. It names no archetype and no artifacts: the wrapper builds and
+# publishes nothing. Its release checks the submodules it declares, in
+# `.config/qits/release-steps.yml`.

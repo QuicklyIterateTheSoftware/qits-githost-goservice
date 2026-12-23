@@ -1,0 +1,29 @@
+# What a release request of this wrapper checks: every submodule .gitmodules declares has a relative
+# url and is pinned to a commit. A project without submodules passes. That the pinned commit exists
+# is checked by qits-release, which checks each one out before this step.
+build:
+  - name: check submodules
+    memory: 256
+    timeout: 300
+    script: |
+      set -eu
+      test -e .gitmodules || { echo "no .gitmodules: this project has no submodules yet"; exit 0; }
+      # A file git cannot read stops here; below, no output only means no submodules.
+      git config -f .gitmodules --list >/dev/null
+      names=$(git config -f .gitmodules --name-only --get-regexp '^submodule\.' | sed 's/\.[^.]*$//' | sort -u)
+      failed=0
+      # One name a line: a submodule's name may hold a space.
+      IFS='
+      '
+      for name in $names; do
+        path=$(git config -f .gitmodules --get "$name.path" || :)
+        url=$(git config -f .gitmodules --get "$name.url" || :)
+        case "$url" in
+          ../*) ;;
+          *) echo "$name: its url is not relative (../<repository>.git): $url" >&2; failed=1 ;;
+        esac
+        mode=$(git ls-tree HEAD -- "$path" | cut -d ' ' -f 1)
+        test "$mode" = 160000 || { echo "$name: no commit is pinned at its path: $path" >&2; failed=1; }
+      done
+      test "$failed" = 0
+      echo "every declared submodule has a relative url and a pin"
