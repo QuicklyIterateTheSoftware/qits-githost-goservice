@@ -341,6 +341,7 @@ func (g *gitHandler) push(r *http.Request, repo *gitrepo.Repo, scope refrules.Sc
 
 func (g *gitHandler) serve(w http.ResponseWriter, r *http.Request, o *opened, op string, push *transport.Push, user string) {
 	if push != nil && op == transport.ReceivePack {
+		push.Name = o.address.RepoName
 		// The push's record goes to disk before git runs, and the events are
 		// delivered or in the outbox before the response ends; a crash or a
 		// failed read in between is replayed later (Recover).

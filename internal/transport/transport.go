@@ -5,6 +5,7 @@ package transport
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -64,6 +65,8 @@ type Push struct {
 	// be durable when it returns; an error keeps the state directory, so a
 	// later Recover announces the push again.
 	Announce func(Received) error
+	// Name is the repository's name in the log; empty is its id.
+	Name string
 }
 
 // Received is what one push moved.
@@ -191,6 +194,7 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 		return nil, nil
 	}
 	handler.ServeHTTP(deaf{w}, req)
+	b.logRefused(cmp.Or(push.Name, repo.ID), sanitize(user), hooks.Refused(state))
 	moved, err := hooks.Received(state)
 	if err != nil {
 		keep = true // what moved may be read later
@@ -203,6 +207,52 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 		}
 	}
 	return moved, nil
+}
+
+// The most refs a refusal's line names, and the longest reason it gives.
+const (
+	loggedRefs   = 5
+	loggedReason = 500
+)
+
+// logRefused writes one line per rule that refused a push: usually one, two
+// only when single refs were refused for different rules. A caller's error is
+// INFO, as the server's other refusals are; a check of this host that broke
+// is WARN. A workspace's daemon tries a refused push again with growing
+// pauses, and each try is a push, so it has its line.
+func (b *Backend) logRefused(repository, subject string, refusals []hooks.Refusal) {
+	byRule := map[string]*hooks.Refusal{}
+	var order []*hooks.Refusal
+	for _, r := range refusals {
+		if same := byRule[r.Rule]; same != nil {
+			same.Refs = append(same.Refs, r.Refs...)
+			continue
+		}
+		byRule[r.Rule] = &r
+		order = append(order, &r)
+	}
+	for _, r := range order {
+		level := slog.LevelInfo
+		if r.Rule == hooks.RuleNoVerdict || r.Rule == hooks.RuleHookFailed {
+			level = slog.LevelWarn
+		}
+		branches := make([]string, 0, loggedRefs)
+		for _, ref := range r.Refs[:min(loggedRefs, len(r.Refs))] {
+			branches = append(branches, strings.TrimPrefix(ref, "refs/heads/"))
+		}
+		branch := strings.Join(branches, ", ")
+		if more := len(r.Refs) - loggedRefs; more > 0 {
+			branch += fmt.Sprintf(" and %d more", more)
+		}
+		attrs := []any{"repository", repository, "branch", branch, "subject", subject, "rule", r.Rule}
+		if r.Reason != "" {
+			attrs = append(attrs, "reason", strings.ToValidUTF8(r.Reason[:min(loggedReason, len(r.Reason))], ""))
+		}
+		if r.Commits > 0 {
+			attrs = append(attrs, "commits", r.Commits, "commit", r.Commit)
+		}
+		b.log().Log(context.Background(), level, "push refused", attrs...)
+	}
 }
 
 // deaf writes to a caller who may have left. cgi closes git's output when a

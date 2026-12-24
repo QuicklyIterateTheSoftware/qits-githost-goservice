@@ -278,6 +278,8 @@ type Options struct {
 	Config func(*config.Config)
 	// Routes are the REST route groups to serve.
 	Routes []server.Routes
+	// Log is the service's log; nil discards it.
+	Log io.Writer
 }
 
 // Start runs the service for the test.
@@ -323,6 +325,9 @@ func Start(t testing.TB, opts Options) *Env {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if testing.Verbose() {
 		log = slog.New(slog.NewTextHandler(os.Stderr, nil))
+	}
+	if opts.Log != nil {
+		log = slog.New(slog.NewTextHandler(opts.Log, nil))
 	}
 	bus := &Bus{Cause: func(ctx context.Context) string { return httpx.From(ctx).CausationID }}
 	// The forge is reached over plain http in the tests (StartForge).

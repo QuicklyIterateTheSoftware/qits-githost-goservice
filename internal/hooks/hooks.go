@@ -15,6 +15,10 @@
 //   - update refuses each ref the pre-receive hook wrote down.
 //   - post-receive writes every ref that moved to the state directory, which
 //     the HTTP handler reads after http-backend ends to announce the push.
+//
+// A hook that refuses writes that to the state directory too, for the HTTP
+// handler to log (Refused). It is written after the decision and its failure
+// is ignored: the exit code never depends on it.
 package hooks
 
 import (
@@ -52,7 +56,70 @@ const (
 	rejectFile = "rejected.json"
 	// ReceivedFile lists every ref that moved: "<old> <new> <ref>" lines.
 	ReceivedFile = "received"
+	// refusedFile holds what the hooks refused, one JSON Refusal per line.
+	refusedFile = "refused"
 )
+
+// The rules a Refusal names.
+const (
+	RuleScope         = "scope"
+	RuleProtectedRef  = "protected ref"
+	RuleCommitMessage = "commit message"
+	// RuleNoVerdict and RuleHookFailed are this host's own trouble.
+	RuleNoVerdict  = "no verdict"
+	RuleHookFailed = "hook failed"
+)
+
+// Refusal is one refusal of a hook, for the log: no commit content, and no
+// credential, which the hooks never see.
+type Refusal struct {
+	Rule string   `json:"rule"`
+	Refs []string `json:"refs,omitempty"`
+	// Reason is the first ref's; the pusher reads it too. Empty for a commit
+	// message.
+	Reason string `json:"reason,omitempty"`
+	// Commits is how many commits a message rule refused, Commit the first.
+	Commits int    `json:"commits,omitempty"`
+	Commit  string `json:"commit,omitempty"`
+}
+
+// note writes a refusal to the push's state directory, best effort.
+func note(r Refusal) {
+	state := os.Getenv(EnvState)
+	if state == "" {
+		return
+	}
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(filepath.Join(state, refusedFile), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return
+	}
+	_, _ = f.Write(append(raw, '\n'))
+	_ = f.Close()
+}
+
+// Refused reads what the hooks of a push refused, as far as it can be read.
+// A state directory that is gone means that the update hook refused every ref.
+func Refused(state string) []Refusal {
+	raw, err := os.ReadFile(filepath.Join(state, refusedFile))
+	if err != nil {
+		if _, gone := os.Stat(state); errors.Is(gone, os.ErrNotExist) {
+			return []Refusal{{Rule: RuleNoVerdict, Reason: NoVerdictRefusal}}
+		}
+		return nil
+	}
+	var out []Refusal
+	for _, line := range bytes.Split(raw, []byte("\n")) {
+		var r Refusal
+		if json.Unmarshal(line, &r) == nil && r.Rule != "" {
+			out = append(out, r)
+		}
+	}
+	return out
+}
 
 // NoVerdictRefusal is the update hook's answer when it finds no verdict of
 // pre-receive: it refuses rather than let an unchecked ref through.
@@ -110,6 +177,13 @@ func Main(name string, args []string, stdin io.Reader, stderr io.Writer) int {
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "qits-githost: %s hook failed: %v\n", name, err)
+		if name != "post-receive" { // it refuses nothing: the refs have moved
+			failed := Refusal{Rule: RuleHookFailed, Reason: name + ": " + err.Error()}
+			if name == "update" && len(args) > 0 {
+				failed.Refs = args[:1]
+			}
+			note(failed)
+		}
 		return 1
 	}
 	return code
@@ -155,6 +229,7 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 	s := scope()
 	if refused := refrules.RejectOutsideScope(commands, s); refused != nil {
 		writeRefusals(stderr, refused)
+		note(Refusal{Rule: RuleScope, Refs: refsOf(commands), Reason: refused[0].Reason})
 		return 1, nil
 	}
 	protection := refrules.Protection{
@@ -179,6 +254,14 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 		return 1, err
 	}
 	return checkMessages(commands, stderr), nil
+}
+
+func refsOf(commands []refrules.Command) []string {
+	refs := make([]string, 0, len(commands))
+	for _, c := range commands {
+		refs = append(refs, c.Ref)
+	}
+	return refs
 }
 
 func writeRefusals(stderr io.Writer, refused []refrules.Refusal) {
@@ -275,6 +358,14 @@ func refuseMessages(commands []refrules.Command, stderr io.Writer, offenders []r
 	for _, c := range commands {
 		fmt.Fprintln(stderr, c.Ref+": "+reason)
 	}
+	refusal := Refusal{Rule: RuleCommitMessage, Refs: refsOf(commands), Commits: len(offenders)}
+	if capExceeded {
+		refusal.Reason = reason
+	}
+	if len(offenders) > 0 {
+		refusal.Commit = offenders[0].SHA
+	}
+	note(refusal)
 	return 1
 }
 
@@ -305,6 +396,7 @@ func updateHook(args []string, stderr io.Writer) (int, error) {
 	raw, err := os.ReadFile(filepath.Join(state, rejectFile))
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Fprintln(stderr, args[0]+": "+NoVerdictRefusal)
+		note(Refusal{Rule: RuleNoVerdict, Refs: args[:1], Reason: NoVerdictRefusal})
 		return 1, nil
 	}
 	if err != nil {
@@ -316,6 +408,7 @@ func updateHook(args []string, stderr io.Writer) (int, error) {
 	}
 	if reason, ok := reasons[args[0]]; ok {
 		fmt.Fprintln(stderr, args[0]+": "+reason)
+		note(Refusal{Rule: RuleProtectedRef, Refs: args[:1], Reason: reason})
 		return 1, nil
 	}
 	return 0, nil

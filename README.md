@@ -392,6 +392,14 @@ exec this same binary as `qits-githost-goservice hook <name>`:
 
 The token never reaches git: the handler strips `Authorization` before it starts http-backend.
 
+Every refused push is logged once (qits-5113): `push refused` with `repository`, `branch`, the
+credential's `subject` and the `rule`: `scope`, `protected ref` or `commit message` at INFO, `no
+verdict` or `hook failed` (this host's own trouble) at WARN. The hook that refuses writes it to the
+push's scratch directory, and the handler logs it when git has ended. What cannot be written there is
+only missing in the log: the push stays refused. For a commit message the line gives the number of
+commits and the first one's id, never its text. A workspace's daemon tries a refused push again, at most
+every 10 minutes in the end, and each try has its line.
+
 ## Direct ingress (qits-3260)
 
 With `tls: wildcard` in `.config/qits/deployments.yml` the deployer hands the service the platform
