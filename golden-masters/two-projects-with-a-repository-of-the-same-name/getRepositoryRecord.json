@@ -1,0 +1,4 @@
+{
+  "error": "ambiguous-repository",
+  "detail": "Several projects have a repository \"contract-service\": contract, contract-other. Name its project too."
+}

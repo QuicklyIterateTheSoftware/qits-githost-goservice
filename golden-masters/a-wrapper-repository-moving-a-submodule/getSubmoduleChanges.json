@@ -1,6 +1,7 @@
 {
   "path": "components/qits-ci/qits-ci-service",
   "repositoryId": "00000000-0000-4000-8000-000000000003",
+  "repositoryName": "qits-ci-service",
   "name": "qits-ci-service",
   "oldSha": "0000000000000000000000000000000000000003",
   "newSha": "0000000000000000000000000000000000000004",

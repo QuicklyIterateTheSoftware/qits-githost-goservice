@@ -68,6 +68,8 @@ type states struct {
 	env *testkit.Env
 	// restore makes readable again what unreadable damaged.
 	restore []func()
+	// slug names the projects that a state gives none; "" is slug-<id>.
+	slug string
 }
 
 func uuid() string {
@@ -83,6 +85,112 @@ func uuid() string {
 // repositories" freezes its repositories to: a consumer shows both answers side by side and
 // matches them by id, so the two recordings name the same repositories.
 func (s *states) handlers() map[string]func() params {
+	all := s.byID()
+	maps.Copy(all, s.byName(all))
+	return all
+}
+
+// The names of "a project with a wrapper repository", which the states asked for by name share:
+// a consumer that shows two of them side by side matches them by project and name.
+const (
+	projectSlug   = "contract"
+	oldRepository = "contract-old-service"
+)
+
+// byName are the states of the readable ids (qits-4945): a consumer asks for the project by its
+// slug and for the repository by its name. Each sets up a state of byID, so both answers name
+// the same things; its params add projectSlug and repoName. An operation has a state of its own
+// for this, because a consumer finds a recording by state and operation.
+func (s *states) byName(all map[string]func() params) map[string]func() params {
+	out := map[string]func() params{
+		// Its name alone does not say which repository is meant: its project's slug does.
+		"two projects with a repository of the same name": func() params {
+			a, b := sorted(uuid(), uuid())
+			s.create(a)
+			s.create(b)
+			project, other := sorted(uuid(), uuid())
+			s.rowOf(a, project, projectSlug, repoName)
+			s.rowOf(b, other, "contract-other", repoName)
+			return params{"repositoryId": a, "otherRepositoryId": b, "projectSlug": projectSlug, "otherProjectSlug": "contract-other", "repoName": repoName}
+		},
+	}
+	for name, of := range map[string]string{
+		"a project with a wrapper repository, asked for by its slug":             "a project with a wrapper repository",
+		"a project with repository rows, asked for by its slug":                  "a project with repository rows",
+		"a project with a frontend repository, asked for by its slug":            "a project with a frontend repository",
+		"a project whose components back up to twins, asked for by its slug":     "a project whose components back up to twins",
+		"a repository with a backup twin, asked for by its project's slug":       "a repository with a backup twin",
+		"a wrapper repository moving a submodule, asked for by its name":         "a wrapper repository moving a submodule",
+		"a repository with files on main, asked for by its name":                 "a repository with files on main",
+		"a repository with an image on main, asked for by its name":              "a repository with an image on main",
+		"a repository with a side branch, asked for by its name":                 "a repository with a side branch",
+		"a repository with a branch off main, asked for by its name":             "a repository with a branch off main",
+		"a repository with a branch to fold, asked for by its name":              "a repository with a branch to fold",
+		"a repository with the release tag, asked for by its name":               "a repository with the release tag",
+		"a repository whose main contains a commit, asked for by its name":       "a repository whose main contains a commit",
+		"a repository with a pact file history, asked for by its name":           "a repository with a pact file history",
+		"a repository with counted lines, asked for by its name":                 "a repository with counted lines",
+		"a wrapper repository with a submodule, asked for by its project's slug": "a wrapper repository with a submodule",
+	} {
+		out[name] = func() params {
+			s.slug = projectSlug
+			defer func() { s.slug = "" }()
+			p := all[of]()
+			if p["projectId"] == nil && of != "a repository with counted lines" { // it has no name yet
+				s.name(uuid(), p["repositoryId"].(string))
+			}
+			p["projectSlug"] = projectSlug
+			switch of {
+			case "a project with a wrapper repository":
+				p["repoName"], p["undeclaredRepoName"] = submoduleName, oldRepository
+			case "a project with a frontend repository", "a project whose components back up to twins":
+			default:
+				p["repoName"] = repoName
+			}
+			return p
+		}
+	}
+	// The lines-of-code states with nameless repositories, with their names.
+	for name, of := range map[string]struct {
+		state string
+		named map[string]string // the param with the id, the name
+	}{
+		"a named repository not counted yet":            {"a repository not counted yet", map[string]string{"repositoryId": submoduleName}},
+		"a named repository with no commit":             {"a repository with no commit", map[string]string{"repositoryId": submoduleName}},
+		"a named repository counted at an older commit": {"a repository counted at an older commit", map[string]string{"repositoryId": submoduleName}},
+		"two named repositories, one counted":           {"two repositories, one counted", map[string]string{"countedRepositoryId": submoduleName, "pendingRepositoryId": oldRepository}},
+		"two named repositories, one counted and one unreadable": {"two repositories, one counted and one unreadable",
+			map[string]string{"countedRepositoryId": submoduleName, "unreadableRepositoryId": oldRepository}},
+	} {
+		out[name] = func() params {
+			p, project := all[of.state](), uuid()
+			for param, name := range of.named {
+				s.rowOf(p[param].(string), project, projectSlug, name)
+			}
+			p["projectSlug"] = projectSlug
+			return p
+		}
+	}
+	return out
+}
+
+// rowOf writes the row of a service named name.
+func (s *states) rowOf(id, project, slug, name string) {
+	if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: slug,
+		Name: ptr(name), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{name}, NamesRevision: 1}); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *states) slugOf(project string) string {
+	if s.slug != "" {
+		return s.slug
+	}
+	return "slug-" + project
+}
+
+// byID are the states a consumer asks by id in, and those of neither.
+func (s *states) byID() map[string]func() params {
 	return map[string]func() params{
 		"a repository with counted lines": func() params {
 			id := uuid()
@@ -553,7 +661,7 @@ func (s *states) handlers() map[string]func() params {
 			s2 := testkit.Commit(s.t, sub, s1, testkit.Text(map[string]string{"README.md": "# CI\n\nTwo.\n", "src/Two.java": "class Two {}\n"}), nil,
 				"feat(contract-2): two\n")
 			testkit.SetRef(s.t, sub, "refs/heads/main", s2)
-			if _, _, err := s.env.Deps.Names.Apply(context.Background(), subID, project, "slug-"+project, []string{submoduleName}, 1); err != nil {
+			if _, _, err := s.env.Deps.Names.Apply(context.Background(), subID, project, s.slugOf(project), []string{submoduleName}, 1); err != nil {
 				s.t.Fatal(err)
 			}
 			s.create(wrapperID)
@@ -608,7 +716,7 @@ func (s *states) unreadable(id string) {
 }
 
 func (s *states) name(project, id string) {
-	if _, _, err := s.env.Deps.Names.Apply(context.Background(), id, project, "slug-"+project, []string{repoName}, 1); err != nil {
+	if _, _, err := s.env.Deps.Names.Apply(context.Background(), id, project, s.slugOf(project), []string{repoName}, 1); err != nil {
 		s.t.Fatal(err)
 	}
 }

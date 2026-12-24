@@ -91,6 +91,7 @@
   ],
   "wrapper": {
     "repositoryId": "00000000-0000-4000-8000-000000000003",
+    "repositoryName": "contract-qits",
     "branch": "main",
     "entries": [
       {
@@ -99,7 +100,8 @@
         "component": "contract",
         "url": "../contract-frontend.git",
         "branch": null,
-        "repositoryId": "00000000-0000-4000-8000-000000000002"
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "repositoryName": "contract-frontend"
       }
     ]
   }

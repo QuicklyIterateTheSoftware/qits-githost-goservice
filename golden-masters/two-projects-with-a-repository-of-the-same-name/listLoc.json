@@ -1,0 +1,20 @@
+{
+  "entries": [
+    {
+      "repositoryId": "00000000-0000-4000-8000-000000000002",
+      "repository": "contract-service",
+      "projectSlug": "contract",
+      "commitSha": null,
+      "status": "EMPTY",
+      "languages": []
+    },
+    {
+      "repositoryId": "00000000-0000-4000-8000-000000000001",
+      "repository": "contract-service",
+      "projectSlug": "contract-other",
+      "commitSha": null,
+      "status": "EMPTY",
+      "languages": []
+    }
+  ]
+}

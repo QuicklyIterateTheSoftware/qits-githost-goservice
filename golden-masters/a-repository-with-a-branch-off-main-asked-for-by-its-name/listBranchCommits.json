@@ -1,0 +1,38 @@
+{
+  "branch": "feature/contract",
+  "parent": "main",
+  "commits": [
+    {
+      "hash": "0000000000000000000000000000000000000002",
+      "shortHash": "5b3c14f",
+      "author": "qits contract",
+      "email": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z",
+      "message": "tidy up the notes",
+      "files": [
+        "docs/notes.md"
+      ],
+      "parents": [
+        "0000000000000000000000000000000000000001"
+      ],
+      "fold": false
+    },
+    {
+      "hash": "0000000000000000000000000000000000000001",
+      "shortHash": "5f24aa7",
+      "author": "qits contract",
+      "email": "contract@qits.test",
+      "date": "2026-01-01T00:00:00Z",
+      "message": "feat(contract-1): branch",
+      "files": [
+        "pom.xml",
+        "src/Feature.java"
+      ],
+      "parents": [
+        "0000000000000000000000000000000000000003"
+      ],
+      "fold": false
+    }
+  ],
+  "truncated": false
+}
