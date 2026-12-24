@@ -290,7 +290,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 		if !closedReleaseStates[state] {
 			ref := strings.TrimSpace(r.QualifiedID)
 			if ref == "" {
-				ref = r.ID
+				ref = "one without a qualified id" // it blocks all the same
 			}
 			entry := fmt.Sprintf("open release request: %s (%s)", ref, state)
 			if !seenRelease[entry] {

@@ -159,7 +159,6 @@
           "content": {
             "requests": [
               {
-                "id": "00000000-0000-4000-8000-000000000012",
                 "qualifiedId": "csa-rr-2",
                 "sources": [
                   {
@@ -187,15 +186,6 @@
                 {
                   "match": "type",
                   "min": 0
-                }
-              ]
-            },
-            "$.requests[*].id": {
-              "combine": "AND",
-              "matchers": [
-                {
-                  "match": "regex",
-                  "regex": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
                 }
               ]
             },

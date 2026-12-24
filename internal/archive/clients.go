@@ -70,7 +70,6 @@ type DeploymentActiveCheck interface {
 
 // ReleaseRequestSummary is one release request returned by qits-release.
 type ReleaseRequestSummary struct {
-	ID          string `json:"id"`
 	QualifiedID string `json:"qualifiedId"`
 	State       string `json:"state"`
 	// Sources are what the request folds; a BRANCH source names a branch of

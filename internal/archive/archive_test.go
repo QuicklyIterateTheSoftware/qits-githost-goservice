@@ -83,7 +83,7 @@ func (f *fakeReleases) OpenRequest(_ context.Context, repoID, branch string) (ar
 	}
 	r := f.recorded[repoID]
 	if r == nil {
-		r = &archive.ReleaseRequestSummary{ID: "rr-wrapper-1", QualifiedID: opened.QualifiedID, State: "PENDING"}
+		r = &archive.ReleaseRequestSummary{QualifiedID: opened.QualifiedID, State: "PENDING"}
 		f.recorded[repoID] = r
 	}
 	src := archive.ReleaseRequestSource{Kind: "BRANCH", Name: branch}
@@ -430,8 +430,9 @@ func TestArchiveCollectsAllBlockersBeforeRefusing(t *testing.T) {
 		},
 	}
 	h.releases.reqs = []archive.ReleaseRequestSummary{
-		{ID: "rr-closed", QualifiedID: "qbar-rr-1", State: "FINALIZED"},
-		{ID: "rr-open", QualifiedID: "qbar-rr-2", State: "PENDING"},
+		{QualifiedID: "qbar-rr-1", State: "FINALIZED"},
+		{QualifiedID: "qbar-rr-2", State: "PENDING"},
+		{State: "FOLDED"},
 	}
 	h.blockers.res = archive.ArchiveBlockersResult{
 		Blocked: true,
@@ -450,6 +451,7 @@ func TestArchiveCollectsAllBlockersBeforeRefusing(t *testing.T) {
 		"active deployment: qits-bar in dev [ACTIVE]",
 		"pending deployment request: qits-bar in prod [PENDING]",
 		"open release request: qbar-rr-2 (PENDING)",
+		"open release request: one without a qualified id (FOLDED)",
 		"dependent repository qits-consumer declares a pact and pins eu.wohlben.qits:bar-client",
 	} {
 		if !strings.Contains(msg, want) {
@@ -885,7 +887,7 @@ func TestArchiveCutsFromMainWithoutAnOpenArchiveBranch(t *testing.T) {
 			ahead := testkit.Commit(t, wRepo, mainTip, testkit.Text(map[string]string{"X": "x\n"}), nil, "chore(platform): x\n")
 			testkit.SetRef(t, wRepo, "refs/heads/ticket/qits-1", ahead)
 			testkit.SetRef(t, wRepo, "refs/heads/archive/qits-other", ahead)
-			h.releases.record("w1", archive.ReleaseRequestSummary{ID: "rr-0", State: "PENDING", Sources: []archive.ReleaseRequestSource{
+			h.releases.record("w1", archive.ReleaseRequestSummary{QualifiedID: "w1-rr-1", State: "PENDING", Sources: []archive.ReleaseRequestSource{
 				{Kind: "BRANCH", Name: "ticket/qits-1"},
 				{Kind: "VERSION", Name: "archive/qits-other"},
 			}})

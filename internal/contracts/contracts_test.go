@@ -222,7 +222,7 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 
 // releasePact is what an archive reads of qits-release (qits-4873): the
 // repository's requests, of which an open one stops it, and the request it opens
-// for the wrapper, whose ids it answers.
+// for the wrapper, both by their qualified id.
 func releasePact(t *testing.T) contracts.ConsumerPact {
 	release := contracts.MustReadGoldenMasters(t, releasegoldenmasters.FS, "qits-release-service")
 	return release.Pact(t, "qits-githost-goservice", nil,
@@ -231,12 +231,12 @@ func releasePact(t *testing.T) contracts.ConsumerPact {
 			State:       "a project with a finalized release request",
 			OperationID: "listRepositoryReleaseRequests",
 			Client:      "internal/archive.ReleaseClient.ListRequests",
-			Consumes: []string{"requests[].id", "requests[].qualifiedId", "requests[].state",
+			Consumes: []string{"requests[].qualifiedId", "requests[].state",
 				"requests[].sources[].kind", "requests[].sources[].name"},
 			AnyLength: []string{"requests", "requests[].sources"},
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
 				got, err := (&archive.ReleaseClient{URL: base}).ListRequests(ctx, op.Params["repoId"])
-				if err == nil && (len(got) == 0 || got[0].ID == "" || got[0].QualifiedID == "" || len(got[0].Sources) == 0) {
+				if err == nil && (len(got) == 0 || got[0].QualifiedID == "" || len(got[0].Sources) == 0) {
 					err = fmt.Errorf("the requests read %+v", got)
 				}
 				return err
