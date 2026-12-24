@@ -7,7 +7,8 @@
 // One session per repository at most. A client attaches with the output so
 // far replayed; the session outlives a client that goes away, for Linger,
 // so a reconnect resumes the same prompt. It ends when git exits, or when
-// Linger passes with no client.
+// Linger passes with no client. A session being hung up takes no client:
+// the next one starts a fresh session (qits-5084).
 //
 // The terminal is a pseudo-terminal this process opens itself. The child's
 // end is opened with O_NOCTTY, so this process never takes it as its own
@@ -55,6 +56,10 @@ type Sink interface {
 var ErrNoRemote = errors.New("Repository has no backup remote configured; configure one before signing in.")
 
 // Sessions is the registry of live sign-in terminals, by repository.
+//
+// Neither lock is ever taken while holding the other: r.mu guards the
+// registry, s.mu a session, and a sink's Write (up to the websocket's
+// write timeout) runs under s.mu only, so it never holds up the registry.
 type Sessions struct {
 	Rows  *repositories.Rows
 	Repos *gitrepo.Store
@@ -79,9 +84,12 @@ type session struct {
 	ring    [][]byte
 	size    int
 	clients map[*Handle]func(code int)
-	done    bool
-	code    int
-	linger  *time.Timer
+	// ending is a session whose termination has begun (the linger ran
+	// out, or Close): it takes no client and leaves the registry.
+	ending bool
+	done   bool
+	code   int
+	linger *time.Timer
 }
 
 // Handle is one client's attachment: input, resize and detach reach the
@@ -95,41 +103,69 @@ type Handle struct {
 // output so far is replayed first. onEnd is called with git's exit code
 // when the session ends (at once for one that has ended). The error is
 // repositories.ErrNotFound, ErrNoRemote, or why git could not start.
+//
+// A session found ending refuses the client; it is dropped from the
+// registry, if still there, and a fresh one starts.
 func (r *Sessions) Open(ctx context.Context, id string, sink Sink, onEnd func(code int)) (*Handle, error) {
+	for {
+		r.mu.Lock()
+		s := r.live[id]
+		if s == nil {
+			var err error
+			if s, err = r.spawn(ctx, id); err != nil {
+				r.mu.Unlock()
+				return nil, err
+			}
+			if r.live == nil {
+				r.live = map[string]*session{}
+			}
+			r.live[id] = s
+			go s.read()
+		}
+		r.mu.Unlock()
+		if h := s.attach(sink, onEnd); h != nil {
+			return h, nil
+		}
+		r.drop(s)
+	}
+}
+
+// drop takes s out of the registry, unless a newer session holds its slot.
+func (r *Sessions) drop(s *session) {
 	r.mu.Lock()
-	s := r.live[id]
-	if s == nil {
-		var err error
-		if s, err = r.spawn(ctx, id); err != nil {
-			r.mu.Unlock()
-			return nil, err
-		}
-		if r.live == nil {
-			r.live = map[string]*session{}
-		}
-		r.live[id] = s
-		go s.read()
+	if r.live[s.id] == s {
+		delete(r.live, s.id)
 	}
 	r.mu.Unlock()
-	return s.attach(sink, onEnd), nil
 }
 
-// Live reports whether id has a session.
+// Live reports whether id has a session that takes clients.
 func (r *Sessions) Live(id string) bool {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.live[id] != nil
+	s := r.live[id]
+	r.mu.Unlock()
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.ending && !s.done
 }
 
-// Close ends every session.
+// Close ends every session: each leaves the registry and takes no client
+// from then on.
 func (r *Sessions) Close() {
 	r.mu.Lock()
 	all := make([]*session, 0, len(r.live))
-	for _, s := range r.live {
+	for id, s := range r.live {
 		all = append(all, s)
+		delete(r.live, id)
 	}
 	r.mu.Unlock()
 	for _, s := range all {
+		s.mu.Lock()
+		s.ending = true
+		s.mu.Unlock()
 		s.terminate()
 	}
 }
@@ -263,15 +299,11 @@ func (s *session) read() {
 	s.finish(code)
 }
 
-// finish ends the session: it leaves the registry, then every client hears
-// the exit code.
+// finish ends the session: it leaves the registry (unless a fresh one
+// holds its slot already), then every client hears the exit code.
 func (s *session) finish(code int) {
 	r := s.owner
-	r.mu.Lock()
-	if r.live[s.id] == s {
-		delete(r.live, s.id)
-	}
-	r.mu.Unlock()
+	r.drop(s)
 	s.mu.Lock()
 	s.done, s.code = true, code
 	if s.linger != nil {
@@ -289,9 +321,16 @@ func (s *session) finish(code int) {
 	}
 }
 
+// attach adds a client with the output so far replayed, or answers nil for
+// a session that is ending. The replay is written under s.mu, so no later
+// output reaches the sink before it.
 func (s *session) attach(sink Sink, onEnd func(int)) *Handle {
 	h := &Handle{s: s, sink: sink}
 	s.mu.Lock()
+	if s.ending {
+		s.mu.Unlock()
+		return nil
+	}
 	replay := make([]byte, 0, s.size)
 	for _, b := range s.ring {
 		replay = append(replay, b...)
@@ -326,7 +365,9 @@ func (h *Handle) Resize(cols, rows int) {
 }
 
 // Detach takes the client off the session. The last client to go arms the
-// linger: the session ends unless one attaches within Linger.
+// linger: the session ends unless one attaches within Linger. Once the
+// linger decides, the session is ending: it takes no client, so one that
+// comes too late starts a fresh session instead of hearing this one's end.
 func (h *Handle) Detach() {
 	s := h.s
 	s.mu.Lock()
@@ -335,13 +376,17 @@ func (h *Handle) Detach() {
 		return
 	}
 	delete(s.clients, h)
-	if len(s.clients) == 0 && !s.done {
+	if len(s.clients) == 0 && !s.done && !s.ending {
 		var timer *time.Timer
 		timer = time.AfterFunc(s.owner.Linger, func() {
 			s.mu.Lock()
-			current := s.linger == timer && len(s.clients) == 0 && !s.done
+			current := s.linger == timer && len(s.clients) == 0 && !s.done && !s.ending
+			if current {
+				s.ending = true
+			}
 			s.mu.Unlock()
 			if current {
+				s.owner.drop(s)
 				s.owner.Log.Info("ending an unattended sign-in terminal", "repository", s.id)
 				s.terminate()
 			}
