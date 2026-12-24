@@ -621,17 +621,35 @@ func (a *api) delete(ctx context.Context, call apigen.DeleteProjectRepositoryCal
 			}
 		}
 	}
+	if err := a.remove(ctx, rep); err != nil {
+		return none, err
+	}
+	return apigen.DeleteProjectRepository200(deleteResponse{Success: true}), nil
+}
+
+// remove deletes repository rep, its bare, its names and its row, and
+// announces it. It ends once begun, also when the caller leaves: a row
+// deleted without its event would never be announced, as no later delete
+// finds it (qits-5139). While the row stays nothing is announced, and the
+// next delete finishes the job. When the row is already gone, another
+// delete running at the same time took it and announces it.
+func (a *api) remove(ctx context.Context, rep repositories.Repository) error {
+	ctx, done := app.Cleanup(ctx)
+	defer done()
 	if _, err := a.d.Repos.Delete(rep.ID); err != nil {
-		return none, app.Fault("delete a bare repository", err)
+		return app.Fault("delete a bare repository", err)
 	}
 	if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
-		return none, app.Fault("forget a repository's names", err)
+		return app.Fault("forget a repository's names", err)
 	}
-	if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
-		return none, app.Fault("delete a repository row", err)
+	switch err := a.rows.Delete(ctx, rep.ID); {
+	case errors.Is(err, repositories.ErrNotFound):
+		return nil
+	case err != nil:
+		return app.Fault("delete a repository row", err)
 	}
 	a.announceDeleted(ctx, rep)
-	return apigen.DeleteProjectRepository200(deleteResponse{Success: true}), nil
+	return nil
 }
 
 // hasHistory reports whether repository id's bare holds at least one ref.

@@ -2209,7 +2209,8 @@ paths:
         \ nothing deleted, while a remote sign-in terminal is open on one of them or\
         \ another project's wrapper .gitmodules points at one (its url folded against\
         \ that wrapper's clone url is /git/<slug>/<name> or /git/<id> on a qits git\
-        \ host). No other project's repository is touched."
+        \ host). No other project's repository is touched. RepositoryDeleted is published\
+        \ for each one."
       operationId: deleteProjectRepositories
       parameters:
       - name: project
