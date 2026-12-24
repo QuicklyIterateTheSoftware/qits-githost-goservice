@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 )
 
 // The operations of docs/openapi.yml, each with the refusals it may answer.
@@ -29,7 +30,9 @@ func (a *api) GetRepositoryFile(ctx context.Context, call apigen.GetRepositoryFi
 }
 
 func (a *api) ListLoc(ctx context.Context, call apigen.ListLocCall) (apigen.ListLocAnswer, error) {
-	return refusals[apigen.ListLocAnswer]{400: apigen.ListLoc400}.of(a.locList(ctx, call))
+	answer, err := a.locList(ctx, call)
+	answer, err = refusals[apigen.ListLocAnswer]{400: apigen.ListLoc400}.of(answer, err)
+	return app.Refusals[apigen.ListLocAnswer]{404: apigen.ListLoc404, 409: apigen.ListLoc409}.Of(answer, err)
 }
 
 func (a *api) ListRepositoryBranches(ctx context.Context, call apigen.ListRepositoryBranchesCall) (apigen.ListRepositoryBranchesAnswer, error) {

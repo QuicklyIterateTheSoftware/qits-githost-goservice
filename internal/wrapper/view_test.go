@@ -74,26 +74,32 @@ func TestBuildViewJoinsTheEntriesToTheirRepositories(t *testing.T) {
 		"[submodule \"c\"]\n\tpath = components/qits-a/a\n" +
 		"[submodule \"d\"]\n"
 	testkit.SetRef(t, r, "refs/heads/trunk", testkit.Commit(t, r, "", testkit.Text(map[string]string{GitmodulesPath: gm}), nil, "chore(platform): catalog\n"))
-	row := repositories.Repository{ID: "w", MainBranch: str("trunk"), Archetype: str("PROJECT")}
+	row := repositories.Repository{ID: "w", MainBranch: str("trunk"), Archetype: str("PROJECT"), Name: str("qits-qits")}
 	resolve := func(_ context.Context, name string) (string, bool, error) {
 		if name == "a" {
 			return "id-a", true, nil
 		}
 		return "", false, nil
 	}
-	v, err := BuildView(ctx, s, row, resolve)
+	v, err := BuildView(ctx, s, row, []repositories.Repository{row, {ID: "id-a", Name: str("renamed-a")}}, resolve)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.RepositoryID != "w" || v.Branch != "trunk" || len(v.Entries) != 2 {
+	if v.RepositoryID != "w" || *v.RepositoryName != "qits-qits" || v.Branch != "trunk" || len(v.Entries) != 2 {
 		t.Fatalf("%+v", v)
 	}
 	a, b := v.Entries[0], v.Entries[1]
-	if a.Name != "a" || *a.Component != "qits-a" || *a.URL != "../a.git" || *a.Branch != "main" || *a.RepositoryID != "id-a" {
+	if a.Name != "a" || *a.Component != "qits-a" || *a.URL != "../a.git" || *a.Branch != "main" || *a.RepositoryID != "id-a" || *a.RepositoryName != "renamed-a" {
 		t.Fatalf("a %+v", a)
 	}
-	if b.Name != "b" || b.Component != nil || b.URL != nil || b.Branch != nil || b.RepositoryID != nil {
+	if b.Name != "b" || b.Component != nil || b.URL != nil || b.Branch != nil || b.RepositoryID != nil || b.RepositoryName != nil {
 		t.Fatalf("b %+v", b)
+	}
+	// A repository without a row, or without a name there, goes by the name that found it.
+	for _, rows := range [][]repositories.Repository{nil, {{ID: "id-a"}}} {
+		if v, err := BuildView(ctx, s, row, rows, resolve); err != nil || *v.Entries[0].RepositoryName != "a" {
+			t.Fatalf("no name in %v: %+v %v", rows, v, err)
+		}
 	}
 	if !Declares(v, "id-a", str("SERVICE")) || Declares(v, "id-x", str("SERVICE")) || Declares(v, "id-x", nil) ||
 		!Declares(v, "id-x", str("FORK")) || !Declares(v, "w", str("PROJECT")) || !Declares(nil, "id-x", nil) ||
@@ -102,24 +108,24 @@ func TestBuildViewJoinsTheEntriesToTheirRepositories(t *testing.T) {
 	}
 
 	failing := func(context.Context, string) (string, bool, error) { return "", false, errors.New("down") }
-	if v, err := BuildView(ctx, s, row, failing); err == nil || len(v.Entries) != 0 {
+	if v, err := BuildView(ctx, s, row, nil, failing); err == nil || len(v.Entries) != 0 {
 		t.Fatal("a resolver that fails")
 	}
 	row.MainBranch = nil
-	if v, err := BuildView(ctx, s, row, resolve); err != nil || v.Branch != "main" || len(v.Entries) != 0 {
+	if v, err := BuildView(ctx, s, row, nil, resolve); err != nil || v.Branch != "main" || len(v.Entries) != 0 {
 		t.Fatalf("no main: %+v %v", v, err)
 	}
-	if v, err := BuildView(ctx, s, repositories.Repository{ID: "gone"}, resolve); err != nil || v.RepositoryID != "gone" || len(v.Entries) != 0 {
+	if v, err := BuildView(ctx, s, repositories.Repository{ID: "gone"}, nil, resolve); err != nil || v.RepositoryID != "gone" || len(v.Entries) != 0 {
 		t.Fatalf("no bare: %+v %v", v, err)
 	}
 	testkit.SetRef(t, r, "refs/heads/main", testkit.Commit(t, r, "", testkit.Text(map[string]string{GitmodulesPath: "[submodule a\n"}), nil, "chore(platform): broken\n"))
-	if _, err := BuildView(ctx, s, row, resolve); !errors.Is(err, ErrMalformed) {
+	if _, err := BuildView(ctx, s, row, nil, resolve); !errors.Is(err, ErrMalformed) {
 		t.Fatalf("malformed: %v", err)
 	}
 	if err := os.RemoveAll(filepath.Join(r.Dir, "objects")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := BuildView(ctx, s, row, resolve); err == nil {
+	if _, err := BuildView(ctx, s, row, nil, resolve); err == nil {
 		t.Fatal("unreadable")
 	}
 }

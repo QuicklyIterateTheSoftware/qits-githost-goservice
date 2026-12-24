@@ -112,6 +112,10 @@ func (a *api) member(ctx context.Context, rep repositories.Repository) error {
 	if rep.Name != nil {
 		label = *rep.Name
 	}
+	project := rep.ProjectID
+	if rep.ProjectSlug != nil {
+		project = *rep.ProjectSlug
+	}
 	return app.BadRequest("Repository '" + label + "' is not a submodule of this project's wrapper, so it is not part of the project and cannot be written to." +
-		" Add it to the wrapper's .gitmodules and push, then run POST /githost/api/projects/" + rep.ProjectID + "/repositories/reconcile.")
+		" Add it to the wrapper's .gitmodules and push, then run POST /githost/api/projects/" + project + "/repositories/reconcile.")
 }

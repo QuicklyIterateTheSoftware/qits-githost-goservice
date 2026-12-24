@@ -7,10 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
-	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
+	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
 
 // GetLoc answers the line count at one commit (default: the default
@@ -61,22 +62,22 @@ type (
 )
 
 // locList answers the line count of every repository's default branch, or
-// of each named repositoryId this host holds, sorted by id. It answers from
+// of each asked repository this host holds, sorted by id. It answers from
 // stored counts only and queues every tip that is not counted, so the
 // request never waits for a scan. A repository whose directory cannot be
 // read keeps its row, marked. Every other read here is strict: a failed one
 // is a 500, never a row marked pending.
 func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen.ListLocAnswer, _ error) {
 	const what = "list line counts"
-	var named map[string]bool
-	ids := call.RepositoryID()
-	if len(ids) > 0 {
-		named = map[string]bool{}
-		for _, id := range ids {
-			if !gitrepo.ValidID(id) {
-				return none, badRequest("repositoryId must match " + gitrepo.IDPattern)
-			}
-			named[id] = true
+	var asked map[string]bool
+	refs, project := call.RepositoryID(), strings.TrimSpace(call.Project())
+	if slices.ContainsFunc(refs, app.NamesNothing) {
+		return none, badRequest("repositoryId must be a repository's name or id")
+	}
+	if len(refs) > 0 || project != "" {
+		var err error
+		if asked, err = a.d.RepositoriesAsked(ctx, project, refs); err != nil {
+			return none, err
 		}
 	}
 	all, _, err := a.d.Repos.List() // each is opened below, which tells the unreadable ones
@@ -91,7 +92,7 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 	var wanted []loc.Key
 	var uncounted []string
 	for _, id := range all {
-		if named != nil && !named[id] {
+		if asked != nil && !asked[id] {
 			continue
 		}
 		repo, err := a.d.Repos.Open(id)
@@ -131,15 +132,19 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 	if err != nil {
 		return none, app.Fault(what, err)
 	}
-	nameOf := map[string]*string{}
+	rowOf := map[string]store.ListRepositoryNamesRow{}
 	for _, row := range rows {
-		nameOf[row.ID] = &row.Name
+		rowOf[row.ID] = row
+	}
+	entry := func(id string, sha *string, status apigen.LocStatus, languages []loc.LanguageLoc) locEntry {
+		row := rowOf[id]
+		return locEntry{RepositoryID: id, Repository: textPtr(row.Name), ProjectSlug: textPtr(row.ProjectSlug), CommitSha: sha, Status: status, Languages: languages}
 	}
 
 	out := locListResponse{Entries: []locEntry{}}
 	for _, t := range tips {
 		if t.sha == "" && !t.unreadable {
-			out.Entries = append(out.Entries, locEntry{RepositoryID: t.id, Repository: nameOf[t.id], CommitSha: nil, Status: empty, Languages: []loc.LanguageLoc{}})
+			out.Entries = append(out.Entries, entry(t.id, nil, empty, []loc.LanguageLoc{}))
 			continue
 		}
 		status, sha := counted, t.sha
@@ -148,14 +153,14 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 			older, ok := newest[t.id]
 			switch {
 			case t.unreadable && !ok:
-				out.Entries = append(out.Entries, locEntry{RepositoryID: t.id, Repository: nameOf[t.id], CommitSha: nil, Status: unreadable, Languages: []loc.LanguageLoc{}})
+				out.Entries = append(out.Entries, entry(t.id, nil, unreadable, []loc.LanguageLoc{}))
 				continue
 			case t.unreadable:
 				status = unreadable
 			default:
 				a.indexer.Enqueue(t.id, t.sha)
 				if !ok {
-					out.Entries = append(out.Entries, locEntry{RepositoryID: t.id, Repository: nameOf[t.id], CommitSha: &sha, Status: pending, Languages: []loc.LanguageLoc{}})
+					out.Entries = append(out.Entries, entry(t.id, &sha, pending, []loc.LanguageLoc{}))
 					continue
 				}
 				status = stale
@@ -169,8 +174,15 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 		if summary.Languages == nil {
 			summary.Languages = []loc.LanguageLoc{}
 		}
-		out.Entries = append(out.Entries, locEntry{RepositoryID: t.id, Repository: nameOf[t.id], CommitSha: &sha, Status: status, Languages: summary.Languages})
+		out.Entries = append(out.Entries, entry(t.id, &sha, status, summary.Languages))
 	}
 	slices.SortFunc(out.Entries, func(x, y locEntry) int { return strings.Compare(x.RepositoryID, y.RepositoryID) })
 	return apigen.ListLoc200(out), nil
+}
+
+func textPtr(t pgtype.Text) *string {
+	if !t.Valid {
+		return nil
+	}
+	return &t.String
 }

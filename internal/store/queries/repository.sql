@@ -31,8 +31,21 @@ where r.project_id = $1
 order by r.name nulls last, r.id;
 
 -- name: ListRepositoryNames :many
--- Every named row's id and name.
-select id, name::text as name from repository where name is not null;
+-- Every row's id, name and project's slug.
+select r.id, r.name, p.slug as project_slug
+from repository r left join project p on p.project_id = r.project_id;
+
+-- name: RepositoryNamesOf :many
+-- The name each of these rows has.
+select id, name::text as name from repository
+where id = any(sqlc.arg(ids)::text[]) and name is not null;
+
+-- name: RepositoriesOfProject :many
+-- The ids of a project's repositories, with a row or with names alone.
+select r.id from repository r where r.project_id = $1
+union
+select nr.repository_id from repository_names_revision nr
+where nr.project_id = $1 and not exists (select 1 from repository r where r.id = nr.repository_id);
 
 -- name: NamesOfRepositories :many
 select repository_id, name from repository_name

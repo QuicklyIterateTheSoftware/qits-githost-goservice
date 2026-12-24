@@ -168,8 +168,10 @@ type CommitRequest struct {
 	DeletePaths []string           `json:"deletePaths,omitempty"`
 	Gitlinks    map[string]*string `json:"gitlinks,omitempty"`
 	Author      *Author            `json:"author,omitempty"`
-	ProjectID   string             `json:"projectId,omitempty"`
-	RepoName    string             `json:"repoName,omitempty"`
+	// The repository's project, by its slug
+	ProjectID string `json:"projectId,omitempty"`
+	// The repository's name
+	RepoName string `json:"repoName,omitempty"`
 	// The commit to build on, a full 40-hex sha. Without it, expectedOld. Required when
 	// expectedOld is 40 zeros.
 	Parent *string `json:"parent"`
@@ -455,8 +457,10 @@ type LanguageLoc struct {
 // LocEntry is the document's schema.
 type LocEntry struct {
 	RepositoryID string `json:"repositoryId"`
-	// The repository's name; null when it has none
+	// The repository's name, unique only within its project; null when it has none
 	Repository *string `json:"repository"`
+	// The slug of the repository's project; null when this host knows none
+	ProjectSlug *string `json:"projectSlug"`
 	// The commit counted; null when there is none
 	CommitSha *string       `json:"commitSha"`
 	Status    LocStatus     `json:"status"`
@@ -530,11 +534,13 @@ type MergeRequest struct {
 	Message     string        `json:"message,omitempty"`
 	Author      *Author       `json:"author,omitempty"`
 	Resolutions []*Resolution `json:"resolutions,omitempty"`
-	ProjectID   string        `json:"projectId,omitempty"`
-	RepoName    string        `json:"repoName,omitempty"`
-	VersionPins *bool         `json:"versionPins,omitempty"`
-	Rebuild     *bool         `json:"rebuild,omitempty"`
-	GitlinkPins *bool         `json:"gitlinkPins,omitempty"`
+	// The repository's project, by its slug
+	ProjectID string `json:"projectId,omitempty"`
+	// The repository's name
+	RepoName    string `json:"repoName,omitempty"`
+	VersionPins *bool  `json:"versionPins,omitempty"`
+	Rebuild     *bool  `json:"rebuild,omitempty"`
+	GitlinkPins *bool  `json:"gitlinkPins,omitempty"`
 	// Where the caller read the target (qits-3551): its full 40-hex sha, or 40 zeros for a target
 	// that must not exist yet. A target elsewhere is a 409 ref-moved and nothing is written.
 	// Required (qits-3589): a merge without it is a 400.
@@ -653,10 +659,15 @@ type CommitFileChange struct {
 // not a repository of this project; Added by this release; Removed by this release.
 type SubmoduleRef struct {
 	RepositoryID *string `json:"repositoryId"`
-	Name         *string `json:"name"`
-	OldSha       *string `json:"oldSha"`
-	NewSha       *string `json:"newSha"`
-	Detail       *string `json:"detail"`
+	// The repository's name, as its row has it. name can be another of its names, and is there
+	// too when no repository of this repository's project answers to it. null when repositoryId
+	// is
+	RepositoryName *string `json:"repositoryName"`
+	// The name the commit's .gitmodules gives the submodule
+	Name   *string `json:"name"`
+	OldSha *string `json:"oldSha"`
+	NewSha *string `json:"newSha"`
+	Detail *string `json:"detail"`
 }
 
 // CommitChanges is the document's schema.
@@ -782,18 +793,23 @@ type CommitSubjects struct {
 	QualifiedIds []string             `json:"qualifiedIds"`
 }
 
-// SubmoduleChanges: qits-projects' SubmoduleChangesDto. repositoryId, name and the shas are
+// SubmoduleChanges: qits-projects' SubmoduleChangesDto. repositoryName, name and the shas are
 // null where the chain stopped before them; detail is null only for a full, plain answer.
 type SubmoduleChanges struct {
-	Path         string             `json:"path"`
-	RepositoryID *string            `json:"repositoryId"`
-	Name         *string            `json:"name"`
-	OldSha       *string            `json:"oldSha"`
-	NewSha       *string            `json:"newSha"`
-	Commits      []Commit           `json:"commits"`
-	Files        []CommitFileChange `json:"files"`
-	Truncated    bool               `json:"truncated"`
-	Detail       *string            `json:"detail"`
+	Path         string  `json:"path"`
+	RepositoryID *string `json:"repositoryId"`
+	// The repository's name, as its row has it. name can be another of its names, and is there
+	// too when no repository of this repository's project answers to it. null when repositoryId
+	// is
+	RepositoryName *string `json:"repositoryName"`
+	// The name the commit's .gitmodules gives the submodule
+	Name      *string            `json:"name"`
+	OldSha    *string            `json:"oldSha"`
+	NewSha    *string            `json:"newSha"`
+	Commits   []Commit           `json:"commits"`
+	Files     []CommitFileChange `json:"files"`
+	Truncated bool               `json:"truncated"`
+	Detail    *string            `json:"detail"`
 }
 
 // BackupScheduled: A backup of one repository was queued (qits-projects'
@@ -1072,7 +1088,8 @@ type RepositoryRow struct {
 	LastBackup *RepositoryRowLastBackup `json:"lastBackup"`
 	// <git host>/git/<project slug>/<name>; null without a public origin, a project slug or a
 	// name
-	CloneURL    *string `json:"cloneUrl"`
+	CloneURL *string `json:"cloneUrl"`
+	// The project's slug; null when this host knows none
 	ProjectSlug *string `json:"projectSlug"`
 	// Unique on the platform; null until set
 	ShortSlug     *string         `json:"shortSlug"`
@@ -1157,7 +1174,8 @@ type RepositoryRowListRepositoriesItem struct {
 	LastBackup *RepositoryRowLastBackup `json:"lastBackup"`
 	// <git host>/git/<project slug>/<name>; null without a public origin, a project slug or a
 	// name
-	CloneURL    *string `json:"cloneUrl"`
+	CloneURL *string `json:"cloneUrl"`
+	// The project's slug; null when this host knows none
 	ProjectSlug *string `json:"projectSlug"`
 	// Unique on the platform; null until set
 	ShortSlug     *string         `json:"shortSlug"`
@@ -1200,6 +1218,7 @@ type ProjectRepositoryList struct {
 // WrapperViewEntriesItem is the document's schema.
 type WrapperViewEntriesItem struct {
 	Path string `json:"path"`
+	// The last segment of path
 	Name string `json:"name"`
 	// The <component> of components/<component>/<name>; null for any other path
 	Component *string `json:"component"`
@@ -1207,13 +1226,18 @@ type WrapperViewEntriesItem struct {
 	Branch    *string `json:"branch"`
 	// The repository the entry's name addresses; null when none
 	RepositoryID *string `json:"repositoryId"`
+	// The name of the repository the entry's name addresses, as its row has it: name can be
+	// another of its names. null when none
+	RepositoryName *string `json:"repositoryName"`
 }
 
 // WrapperView: The wrapper's .gitmodules at its main branch
 type WrapperView struct {
-	RepositoryID string                   `json:"repositoryId"`
-	Branch       string                   `json:"branch"`
-	Entries      []WrapperViewEntriesItem `json:"entries"`
+	RepositoryID string `json:"repositoryId"`
+	// The wrapper repository's name, as its row has it; null when it has none
+	RepositoryName *string                  `json:"repositoryName"`
+	Branch         string                   `json:"branch"`
+	Entries        []WrapperViewEntriesItem `json:"entries"`
 }
 
 // CreateProjectRepository: A blank repository, seeded from the repository template. Attaching
@@ -1440,12 +1464,14 @@ type Resolution struct {
 
 // TagRequest is the document's schema.
 type TagRequest struct {
-	Name      string  `json:"name"`
-	Sha       string  `json:"sha"`
-	Message   string  `json:"message,omitempty"`
-	Author    *Author `json:"author,omitempty"`
-	ProjectID string  `json:"projectId,omitempty"`
-	RepoName  string  `json:"repoName,omitempty"`
+	Name    string  `json:"name"`
+	Sha     string  `json:"sha"`
+	Message string  `json:"message,omitempty"`
+	Author  *Author `json:"author,omitempty"`
+	// The repository's project, by its slug
+	ProjectID string `json:"projectId,omitempty"`
+	// The repository's name
+	RepoName string `json:"repoName,omitempty"`
 }
 
 // TooLargeBody is the document's schema.
@@ -1463,8 +1489,16 @@ var OpListLoc = apicall.Operation{ID: "listLoc", Pattern: "GET /githost/api/loc"
 // ListLocCall is a call of listLoc.
 type ListLocCall struct{ isListLocCall apicall.Call }
 
-// RepositoryID is the query parameter repositoryId.
+// RepositoryID is the query parameter repositoryId. A repository to list, by its name or its
+// id; repeatable. Every repository when absent
 func (c ListLocCall) RepositoryID() []string { return c.isListLocCall.Texts("repositoryId") }
+
+// Project is the query parameter project. List only this project's repositories, by its slug.
+// A name that several projects have is HTTP 409 without it
+func (c ListLocCall) Project() string { return c.isListLocCall.Text("query", "project") }
+
+// HasProject reports whether the call has the parameter project, be it empty.
+func (c ListLocCall) HasProject() bool { return c.isListLocCall.Given("query", "project") }
 
 // ListLocAnswer is an answer of listLoc. Only the functions below make one.
 type ListLocAnswer struct{ isListLocAnswer apicall.Answer }
@@ -1485,6 +1519,13 @@ func ListLoc403() ListLocAnswer { return ListLocAnswer{apicall.Empty(403)} }
 
 // ListLoc400 answers 400. A parameter that is not of its form
 func ListLoc400(body ErrorBody) ListLocAnswer { return ListLocAnswer{apicall.JSON(400, body)} }
+
+// ListLoc404 answers 404. No such project (no-such-project)
+func ListLoc404(body PrimitiveError) ListLocAnswer { return ListLocAnswer{apicall.JSON(404, body)} }
+
+// ListLoc409 answers 409. Several projects have a repository of an asked name
+// (ambiguous-repository)
+func ListLoc409(body PrimitiveError) ListLocAnswer { return ListLocAnswer{apicall.JSON(409, body)} }
 
 // OpListProjectRepositoryRecords is the operation listProjectRepositoryRecords.
 var OpListProjectRepositoryRecords = apicall.Operation{ID: "listProjectRepositoryRecords", Pattern: "GET /githost/api/projects/{project}/repositories"}
@@ -1972,7 +2013,8 @@ func (c ResolveRepositoryRecordNameCall) Project() string {
 	return c.isResolveRepositoryRecordNameCall.Text("path", "project")
 }
 
-// RepoName is the path parameter repoName.
+// RepoName is the path parameter repoName. One of the repository's names, with or without
+// .git
 func (c ResolveRepositoryRecordNameCall) RepoName() string {
 	return c.isResolveRepositoryRecordNameCall.Text("path", "repoName")
 }
@@ -2386,7 +2428,8 @@ func (c DeleteBranchCall) HasExpectedSha() bool {
 	return c.isDeleteBranchCall.Given("query", "expectedSha")
 }
 
-// ProjectID is the query parameter projectId.
+// ProjectID is the query parameter projectId. The repository's project as the event names it,
+// by its slug
 func (c DeleteBranchCall) ProjectID() string { return c.isDeleteBranchCall.Text("query", "projectId") }
 
 // HasProjectID reports whether the call has the parameter projectId, be it empty.
@@ -2394,7 +2437,7 @@ func (c DeleteBranchCall) HasProjectID() bool {
 	return c.isDeleteBranchCall.Given("query", "projectId")
 }
 
-// RepoName is the query parameter repoName.
+// RepoName is the query parameter repoName. The repository's name as the event has it
 func (c DeleteBranchCall) RepoName() string { return c.isDeleteBranchCall.Text("query", "repoName") }
 
 // HasRepoName reports whether the call has the parameter repoName, be it empty.
@@ -3580,7 +3623,7 @@ func BackupSyncRepository202(body BackupScheduled) BackupSyncRepositoryAnswer {
 	return BackupSyncRepositoryAnswer{apicall.JSON(202, body)}
 }
 
-// BackupSyncRepository400 answers 400. A malformed repository id
+// BackupSyncRepository400 answers 400. A malformed repoId
 func BackupSyncRepository400(body PrimitiveError) BackupSyncRepositoryAnswer {
 	return BackupSyncRepositoryAnswer{apicall.JSON(400, body)}
 }
@@ -3759,7 +3802,7 @@ func ListRepositoryBackupResets200(body RepositoryBackupResets) ListRepositoryBa
 	return ListRepositoryBackupResetsAnswer{apicall.JSON(200, body)}
 }
 
-// ListRepositoryBackupResets400 answers 400. A malformed repository id
+// ListRepositoryBackupResets400 answers 400. A malformed repoId
 func ListRepositoryBackupResets400(body PrimitiveError) ListRepositoryBackupResetsAnswer {
 	return ListRepositoryBackupResetsAnswer{apicall.JSON(400, body)}
 }
@@ -3815,7 +3858,7 @@ func GetRepositorySyncStatus200(body SyncStatus) GetRepositorySyncStatusAnswer {
 	return GetRepositorySyncStatusAnswer{apicall.JSON(200, body)}
 }
 
-// GetRepositorySyncStatus400 answers 400. A malformed repository id
+// GetRepositorySyncStatus400 answers 400. A malformed repoId
 func GetRepositorySyncStatus400(body PrimitiveError) GetRepositorySyncStatusAnswer {
 	return GetRepositorySyncStatusAnswer{apicall.JSON(400, body)}
 }
@@ -3880,7 +3923,7 @@ func ArchiveRepository200(body RepositoryArchive) ArchiveRepositoryAnswer {
 	return ArchiveRepositoryAnswer{apicall.JSON(200, body)}
 }
 
-// ArchiveRepository400 answers 400. A malformed repository id or request body
+// ArchiveRepository400 answers 400. A malformed repoId or request body
 func ArchiveRepository400(body PrimitiveError) ArchiveRepositoryAnswer {
 	return ArchiveRepositoryAnswer{apicall.JSON(400, body)}
 }
@@ -3964,7 +4007,7 @@ func UnarchiveRepository200(body RepositoryArchive) UnarchiveRepositoryAnswer {
 	return UnarchiveRepositoryAnswer{apicall.JSON(200, body)}
 }
 
-// UnarchiveRepository400 answers 400. A malformed repository id
+// UnarchiveRepository400 answers 400. A malformed repoId
 func UnarchiveRepository400(body PrimitiveError) UnarchiveRepositoryAnswer {
 	return UnarchiveRepositoryAnswer{apicall.JSON(400, body)}
 }
@@ -4086,9 +4129,21 @@ var OpGetRepositoryRecord = apicall.Operation{ID: "getRepositoryRecord", Pattern
 // GetRepositoryRecordCall is a call of getRepositoryRecord.
 type GetRepositoryRecordCall struct{ isGetRepositoryRecordCall apicall.Call }
 
-// RepoID is the path parameter repoId.
+// RepoID is the path parameter repoId. The repository: its name, or its id
 func (c GetRepositoryRecordCall) RepoID() string {
 	return c.isGetRepositoryRecordCall.Text("path", "repoId")
+}
+
+// Project is the query parameter project. The repository's project, by its slug. A name that
+// several projects have is HTTP 409 without it, and a repository of another project is HTTP
+// 404
+func (c GetRepositoryRecordCall) Project() string {
+	return c.isGetRepositoryRecordCall.Text("query", "project")
+}
+
+// HasProject reports whether the call has the parameter project, be it empty.
+func (c GetRepositoryRecordCall) HasProject() bool {
+	return c.isGetRepositoryRecordCall.Given("query", "project")
 }
 
 // GetRepositoryRecordAnswer is an answer of getRepositoryRecord. Only the functions below make one.
@@ -4109,6 +4164,12 @@ func GetRepositoryRecord404(body PrimitiveError) GetRepositoryRecordAnswer {
 	return GetRepositoryRecordAnswer{apicall.JSON(404, body)}
 }
 
+// GetRepositoryRecord409 answers 409. Several projects have a repository of this name
+// (ambiguous-repository)
+func GetRepositoryRecord409(body PrimitiveError) GetRepositoryRecordAnswer {
+	return GetRepositoryRecordAnswer{apicall.JSON(409, body)}
+}
+
 // GetRepositoryRecord401 answers 401. Not Authorized
 func GetRepositoryRecord401() GetRepositoryRecordAnswer {
 	return GetRepositoryRecordAnswer{apicall.Empty(401)}
@@ -4119,7 +4180,7 @@ func GetRepositoryRecord403() GetRepositoryRecordAnswer {
 	return GetRepositoryRecordAnswer{apicall.Empty(403)}
 }
 
-// GetRepositoryRecord400 answers 400. repoId is not of the form of an id
+// GetRepositoryRecord400 answers 400. A malformed repoId
 func GetRepositoryRecord400(body PrimitiveError) GetRepositoryRecordAnswer {
 	return GetRepositoryRecordAnswer{apicall.JSON(400, body)}
 }
@@ -4130,7 +4191,7 @@ var OpPutRepositoryRecord = apicall.Operation{ID: "putRepositoryRecord", Pattern
 // PutRepositoryRecordCall is a call of putRepositoryRecord.
 type PutRepositoryRecordCall struct{ isPutRepositoryRecordCall apicall.Call }
 
-// RepoID is the path parameter repoId.
+// RepoID is the path parameter repoId. The new row's id; a name is not taken here
 func (c PutRepositoryRecordCall) RepoID() string {
 	return c.isPutRepositoryRecordCall.Text("path", "repoId")
 }
@@ -4184,9 +4245,21 @@ var OpDeleteRepositoryRecord = apicall.Operation{ID: "deleteRepositoryRecord", P
 // DeleteRepositoryRecordCall is a call of deleteRepositoryRecord.
 type DeleteRepositoryRecordCall struct{ isDeleteRepositoryRecordCall apicall.Call }
 
-// RepoID is the path parameter repoId.
+// RepoID is the path parameter repoId. The repository: its name, or its id
 func (c DeleteRepositoryRecordCall) RepoID() string {
 	return c.isDeleteRepositoryRecordCall.Text("path", "repoId")
+}
+
+// Project is the query parameter project. The repository's project, by its slug. A name that
+// several projects have is HTTP 409 without it, and a repository of another project is HTTP
+// 404
+func (c DeleteRepositoryRecordCall) Project() string {
+	return c.isDeleteRepositoryRecordCall.Text("query", "project")
+}
+
+// HasProject reports whether the call has the parameter project, be it empty.
+func (c DeleteRepositoryRecordCall) HasProject() bool {
+	return c.isDeleteRepositoryRecordCall.Given("query", "project")
 }
 
 // DeleteRepositoryRecordAnswer is an answer of deleteRepositoryRecord. Only the functions below make one.
@@ -4207,6 +4280,12 @@ func DeleteRepositoryRecord404(body PrimitiveError) DeleteRepositoryRecordAnswer
 	return DeleteRepositoryRecordAnswer{apicall.JSON(404, body)}
 }
 
+// DeleteRepositoryRecord409 answers 409. Several projects have a repository of this name
+// (ambiguous-repository)
+func DeleteRepositoryRecord409(body PrimitiveError) DeleteRepositoryRecordAnswer {
+	return DeleteRepositoryRecordAnswer{apicall.JSON(409, body)}
+}
+
 // DeleteRepositoryRecord401 answers 401. Not Authorized
 func DeleteRepositoryRecord401() DeleteRepositoryRecordAnswer {
 	return DeleteRepositoryRecordAnswer{apicall.Empty(401)}
@@ -4217,7 +4296,7 @@ func DeleteRepositoryRecord403() DeleteRepositoryRecordAnswer {
 	return DeleteRepositoryRecordAnswer{apicall.Empty(403)}
 }
 
-// DeleteRepositoryRecord400 answers 400. repoId is not of the form of an id
+// DeleteRepositoryRecord400 answers 400. A malformed repoId
 func DeleteRepositoryRecord400(body PrimitiveError) DeleteRepositoryRecordAnswer {
 	return DeleteRepositoryRecordAnswer{apicall.JSON(400, body)}
 }
@@ -4228,9 +4307,21 @@ var OpSetRepositoryShortSlug = apicall.Operation{ID: "setRepositoryShortSlug", P
 // SetRepositoryShortSlugCall is a call of setRepositoryShortSlug.
 type SetRepositoryShortSlugCall struct{ isSetRepositoryShortSlugCall apicall.Call }
 
-// RepoID is the path parameter repoId.
+// RepoID is the path parameter repoId. The repository: its name, or its id
 func (c SetRepositoryShortSlugCall) RepoID() string {
 	return c.isSetRepositoryShortSlugCall.Text("path", "repoId")
+}
+
+// Project is the query parameter project. The repository's project, by its slug. A name that
+// several projects have is HTTP 409 without it, and a repository of another project is HTTP
+// 404
+func (c SetRepositoryShortSlugCall) Project() string {
+	return c.isSetRepositoryShortSlugCall.Text("query", "project")
+}
+
+// HasProject reports whether the call has the parameter project, be it empty.
+func (c SetRepositoryShortSlugCall) HasProject() bool {
+	return c.isSetRepositoryShortSlugCall.Given("query", "project")
 }
 
 // Body is the call's body, of at most limit bytes.
@@ -4267,6 +4358,8 @@ func SetRepositoryShortSlug404(body PrimitiveError) SetRepositoryShortSlugAnswer
 }
 
 // SetRepositoryShortSlug409 answers 409. Another repository holds the short slug
+// (short-slug-taken), or several projects have a repository of this name
+// (ambiguous-repository)
 func SetRepositoryShortSlug409(body PrimitiveError) SetRepositoryShortSlugAnswer {
 	return SetRepositoryShortSlugAnswer{apicall.JSON(409, body)}
 }

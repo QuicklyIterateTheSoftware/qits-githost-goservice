@@ -1,0 +1,25 @@
+{
+  "commit": "0000000000000000000000000000000000000001",
+  "parent": "0000000000000000000000000000000000000002",
+  "files": [
+    {
+      "path": "components/qits-ci/qits-ci-service",
+      "oldPath": null,
+      "changeType": "MODIFIED",
+      "oldMode": "160000",
+      "newMode": "160000",
+      "oldSha": "0000000000000000000000000000000000000003",
+      "newSha": "0000000000000000000000000000000000000004",
+      "submodule": {
+        "repositoryId": "00000000-0000-4000-8000-000000000003",
+        "repositoryName": "qits-ci-service",
+        "name": "qits-ci-service",
+        "oldSha": "0000000000000000000000000000000000000003",
+        "newSha": "0000000000000000000000000000000000000004",
+        "detail": null
+      }
+    }
+  ],
+  "truncated": false,
+  "total": 1
+}

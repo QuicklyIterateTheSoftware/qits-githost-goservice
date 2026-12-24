@@ -1,0 +1,46 @@
+{
+  "repositories": [
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "contract-service",
+      "backupUrl": null,
+      "mainBranch": "main",
+      "archetype": "SERVICE",
+      "component": null,
+      "projectId": "00000000-0000-4000-8000-000000000003",
+      "lastBackup": null,
+      "cloneUrl": "https://githost.example.test/git/contract/contract-service",
+      "projectSlug": "contract",
+      "shortSlug": null,
+      "archived": false,
+      "archivedAt": null,
+      "configWarning": null,
+      "names": [
+        "contract-service"
+      ],
+      "namesRevision": 1,
+      "declared": true
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "contract-service",
+      "backupUrl": null,
+      "mainBranch": "main",
+      "archetype": "SERVICE",
+      "component": null,
+      "projectId": "00000000-0000-4000-8000-000000000004",
+      "lastBackup": null,
+      "cloneUrl": "https://githost.example.test/git/contract-other/contract-service",
+      "projectSlug": "contract-other",
+      "shortSlug": null,
+      "archived": false,
+      "archivedAt": null,
+      "configWarning": null,
+      "names": [
+        "contract-service"
+      ],
+      "namesRevision": 1,
+      "declared": true
+    }
+  ]
+}

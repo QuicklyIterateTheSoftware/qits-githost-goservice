@@ -38,9 +38,11 @@ func BranchOf(r repositories.Repository) string {
 // BuildView reads the wrapper's catalog. An entry without a path, or with a
 // path an earlier entry has, is left out. A wrapper that is not on disk, or
 // whose .gitmodules cannot be read or does not parse, has no entries and
-// the reason comes back as the error: a listing goes on without them.
-func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.Repository, resolve Resolver) (*View, error) {
-	v := &View{RepositoryID: wrapper.ID, Branch: BranchOf(wrapper), Entries: []ViewEntry{}}
+// the reason comes back as the error: a listing goes on without them. rows
+// are the project's, which name the repositories; one without a row or a
+// name there goes by the entry's name, which it answers to.
+func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.Repository, rows []repositories.Repository, resolve Resolver) (*View, error) {
+	v := &View{RepositoryID: wrapper.ID, RepositoryName: wrapper.Name, Branch: BranchOf(wrapper), Entries: []ViewEntry{}}
 	repo, err := repos.Open(wrapper.ID)
 	if err != nil || repo == nil {
 		return v, err
@@ -53,22 +55,29 @@ func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.R
 	if err != nil {
 		return v, err
 	}
+	nameOf := map[string]*string{}
+	for _, r := range rows {
+		nameOf[r.ID] = r.Name
+	}
 	seen := map[string]bool{}
 	for _, e := range entries {
 		if e.Path == "" || seen[e.Path] {
 			continue
 		}
 		seen[e.Path] = true
-		ve := ViewEntry{Path: e.Path, Name: Base(e.Path), URL: optional(e.URL), Branch: optional(e.Branch), Component: nil, RepositoryID: nil}
+		ve := ViewEntry{Path: e.Path, Name: Base(e.Path), URL: optional(e.URL), Branch: optional(e.Branch), Component: nil, RepositoryID: nil, RepositoryName: nil}
 		if p, ok := ParsePath(e.Path); ok {
 			ve.Component = &p.Component
 		}
 		id, ok, err := resolve(ctx, ve.Name)
 		if err != nil {
-			return &View{RepositoryID: v.RepositoryID, Branch: v.Branch, Entries: []ViewEntry{}}, err
+			return &View{RepositoryID: v.RepositoryID, RepositoryName: v.RepositoryName, Branch: v.Branch, Entries: []ViewEntry{}}, err
 		}
 		if ok {
-			ve.RepositoryID = &id
+			ve.RepositoryID, ve.RepositoryName = &id, nameOf[id]
+			if ve.RepositoryName == nil {
+				ve.RepositoryName = &ve.Name
+			}
 		}
 		v.Entries = append(v.Entries, ve)
 	}

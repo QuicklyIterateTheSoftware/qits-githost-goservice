@@ -104,3 +104,70 @@ func TestTheCatalogueSaysWhatTheWrapperDeclares(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+// A project's list names the wrapper and what each entry leads to as their
+// rows are named, also when .gitmodules has another of the names, and never
+// by the repository of that name in another project. A row is read by name
+// the same way.
+func TestTheListAndTheRowsGoByName(t *testing.T) {
+	k := start(t)
+	const wrapperQ, ci, otherCI = "w-qits", "r-ci", "r-other-ci"
+	k.wrapperBare(t, wrapperQ, "[submodule \"qits-ci-service\"]\n\tpath = components/qits-ci/qits-ci-service\n")
+	k.write(t, wrapperQ, "p-qits", "qits", "qits-qits", "PROJECT")
+	k.write(t, ci, "p-qits", "qits", "qits-ci-service", "SERVICE")
+	k.write(t, otherCI, "p-other", "other", "qits-ci-service", "SERVICE")
+	rename := func(revision int64, names ...string) {
+		t.Helper()
+		in := repositories.Input{ProjectID: "p-qits", ProjectSlug: "qits", Name: ptr("qits-ci-goservice"), MainBranch: ptr("main"),
+			Archetype: ptr("SERVICE"), Names: names, NamesRevision: revision}
+		if _, err := (&repositories.Rows{DB: k.env.Deps.DB}).Upsert(t.Context(), ci, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, id, name *string) {
+		t.Helper()
+		var v struct {
+			Wrapper struct {
+				RepositoryID, RepositoryName string
+				Entries                      []struct {
+					Name                         string
+					RepositoryID, RepositoryName *string
+				}
+			}
+		}
+		if err := json.Unmarshal([]byte(k.call(t, "GET", "/githost/api/projects/qits/repositories", k.agent, "", http.StatusOK)), &v); err != nil {
+			t.Fatal(err)
+		}
+		same := func(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
+		w := v.Wrapper
+		if w.RepositoryID != wrapperQ || w.RepositoryName != "qits-qits" || len(w.Entries) != 1 || w.Entries[0].Name != "qits-ci-service" ||
+			!same(w.Entries[0].RepositoryID, id) || !same(w.Entries[0].RepositoryName, name) {
+			t.Fatalf("%s: %+v", what, w)
+		}
+	}
+	read := func(ref, want string) {
+		t.Helper()
+		if got := one(t, k.call(t, "GET", base+ref, k.agent, "", http.StatusOK)); got.ID != want {
+			t.Fatalf("%s is %s, not %s", ref, got.ID, want)
+		}
+	}
+	check("its name", ptr(ci), ptr("qits-ci-service"))
+	read("qits-ci-service?project=qits", ci)
+	read("qits-ci-service?project=other", otherCI)
+	k.call(t, "GET", base+"qits-ci-service", k.agent, "", http.StatusConflict)
+
+	rename(2, "qits-ci-goservice", "qits-ci-service")
+	check("another of its names", ptr(ci), ptr("qits-ci-goservice"))
+	read("qits-ci-goservice", ci)
+
+	rename(3, "qits-ci-goservice")
+	check("a name it no longer has", nil, nil)
+	read("qits-ci-service", otherCI)
+	k.call(t, "GET", base+"qits-ci-service?project=qits", k.agent, "", http.StatusNotFound)
+
+	k.call(t, "PUT", base+"qits-ci-goservice/short-slug", k.system, `{"shortSlug":"qcigo"}`, http.StatusOK)
+	k.call(t, "PUT", base+"qits-ci-service/short-slug?project=qits", k.system, `{"shortSlug":"qcigo"}`, http.StatusNotFound)
+	k.call(t, "DELETE", base+"qits-ci-service?project=other", k.system, "", http.StatusNoContent)
+	k.call(t, "GET", base+otherCI, k.agent, "", http.StatusNotFound)
+	read(ci, ci)
+}
