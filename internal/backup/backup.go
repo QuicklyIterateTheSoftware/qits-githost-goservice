@@ -157,6 +157,10 @@ func (s *Service) Exclusively(id string, fn func()) {
 
 // errNothing is a repository with no twin, or no row: nothing to back up,
 // and nothing to record.
+// maxSaid is how much of a forge's words the log takes: more than the row, for
+// a refusal that names many places.
+const maxSaid = 8000
+
 var errNothing = errors.New("backup: nothing to back up")
 
 // BackupNow backs id up now, under its lock, and records how it went on the
@@ -185,7 +189,8 @@ func (s *Service) BackupNow(ctx context.Context, id string) {
 			s.Log.Warn("a backup was refused for want of credentials; sign in to its remote, which fixes every repository on that host",
 				"repository", id, "detail", forge.ShortDetail(text))
 		} else {
-			s.Log.Warn("a backup failed", "repository", id, "outcome", outcome, "detail", forge.ShortDetail(text))
+			s.Log.Warn("a backup failed", "repository", id, "outcome", outcome, "detail", forge.ShortDetail(text),
+				"forge", forge.Said(text, maxSaid))
 		}
 		s.failed(ctx, id, outcome, forge.ShortDetail(text), s.unsynced(ctx, id, t))
 	}

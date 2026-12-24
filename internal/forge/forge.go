@@ -22,9 +22,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -361,6 +363,8 @@ const MaxDetail = 1000
 // ShortDetail is the failure's first line plus git's decisive line, capped
 // to MaxDetail (qits-projects' RepositoryService.shortDetail): the first
 // "fatal:" line, else the last "error:" line, else the last non-blank line.
+// Where there is room, what the forge said follows: git's own line does not
+// say why a forge refused a push.
 func ShortDetail(detail string) string {
 	lines := strings.Split(strings.TrimSpace(detail), "\n")
 	first := strings.TrimSpace(lines[0])
@@ -371,6 +375,16 @@ func ShortDetail(detail string) string {
 	if gitLine == first {
 		gitLine = ""
 	}
+	short := withGitLine(first, gitLine)
+	room := MaxDetail - len([]rune(short)) - 1
+	said := Said(detail, room)
+	if said == "" || said == gitLine {
+		return short
+	}
+	return short + "\n" + said
+}
+
+func withGitLine(first, gitLine string) string {
 	if gitLine == "" {
 		return cut(first, MaxDetail)
 	}
@@ -382,6 +396,45 @@ func ShortDetail(detail string) string {
 		return cut(gitLine, MaxDetail)
 	}
 	return ellipsize(f, MaxDetail-len(g)-1) + "\n" + gitLine
+}
+
+var (
+	// tokens are the forms of the forges' access tokens, and a url's userinfo.
+	tokens = regexp.MustCompile(`(?:gh[a-z]_|github_pat_|glpat-)[A-Za-z0-9_.-]+|://[^/\s@]+@`)
+	// noise is what a forge repeats at every refusal and says nothing of this one.
+	noise = regexp.MustCompile(`(?i)docs\.github\.com|learn how|^locations:$|^resolve the following`)
+)
+
+// Said is what the forge said about a push, at most max characters: the
+// "remote:" lines and the refs it rejected, without ornaments, blank lines and
+// tokens.
+func Said(output string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	var lines []string
+	for _, l := range strings.FieldsFunc(output, func(r rune) bool { return r == '\n' || r == '\r' }) {
+		s, remote := strings.CutPrefix(strings.TrimSpace(l), "remote:")
+		if !remote && !strings.HasPrefix(s, "! [") {
+			continue
+		}
+		s = strings.Map(func(r rune) rune {
+			if r == '—' || !unicode.IsPrint(r) {
+				return -1
+			}
+			return r
+		}, s)
+		s = tokens.ReplaceAllString(strings.TrimSpace(s), "[redacted]")
+		if !strings.ContainsFunc(s, unicode.IsLetter) || noise.MatchString(s) {
+			continue
+		}
+		lines = append(lines, s)
+	}
+	said := strings.Join(lines, "\n")
+	if r := []rune(said); len(r) > max {
+		return ellipsize(r, max)
+	}
+	return said
 }
 
 func decisive(rest []string) string {

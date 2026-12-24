@@ -210,6 +210,53 @@ func TestShortDetail(t *testing.T) {
 	}
 }
 
+func TestShortDetailSaysWhyTheForgeRefused(t *testing.T) {
+	const unblock = "https://github.com/org/a/security/secret-scanning/unblock-secret/abc"
+	out := strings.Join([]string{
+		"git push failed [1]",
+		"remote: error: GH013: Repository rule violations found for refs/heads/main.        ",
+		"remote: ",
+		"remote: - GITHUB PUSH PROTECTION",
+		"remote:   —————————————————————————————————————————",
+		"remote:     Resolve the following violations before pushing again",
+		"remote:     - Push cannot contain secrets",
+		"remote:      (?) Learn how to resolve a blocked push",
+		"remote:      https://docs.github.com/code-security/x",
+		"remote:       —— GitLab Access Token ————————————————",
+		"remote:        locations:",
+		"remote:          - commit: 61f9894",
+		"remote:            path: a_test.go:38",
+		"remote:        " + unblock,
+		"remote: \x1b[31mtried with " + "ghp" + "_abc123 at https://bot:" + secret + "@github.com/org/a.git",
+		"To https://github.com/org/a.git",
+		" ! [remote rejected] main -> main (push declined due to repository rule violations)",
+		"error: failed to push some refs to 'https://github.com/org/a.git'",
+	}, "\n")
+	want := strings.Join([]string{
+		"git push failed [1]",
+		"error: failed to push some refs to 'https://github.com/org/a.git'",
+		"error: GH013: Repository rule violations found for refs/heads/main.",
+		"- GITHUB PUSH PROTECTION",
+		"- Push cannot contain secrets",
+		"GitLab Access Token",
+		"- commit: 61f9894",
+		"path: a_test.go:38",
+		unblock,
+		"[31mtried with [redacted] at https[redacted]github.com/org/a.git",
+		"! [remote rejected] main -> main (push declined due to repository rule violations)",
+	}, "\n")
+	if got := forge.ShortDetail(out); got != want {
+		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	long := out + strings.Repeat("\nremote: path: b_test.go:1", 100)
+	if got := []rune(forge.ShortDetail(long)); len(got) != forge.MaxDetail || got[len(got)-1] != '…' {
+		t.Errorf("%d characters, last %q", len(got), got[len(got)-1])
+	}
+	if got := forge.Said(long, 8000); !strings.HasSuffix(got, "b_test.go:1") {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestFirstErrorLine(t *testing.T) {
 	for _, c := range []struct {
 		f    forge.Failure
