@@ -61,7 +61,7 @@ volumes: private:data:/data
 # 190-200 MB anon with the Go process. 256m (lowered from 512m on 2026-12-05) keeps 50-60 MB above
 # that. Watch container.memory.anon and container.memory.events (oom) through the toggle stages
 # (qits-3142); raise it again if anon comes near the cap.
-memory: 256m
+memory: 384m
 
 # The service's own metadata database (the name index, protection overrides, line counts), the
 # eventstream outbox's database for the four push events, and its own idp service client.
