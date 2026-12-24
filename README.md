@@ -99,10 +99,10 @@ the rows (qits-3385, below).
 | API | Roles | What it does |
 |---|---|---|
 | `GET /githost/api/repository-records` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:system`, `qits:agent` | Every row, by project, then name, each with `declared`: whether its project's wrapper declares it (below), as qits-projects' `listRepositories` says. Each project's catalog is read once. |
-| `GET /githost/api/repository-records/<id>` | the same | One row; 404 `no-such-repository`. |
-| `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. Then, as qits-projects' list answers them, `entries` (each row with `declared`) and `wrapper` (the catalog, below; null without a wrapper). |
+| `GET /githost/api/repository-records/<id>` | the same | One row; 404 `no-such-repository`. Here, in the `DELETE` and in the short slug, `<id>` is also the repository's name, with `?project=<slug or id>` for a name that several projects have (409 `ambiguous-repository` otherwise). |
+| `GET /githost/api/projects/<project>/repositories` | the same | A project's rows, by name. `<project>` is an id or a slug. Then, as qits-projects' list answers them, `entries` (each row with `declared`) and `wrapper` (the catalog, below; null without a wrapper). The wrapper and each of its entries that leads to a repository say which one with `repositoryName`, its row's name; an entry's `name` is the one `.gitmodules` has. |
 | `GET /githost/api/projects/<project>/repositories/<name>` | `qits:system`, `qits:agent` | The row a name addresses, with `repositoryId`; a `.git` suffix is dropped. |
-| `PUT /githost/api/repository-records/<id>` | `qits:system` | Writes the whole row: 201 new, 200 replaced. The short slug stays. `names` with `namesRevision` states the whole name set, as `PUT /git/<id>/names` does. |
+| `PUT /githost/api/repository-records/<id>` | `qits:system` | Writes the whole row: 201 new, 200 replaced. The short slug stays. `names` with `namesRevision` states the whole name set, as `PUT /git/<id>/names` does. It takes the id alone: the row may be a new one. |
 | `DELETE /githost/api/repository-records/<id>` | `qits:system` | Deletes the row (204). The bare and the names stay. |
 | `PUT /githost/api/repository-records/<id>/short-slug` | `qits:admin`, `qits:system` | `{"shortSlug":"qrels"}`: 4 to 6 lowercase letters (400), unique on the platform (409). |
 
@@ -204,7 +204,8 @@ call each of them.
 and the SPA build on:
 
 - **Path.** `GET /githost/api/repositories/<id>/remote-login` with a websocket upgrade (`ws://` or
-  `wss://`). `<id>` is the repository's storage id, not its name.
+  `wss://`). `<id>` is the repository's name, with
+  `?project=` as above for the REST API, or its storage id.
 - **Who.** The bearer goes in `Authorization: Bearer …` on the upgrade request (the CLI). A browser,
   which cannot set that header on a websocket, offers it as subprotocols instead (qits-3502):
   `new WebSocket(url, ["qits.bearer", token])`, the scheme of the landing app's `BearerWebSocket`
@@ -300,7 +301,7 @@ it; an unknown one is a 404 `no-such-rev`.
 |---|---|---|
 | `GET …/<id>/branches` | Every branch by name, with `sha` (its commit), `parent` (the main branch: the row's, else HEAD's; null for the main branch), `ahead`/`behind` against it, and `canCleanup`: qits-workspaces' `canCleanupBranch` rule, true when the branch is not the main branch, nothing is ahead of it and qits-workspaces lets it go (below). | |
 | `GET …/<id>/commits?branch=[&parent=][&limit=]` | `parent..branch`, newest first; without `parent`, against the main branch (the whole history for the main branch itself). | 1000 commits |
-| `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. A gitlink carries `submodule` (`repositoryId`, `name`, `oldSha`, `newSha`, `detail`), as qits-projects' release request labels a fold's: the commit's `.gitmodules` names it, the project resolves the name, and `detail` says why it cannot be expanded (the sentences of `…/submodule`, below). Every other file has `submodule: null`. | 2000 files |
+| `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. A gitlink carries `submodule` (`repositoryId`, `repositoryName`, `name`, `oldSha`, `newSha`, `detail`), as qits-projects' release request labels a fold's: the commit's `.gitmodules` names it, the project resolves the name, `repositoryName` is the resolved repository's own name (null when none is), and `detail` says why it cannot be expanded (the sentences of `…/submodule`, below). Every other file has `submodule: null`. | 2000 files |
 | `GET …/<id>/commits/<commit>/diff?path=[&parent=]` | One file's patch against the same base. Over the cap: no text. | 1 MiB |
 | `GET …/<id>/commits/<commit>/submodule?path=[&parent=]` | The gitlink at `path`, expanded: the submodule repository (`.gitmodules` url → name → this project's repository), the two pins, its commits between them and the files they change. A chain that stops is a sentence in `detail` on a 200. | 1000 commits, 2000 files |
 | `GET …/<id>/commits/<commit>/submodule/diff?path=&file=[&parent=]` | One file's patch inside that submodule, between the pins; empty when the chain stops. | 1 MiB |
@@ -348,7 +349,8 @@ refused with 503 `workspaces-unavailable`.
     (`…/remote-login`, which replaces a credential every backup shares). The catalogue
     `GET /githost/api/repositories` stays open, as it is to a caller with no credential: it answers
     ids only.
-  - `{repoId}` of `/githost/api/repositories/{repoId}…` also takes the repository's name, with
+  - `{repoId}` of `/githost/api/repositories/{repoId}…` and of `/githost/api/repository-records/{repoId}…`
+    (but not of the `PUT` of a whole row) also takes the repository's name, with
     `?project=<slug or id>` for a name that several projects have (409 `ambiguous-repository`
     otherwise). The check above is made on the repository the name leads to, and a bound token gets
     the same 403 for a name that leads nowhere. `/git/<id>` takes no name.

@@ -454,6 +454,9 @@ func TestRemoteLoginRefusals(t *testing.T) {
 	// A plain HTTP request is no websocket.
 	k.db.broken.Store("")
 	k.call(t, "GET", base+"/remote-login", k.system, "", http.StatusUpgradeRequired)
+	// The repository's name leads to it too.
+	k.call(t, "GET", "/githost/api/repositories/qits-nobody/remote-login", k.system, "", http.StatusNotFound)
+	k.call(t, "GET", "/githost/api/repositories/r-c1/remote-login", k.system, "", http.StatusUpgradeRequired)
 }
 
 // A client that goes away only detaches: the next one gets the replay of

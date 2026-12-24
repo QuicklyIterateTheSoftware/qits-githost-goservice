@@ -125,7 +125,7 @@ func TestABranchDeleteNeedsADeclaredRepository(t *testing.T) {
 		k.branch(t, id, "b")
 	}
 	raw := k.refused(t, "DELETE", branches(strayID, "b"), k.admin, "", http.StatusBadRequest, "bad-request")
-	if !strings.Contains(raw, "is not a submodule of this project's wrapper") {
+	if !strings.Contains(raw, "is not a submodule of this project's wrapper") || !strings.Contains(raw, "/githost/api/projects/qits/repositories/reconcile") {
 		t.Fatal(raw)
 	}
 	k.call(t, "DELETE", branches(forkID, "b"), k.admin, "", http.StatusOK)
