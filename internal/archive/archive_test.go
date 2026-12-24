@@ -23,11 +23,13 @@ import (
 func TestMain(m *testing.M) { testkit.Main(m) }
 
 type fakeDeployments struct {
-	res archive.DeploymentActiveResult
-	err error
+	res   archive.DeploymentActiveResult
+	err   error
+	asked []string // <project slug>/<repository>
 }
 
-func (f *fakeDeployments) Check(context.Context, string) (archive.DeploymentActiveResult, error) {
+func (f *fakeDeployments) Check(_ context.Context, project, repository string) (archive.DeploymentActiveResult, error) {
+	f.asked = append(f.asked, project+"/"+repository)
 	return f.res, f.err
 }
 
@@ -285,6 +287,9 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Archive failed: %v", err)
 	}
+	if !slices.Equal(h.deployments.asked, []string{"qits/qits-foo-service"}) {
+		t.Fatalf("the deployments are asked for the project's repository: %v", h.deployments.asked)
+	}
 	if ans.Outcome != archive.Archived || !ans.Archived || *ans.PreviousName != "qits-foo-service" || *ans.Name != "archived_qits-foo-service" ||
 		!ans.Purged || ans.RemovedPackages == nil || *ans.RemovedPackages != 3 ||
 		ans.Branch == nil || *ans.Branch != "archive/qits-foo-service" || ans.Commit == nil || *ans.Commit == "" ||
@@ -453,6 +458,19 @@ func TestArchiveCollectsAllBlockersBeforeRefusing(t *testing.T) {
 	}
 	if strings.Contains(msg, "qbar-rr-1") {
 		t.Errorf("closed release request should not block: %s", msg)
+	}
+}
+
+func TestArchiveNamesNoProjectWhoseSlugItDoesNotHave(t *testing.T) {
+	h := newHarness(t)
+	repo := h.seedRepo("r1", "p1", "qits", "qits-a-service", "SERVICE", nil, nil)
+	repo.ProjectSlug = nil
+	h.deployments.res = archive.DeploymentActiveResult{Active: true}
+	if statusOf(errOnly(h.svc.Archive(context.Background(), repo, false))) != http.StatusConflict {
+		t.Fatal("an active deployment refuses the archive without a slug too")
+	}
+	if !slices.Equal(h.deployments.asked, []string{"/qits-a-service"}) {
+		t.Fatalf("asked %v", h.deployments.asked)
 	}
 }
 

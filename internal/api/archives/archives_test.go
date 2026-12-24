@@ -66,7 +66,7 @@ func (downRow) Scan(...any) error { return errDown }
 
 type clearDeployments struct{}
 
-func (clearDeployments) Check(context.Context, string) (archive.DeploymentActiveResult, error) {
+func (clearDeployments) Check(context.Context, string, string) (archive.DeploymentActiveResult, error) {
 	return archive.DeploymentActiveResult{}, nil
 }
 

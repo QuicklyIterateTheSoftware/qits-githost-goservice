@@ -17,6 +17,7 @@ import (
 	"github.com/pact-foundation/pact-go/v2/provider"
 	artifactsgoldenmasters "qits.wohlben.eu/qits-artifacts-goservice-golden-masters"
 	certificatesgoldenmasters "qits.wohlben.eu/qits-certificates-golden-masters"
+	deploymentsgoldenmasters "qits.wohlben.eu/qits-deployments-goservice-golden-masters"
 	eventsgoldenmasters "qits.wohlben.eu/qits-events-golden-masters"
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
@@ -163,9 +164,36 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		}),
 		artifactsPact(t),
 		releasePact(t),
+		deploymentsPact(t),
 		// The certificate held in memory (qits-3258).
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{Fetch: tlscert.PactFetch}),
 	}
+}
+
+// deploymentsPact covers the question whether the repository to archive is deployed, asked for its
+// project (qits-5104): the one that qits-deployments has the recorded application in.
+func deploymentsPact(t *testing.T) contracts.ConsumerPact {
+	const project = "contract-project"
+	deployments := contracts.MustReadGoldenMasters(t, deploymentsgoldenmasters.FS, "qits-deployments-goservice")
+	return deployments.Pact(t, "qits-githost-goservice", nil,
+		contracts.GoldenRow{
+			Trigger:     contracts.OnOperation("archiveRepository"),
+			State:       "an application deployed in an environment",
+			OperationID: "getRepositoryActiveDeployments",
+			Client:      "internal/archive.DeploymentsClient.Check",
+			Query:       map[string]string{"project": project},
+			Consumes: []string{"active", "applications[].applicationName", "applications[].environmentName",
+				"applications[].status"},
+			Exact: []string{"active"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				got, err := (&archive.DeploymentsClient{URL: base}).Check(ctx, project, op.Params["repoId"])
+				if err == nil && (!got.Active || len(got.Applications) == 0 || got.Applications[0].ApplicationName == "") {
+					err = fmt.Errorf("the deployments read %+v", got)
+				}
+				return err
+			},
+		},
+	)
 }
 
 // artifactsPact covers artifact purge when archiving with purge=true (epic qits-3743).
@@ -243,7 +271,6 @@ func TestEveryCallHasAPact(t *testing.T) {
 	contracts.Guard(t, contracts.GuardOptions{
 		Pacts: ownPacts(t),
 		Excluded: map[string]string{
-			"internal/archive.DeploymentsClient.Check": "qits-deployments-service does not publish a Go golden-masters module yet (maven/npm only)",
 			"internal/archive.MaintenanceClient.Check": "qits-maintenance-service does not publish a Go golden-masters module yet (maven/npm only)",
 			"internal/archive.githubCall.do":           "calls external GitHub REST API (api.github.com) for GitHubTwinRenamer, not a qits platform service",
 		},

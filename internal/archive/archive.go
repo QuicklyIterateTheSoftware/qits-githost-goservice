@@ -180,7 +180,7 @@ type renamedPayload struct {
 //  1. Refuse PROJECT (wrapper) and AGENT_CONFIG repositories.
 //  2. If already archived: 409 when purge is true, 200 unchanged when false.
 //  3. Derive archived_<name> and check availability in the project.
-//  4. qits-deployments active deployments and pending deployment requests.
+//  4. qits-deployments active deployments and pending deployment requests, in the repository's project.
 //  5. qits-release open release requests (state not in FINALIZED/REJECTED/WITHDRAWN/OBSOLETE).
 //  6. qits-maintenance live pact and artifact-pin dependents.
 //
@@ -240,7 +240,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 		return Answer{}, failure(http.StatusServiceUnavailable, "deployments-check-unavailable",
 			"No deployments active-check client is configured; cannot archive "+oldName+".")
 	}
-	depRes, err := s.Deployments.Check(ctx, oldName)
+	depRes, err := s.Deployments.Check(ctx, deref(row.ProjectSlug), oldName)
 	if err != nil {
 		return Answer{}, upstreamFailure("deployments-check-failed", "Could not check active deployments for "+oldName, err)
 	}

@@ -62,9 +62,10 @@ type DeploymentActiveResult struct {
 	PendingRequests []PendingDeploymentRequest
 }
 
-// DeploymentActiveCheck asks qits-deployments whether a repository is actively deployed.
+// DeploymentActiveCheck asks qits-deployments whether a repository is actively deployed. projectSlug is
+// its project's; with "" the repositories of this name in all projects count as one.
 type DeploymentActiveCheck interface {
-	Check(ctx context.Context, repositoryName string) (DeploymentActiveResult, error)
+	Check(ctx context.Context, projectSlug, repositoryName string) (DeploymentActiveResult, error)
 }
 
 // ReleaseRequestSummary is one release request returned by qits-release.
@@ -129,8 +130,9 @@ type DeploymentsClient struct {
 	HTTP *http.Client
 }
 
-// Check asks qits-deployments whether repositoryName has active deployments or pending requests.
-func (c *DeploymentsClient) Check(ctx context.Context, repositoryName string) (DeploymentActiveResult, error) {
+// Check asks qits-deployments whether repositoryName has active deployments or pending requests in the
+// project. An older qits-deployments ignores the project and answers for the name alone (qits-5104).
+func (c *DeploymentsClient) Check(ctx context.Context, projectSlug, repositoryName string) (DeploymentActiveResult, error) {
 	if strings.TrimSpace(repositoryName) == "" {
 		return DeploymentActiveResult{}, errors.New("repositoryName is blank")
 	}
@@ -139,6 +141,9 @@ func (c *DeploymentsClient) Check(ctx context.Context, repositoryName string) (D
 		return DeploymentActiveResult{}, fmt.Errorf("%w: QITS_DEPLOYMENTS_URL is not configured", ErrUnconfigured)
 	}
 	endpoint := base + "/deployments/api/repositories/" + url.PathEscape(repositoryName) + "/active"
+	if projectSlug != "" {
+		endpoint += "?project=" + url.QueryEscape(projectSlug)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return DeploymentActiveResult{}, err

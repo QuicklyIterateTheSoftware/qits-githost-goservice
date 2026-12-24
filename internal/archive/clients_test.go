@@ -17,10 +17,12 @@ import (
 
 func TestDeploymentsClient(t *testing.T) {
 	ctx := context.Background()
-	if _, err := (&archive.DeploymentsClient{}).Check(ctx, "foo"); !errors.Is(err, archive.ErrUnconfigured) {
+	if _, err := (&archive.DeploymentsClient{}).Check(ctx, "qits", "foo"); !errors.Is(err, archive.ErrUnconfigured) {
 		t.Fatalf("unconfigured: %v", err)
 	}
+	var query string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
 		switch r.URL.Path {
 		case "/deployments/api/repositories/active-repo/active":
 			_ = json.NewEncoder(w).Encode(map[string]any{
@@ -39,15 +41,22 @@ func TestDeploymentsClient(t *testing.T) {
 	defer srv.Close()
 
 	c := &archive.DeploymentsClient{URL: srv.URL, HTTP: srv.Client()}
-	res, err := c.Check(ctx, "active-repo")
+	res, err := c.Check(ctx, "qits", "active-repo")
 	if err != nil || !res.Active || len(res.Applications) != 1 || res.Applications[0].ApplicationName != "qits-app" {
 		t.Fatalf("active: %+v %v", res, err)
 	}
-	if _, err := c.Check(ctx, "bad-json"); err == nil {
+	if _, err := c.Check(ctx, "qits", "bad-json"); err == nil {
 		t.Fatal("expected error for missing active boolean")
 	}
-	if _, err := c.Check(ctx, "fail"); err == nil {
+	if _, err := c.Check(ctx, "qits", "fail"); err == nil {
 		t.Fatal("expected error for 500")
+	}
+	if query != "project=qits" {
+		t.Fatalf("the project is asked for: %q", query)
+	}
+	// A project whose slug is not known is not named: not with an empty value either, which is refused.
+	if _, err := c.Check(ctx, "", "active-repo"); err != nil || query != "" {
+		t.Fatalf("without a slug: %q %v", query, err)
 	}
 }
 

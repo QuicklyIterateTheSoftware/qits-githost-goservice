@@ -626,7 +626,7 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   paths and the callers apart itself, so their operations are marked `x-qits-in-subtree`. The
   routes that are no operation stand in `openapigen.yaml`.
 - **This service's own pacts.** The idp calls of `auth`, the publish and the catch-up reads of
-  `eventstream`, the certificate fetch, and an archive's artifact purge and release requests. `TestOwnPacts` writes `pacts/` from the libraries' kits, and
+  `eventstream`, the certificate fetch, and an archive's artifact purge, release requests and check for active deployments (`GET /deployments/api/repositories/<name>/active?project=<slug>`; without the project while its slug is not known here). `TestOwnPacts` writes `pacts/` from the libraries' kits, and
   `TestEveryCallHasAPact` fails on a call no pact covers.
   Not pacted: the public claim's workload certificate (`trust.Workload`, `POST
   /certificates/api/workload-certificates`). qits-integrations-golib has no kit for it, the guard

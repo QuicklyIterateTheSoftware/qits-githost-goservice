@@ -44,5 +44,7 @@ contracts:
     qits-certificates-service: { packages: [maven] }
     # Artifact purge when archiving a repository with purge=true (epic qits-3743).
     qits-artifacts-goservice: { packages: [maven] }
+    # Whether the repository to archive is deployed (qits-5104).
+    qits-deployments-goservice: { packages: [maven] }
     # The release requests an archive reads and opens (qits-4873).
     qits-release-service: { packages: [maven] }
