@@ -196,20 +196,50 @@ func TestAFailedRenameKeepsTheNames(t *testing.T) {
 	k.refused(t, "PATCH", repoBase+"u1", k.admin, `{"name":"y"}`, 404, "no-such-project")
 }
 
+// A main branch switch moves the row and the bare's HEAD together, which
+// the push seatbelt protects (gitHandler.push reads HEAD), and goes only to
+// content the current main already holds (qits-5132).
 func TestMainBranch(t *testing.T) {
 	k := start(t, options{})
 	k.fixture(t)
 	r := k.repo(t, ciID)
+	before := k.tip(t, ciID)
 	k.commitOn(t, ciID, map[string]string{"y": "y\n"}, nil)
 	tip := k.tip(t, ciID)
-	if _, err := r.Run(context.Background(), nil, "update-ref", "refs/heads/trunk", tip); err != nil {
-		t.Fatal(err)
-	}
+	testkit.SetRef(t, r, "refs/heads/trunk", tip)
 	type one struct{ Repository repositories.Repository }
+	state := func(wantRow, wantHead string) {
+		t.Helper()
+		got, err := k.rows().Get(context.Background(), ciID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		head, err := r.HeadRef(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.MainBranch == nil || *got.MainBranch != wantRow || head != "refs/heads/"+wantHead {
+			t.Fatalf("row %v, HEAD %s; want %s, refs/heads/%s", got.MainBranch, head, wantRow, wantHead)
+		}
+	}
+	state("main", "main")
 	got := decode[one](t, k.call(t, "PUT", repoBase+ciID+"/main-branch", k.desk, `{"branch":"trunk"}`, http.StatusOK))
 	if *got.Repository.MainBranch != "trunk" {
 		t.Fatalf("%+v", got)
 	}
+	state("trunk", "trunk")
+	// Again: a no-op.
+	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.desk, `{"branch":"trunk"}`, http.StatusOK)
+	state("trunk", "trunk")
+
+	// A branch with a commit main does not have is unreleased content.
+	testkit.SetRef(t, r, "refs/heads/feature", testkit.Commit(t, r, tip, testkit.Text(map[string]string{"z": "z\n"}), nil, "feat: unreviewed\n"))
+	raw := k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.desk, `{"branch":"feature"}`, 409, "unreleased-content")
+	if !strings.Contains(raw, "'feature' holds commits that 'trunk' does not") {
+		t.Fatal(raw)
+	}
+	state("trunk", "trunk")
+
 	k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"nothing"}`, 400, "unknown-branch")
 	for _, body := range []string{`{}`, `{"branch":"-x"}`, `{"branch":"a..b"}`, `]`} {
 		k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.admin, body, 400, "bad-request")
@@ -218,9 +248,24 @@ func TestMainBranch(t *testing.T) {
 	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.agent, `{"branch":"main"}`, 403)
 	k.row(t, "nobare", "x", nil)
 	k.refused(t, "PUT", repoBase+"nobare/main-branch", k.admin, `{"branch":"main"}`, 404, "no-such-repository")
+
+	// A row that cannot be written leaves HEAD where it was.
 	k.db.broken.Store("update repository set main_branch")
 	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"main"}`, 500)
 	k.db.broken.Store("")
+	state("trunk", "trunk")
+
+	// Back to main, whose tip trunk's equals.
+	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"main"}`, http.StatusOK)
+	state("main", "main")
+
+	// To an ancestor of main: content a release already merged. From there
+	// main itself holds a commit the new main does not.
+	testkit.SetRef(t, r, "refs/heads/old", before)
+	k.call(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"old"}`, http.StatusOK)
+	state("old", "old")
+	k.refused(t, "PUT", repoBase+ciID+"/main-branch", k.admin, `{"branch":"main"}`, 409, "unreleased-content")
+	state("old", "old")
 }
 
 // markArchived marks row id archived in place, as the reconcile does from a

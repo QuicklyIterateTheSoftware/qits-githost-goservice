@@ -22,7 +22,7 @@ func (a *api) RenameProjectRepository(ctx context.Context, call apigen.RenamePro
 }
 
 func (a *api) SetProjectRepositoryMainBranch(ctx context.Context, call apigen.SetProjectRepositoryMainBranchCall) (apigen.SetProjectRepositoryMainBranchAnswer, error) {
-	return app.Refusals[apigen.SetProjectRepositoryMainBranchAnswer]{400: apigen.SetProjectRepositoryMainBranch400, 403: apigen.SetProjectRepositoryMainBranch403, 404: apigen.SetProjectRepositoryMainBranch404}.Of(a.setMainBranch(ctx, call))
+	return app.Refusals[apigen.SetProjectRepositoryMainBranchAnswer]{400: apigen.SetProjectRepositoryMainBranch400, 403: apigen.SetProjectRepositoryMainBranch403, 404: apigen.SetProjectRepositoryMainBranch404, 409: apigen.SetProjectRepositoryMainBranch409}.Of(a.setMainBranch(ctx, call))
 }
 
 func (a *api) DeleteProjectRepository(ctx context.Context, call apigen.DeleteProjectRepositoryCall) (apigen.DeleteProjectRepositoryAnswer, error) {

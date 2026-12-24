@@ -452,7 +452,16 @@ func (a *api) announceRename(ctx context.Context, rep repositories.Repository, p
 	}
 }
 
-// setMainBranch sets the branch a repository's main is; it must exist.
+// setMainBranch sets the branch a repository's main is, in its row and as
+// its bare's HEAD (which the push seatbelt protects). The branch must exist.
+// Release requests fold onto, diff against and merge into the main branch,
+// so a switch may only go to content a release already merged: the new
+// branch's tip must be the current main's tip or an ancestor of it, or the
+// switch is refused with 409 unreleased-content. The current main is the
+// row's main branch, or the branch HEAD names when the row names none; one
+// with no tip (an empty repository) allows any switch. HEAD moves first and
+// is put back when the row cannot be written, so a failure leaves both as
+// they were.
 func (a *api) setMainBranch(ctx context.Context, call apigen.SetProjectRepositoryMainBranchCall) (none apigen.SetProjectRepositoryMainBranchAnswer, _ error) {
 	rep, err := a.row(ctx, call.RepoID())
 	if err != nil {
@@ -479,7 +488,49 @@ func (a *api) setMainBranch(ctx context.Context, call apigen.SetProjectRepositor
 	if tip == "" {
 		return none, app.Refuse(http.StatusBadRequest, "unknown-branch", "Unknown branch: "+body.Branch)
 	}
+	current, err := a.currentMain(ctx, rep, repo)
+	if err != nil {
+		return none, err
+	}
+	if current != body.Branch {
+		mainTip := ""
+		if current != "" {
+			if mainTip, err = wrapper.Tip(ctx, repo, current); err != nil {
+				return none, app.Fault("read a branch", err)
+			}
+		}
+		if mainTip != "" && tip != mainTip {
+			merged, err := repo.IsAncestor(ctx, tip, mainTip)
+			if err != nil {
+				return none, app.Fault("compare a branch with the main branch", err)
+			}
+			if !merged {
+				return none, app.Refuse(http.StatusConflict, "unreleased-content",
+					"'"+body.Branch+"' holds commits that '"+current+"' does not; a main branch may only be switched to content a release already merged.")
+			}
+		}
+	}
+	// symbolic-ref exits 1 for a detached HEAD, which names no branch to put back.
+	previous, err := repo.HeadRef(ctx)
+	if err != nil && gitrepo.ExitCode(err) != 1 {
+		return none, app.Fault("read HEAD", err)
+	}
+	ref := "refs/heads/" + body.Branch
+	moved := previous != ref
+	if moved {
+		if err := repo.SetHead(ctx, ref); err != nil {
+			return none, app.Fault("point HEAD at a branch", err)
+		}
+	}
 	if err := a.rows.SetMainBranch(ctx, rep.ID, body.Branch); err != nil {
+		if moved && previous != "" {
+			// Also when the write failed because the caller left.
+			undo, done := app.Cleanup(ctx)
+			defer done()
+			if rerr := repo.SetHead(undo, previous); rerr != nil {
+				a.d.Log.Error("could not put back HEAD after a main branch switch failed", "repository", rep.ID, "head", previous, "error", rerr)
+			}
+		}
 		return none, app.Fault("set a main branch", err)
 	}
 	out, err := a.rows.Get(ctx, rep.ID)
@@ -491,6 +542,23 @@ func (a *api) setMainBranch(ctx context.Context, call apigen.SetProjectRepositor
 		return none, err
 	}
 	return apigen.SetProjectRepositoryMainBranch200(apigen.RepositoryRowAnswer{Repository: row}), nil
+}
+
+// currentMain is the branch that is rep's main: the row's, or when the row
+// names none the branch the bare's HEAD names. It is "" when neither names
+// one (a detached HEAD).
+func (a *api) currentMain(ctx context.Context, rep repositories.Repository, repo *gitrepo.Repo) (string, error) {
+	if rep.MainBranch != nil && strings.TrimSpace(*rep.MainBranch) != "" {
+		return *rep.MainBranch, nil
+	}
+	head, err := repo.DefaultBranch(ctx)
+	if err != nil {
+		if gitrepo.ExitCode(err) == 1 {
+			return "", nil
+		}
+		return "", app.Fault("read HEAD", err)
+	}
+	return head, nil
 }
 
 // delete removes a repository: its row, its names and its bare, as DELETE

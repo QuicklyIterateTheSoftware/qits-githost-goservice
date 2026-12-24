@@ -3346,6 +3346,12 @@ func SetProjectRepositoryMainBranch404(body PrimitiveError) SetProjectRepository
 	return SetProjectRepositoryMainBranchAnswer{apicall.JSON(404, body)}
 }
 
+// SetProjectRepositoryMainBranch409 answers 409. The branch holds commits the current main
+// branch does not (unreleased-content)
+func SetProjectRepositoryMainBranch409(body PrimitiveError) SetProjectRepositoryMainBranchAnswer {
+	return SetProjectRepositoryMainBranchAnswer{apicall.JSON(409, body)}
+}
+
 // SetProjectRepositoryMainBranch401 answers 401. Not Authorized
 func SetProjectRepositoryMainBranch401() SetProjectRepositoryMainBranchAnswer {
 	return SetProjectRepositoryMainBranchAnswer{apicall.Empty(401)}

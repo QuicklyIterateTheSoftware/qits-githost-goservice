@@ -374,6 +374,31 @@ func (r *Repo) HeadRef(ctx context.Context) (string, error) {
 	return strings.TrimSpace(string(out)), nil
 }
 
+// SetHead points HEAD at ref, a full ref such as refs/heads/main. As with
+// UpdateRef, a caller who leaves before it does not move HEAD, and one who
+// leaves while it runs does not end it.
+func (r *Repo) SetHead(ctx context.Context, ref string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	_, err := r.Run(context.WithoutCancel(ctx), nil, "symbolic-ref", "HEAD", ref)
+	return err
+}
+
+// IsAncestor reports whether commit ancestor is reachable from commit
+// descendant; a commit is its own ancestor. git's exit 1 is false; any other
+// failure is an error.
+func (r *Repo) IsAncestor(ctx context.Context, ancestor, descendant string) (bool, error) {
+	_, err := r.Run(ctx, nil, "merge-base", "--is-ancestor", ancestor, descendant)
+	if err == nil {
+		return true, nil
+	}
+	if ExitCode(err) == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
 // ResolveCommit resolves rev (a ref, tag or sha) to the commit it names,
 // peeling annotated tags. ok is false when rev names no commit here.
 func (r *Repo) ResolveCommit(ctx context.Context, rev string) (sha string, ok bool, err error) {
