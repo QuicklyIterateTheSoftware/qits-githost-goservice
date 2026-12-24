@@ -309,7 +309,7 @@ func TestBackupFailures(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		f.forge.Refuse(t, "org/qits-ci-service.git")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "the forge refuses this push")
 	})
 	t.Run("locked ref", func(t *testing.T) {
 		f := setup(t)
