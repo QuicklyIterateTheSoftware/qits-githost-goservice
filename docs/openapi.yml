@@ -29,12 +29,14 @@ components:
       name: projectId
       in: path
       required: true
+      description: "The project: its slug, or its id"
       schema:
         type: string
     repoName:
       name: repoName
       in: path
       required: true
+      description: A name of the repository in the project
       schema:
         type: string
     rev:
@@ -221,8 +223,10 @@ components:
           $ref: "#/components/schemas/Author"
         projectId:
           type: string
+          description: "The repository's project, by its slug"
         repoName:
           type: string
+          description: The repository's name
         parent:
           type: [string, "null"]
           description: "The commit to build on, a full 40-hex sha. Without it, expectedOld.\
@@ -490,7 +494,7 @@ components:
           format: int64
     LocEntry:
       type: object
-      required: [repositoryId, repository, commitSha, status, languages]
+      required: [repositoryId, repository, projectSlug, commitSha, status, languages]
       properties:
         repositoryId:
           type: string
@@ -498,7 +502,12 @@ components:
           type:
           - string
           - "null"
-          description: The repository's name; null when it has none
+          description: "The repository's name, unique only within its project; null when it has none"
+        projectSlug:
+          type:
+          - string
+          - "null"
+          description: The slug of the repository's project; null when this host knows none
         commitSha:
           type: [string, "null"]
           description: The commit counted; null when there is none
@@ -556,8 +565,10 @@ components:
             - type: "null"
         projectId:
           type: string
+          description: "The repository's project, by its slug"
         repoName:
           type: string
+          description: The repository's name
         versionPins:
           type: boolean
         rebuild:
@@ -689,16 +700,22 @@ components:
     SubmoduleRef:
       type: object
       description: "qits-projects' SubmoduleRefDto, as its release request labels a fold's gitlinks: the commit's .gitmodules names the submodule, the superproject's project resolves the name. detail is null when both sides are gitlinks of a repository of the project; otherwise it says why the change cannot be expanded: The fold does not declare this path as a submodule; The fold's manifest gives this submodule no name to resolve; This submodule is not a repository of this project; Added by this release; Removed by this release."
-      required: [repositoryId, name, oldSha, newSha, detail]
+      required: [repositoryId, repositoryName, name, oldSha, newSha, detail]
       properties:
         repositoryId:
           type:
           - string
           - "null"
+        repositoryName:
+          type:
+          - string
+          - "null"
+          description: "The repository's name, as its row has it. name can be another of its names, and is there too when no repository of this repository's project answers to it. null when repositoryId is"
         name:
           type:
           - string
           - "null"
+          description: "The name the commit's .gitmodules gives the submodule"
         oldSha:
           type:
           - string
@@ -855,8 +872,8 @@ components:
             type: string
     SubmoduleChanges:
       type: object
-      description: "qits-projects' SubmoduleChangesDto. repositoryId, name and the shas are null where the chain stopped before them; detail is null only for a full, plain answer."
-      required: [path, repositoryId, name, oldSha, newSha, commits, files, truncated, detail]
+      description: "qits-projects' SubmoduleChangesDto. repositoryName, name and the shas are null where the chain stopped before them; detail is null only for a full, plain answer."
+      required: [path, repositoryId, repositoryName, name, oldSha, newSha, commits, files, truncated, detail]
       properties:
         path:
           type: string
@@ -864,10 +881,16 @@ components:
           type:
           - string
           - "null"
+        repositoryName:
+          type:
+          - string
+          - "null"
+          description: "The repository's name, as its row has it. name can be another of its names, and is there too when no repository of this repository's project answers to it. null when repositoryId is"
         name:
           type:
           - string
           - "null"
+          description: "The name the commit's .gitmodules gives the submodule"
         oldSha:
           type:
           - string
@@ -1161,6 +1184,7 @@ components:
           type:
           - string
           - "null"
+          description: The project's slug; null when this host knows none
         shortSlug:
           type:
           - string
@@ -1279,22 +1303,28 @@ components:
     WrapperView:
       type: object
       description: The wrapper's .gitmodules at its main branch
-      required: [repositoryId, branch, entries]
+      required: [repositoryId, repositoryName, branch, entries]
       properties:
         repositoryId:
           type: string
+        repositoryName:
+          type:
+          - string
+          - "null"
+          description: "The wrapper repository's name, as its row has it; null when it has none"
         branch:
           type: string
         entries:
           type: array
           items:
             type: object
-            required: [path, name, component, url, branch, repositoryId]
+            required: [path, name, component, url, branch, repositoryId, repositoryName]
             properties:
               path:
                 type: string
               name:
                 type: string
+                description: The last segment of path
               component:
                 type:
                 - string
@@ -1314,6 +1344,12 @@ components:
                 - string
                 - "null"
                 description: The repository the entry's name addresses; null when none
+              repositoryName:
+                type:
+                - string
+                - "null"
+                description: "The name of the repository the entry's name addresses, as its\
+                  \ row has it: name can be another of its names. null when none"
     CreateProjectRepository:
       type: object
       description: "A blank repository, seeded from the repository template. Attaching\
@@ -1642,8 +1678,10 @@ components:
           $ref: "#/components/schemas/Author"
         projectId:
           type: string
+          description: "The repository's project, by its slug"
         repoName:
           type: string
+          description: The repository's name
     TooLargeBody:
       type: object
       required: [error, size]
@@ -1971,8 +2009,8 @@ paths:
   /githost/api/loc:
     get:
       summary: Lines of code of every repository's default branch
-      description: "One row per repository this host holds, or per named repositoryId\
-        \ it holds. COUNTED rows carry the default branch's numbers; STALE rows carry\
+      description: "One row per repository this host holds, or per asked repository\
+        \ it holds; what it does not hold is left out. COUNTED rows carry the default branch's numbers; STALE rows carry\
         \ the newest stored numbers of an older commit while the tip is counted; PENDING\
         \ rows were never counted; EMPTY rows have no commit yet; UNREADABLE rows are\
         \ repositories whose directory cannot be read now, with the newest stored numbers\
@@ -1985,20 +2023,27 @@ paths:
         notes:
         - "STATUS is COUNTED, STALE (counted at an older commit; a new count is on its way), PENDING (not counted yet), EMPTY (no commit) or UNREADABLE (the git host cannot read the repository; the last count, if any)."
         - "The table has the number of languages; -o json has the lines of each."
-        - "Lists every project's repositories."
+        - "Lists every project's repositories; two projects can have a repository of the same name."
         examples:
         - "qits repositories loc"
         - "qits repositories loc -o json"
         output:
           rows: entries
-          columns: [repository, status, commitSha, languages]
+          columns: [projectSlug, repository, status, commitSha, languages]
       parameters:
       - name: repositoryId
         in: query
+        description: "A repository to list, by its name or its id; repeatable. Every repository when absent"
         schema:
           type: array
           items:
             type: string
+      - name: project
+        in: query
+        description: "List only this project's repositories, by its slug. A name that\
+          \ several projects have is HTTP 409 without it"
+        schema:
+          type: string
       responses:
         "200":
           description: OK
@@ -2016,6 +2061,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorBody"
+        "404":
+          description: No such project (no-such-project)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: Several projects have a repository of an asked name (ambiguous-repository)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
       tags:
       - Loc List Resource
       security:
@@ -2565,8 +2622,8 @@ paths:
   /githost/api/projects/{project}/repositories/{repoName}:
     get:
       summary: The repository row a project-scoped name addresses
-      description: "A .git suffix on the name is dropped. repositoryId is the storage\
-        \ id qits-projects' resolveRepositoryName answers."
+      description: "repository.name is the name the row has; the asked one can be another\
+        \ of its names."
       operationId: resolveRepositoryRecordName
       parameters:
       - name: project
@@ -2578,6 +2635,7 @@ paths:
       - name: repoName
         in: path
         required: true
+        description: "One of the repository's names, with or without .git"
         schema:
           type: string
       responses:
@@ -2946,10 +3004,12 @@ paths:
           type: string
       - name: projectId
         in: query
+        description: "The repository's project as the event names it, by its slug"
         schema:
           type: string
       - name: repoName
         in: query
+        description: The repository's name as the event has it
         schema:
           type: string
       responses:
@@ -4011,7 +4071,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/BackupScheduled"
         "400":
-          description: A malformed repository id
+          description: A malformed repoId
           content:
             application/json:
               schema:
@@ -4176,7 +4236,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/RepositoryBackupResets"
         "400":
-          description: A malformed repository id
+          description: A malformed repoId
           content:
             application/json:
               schema:
@@ -4218,7 +4278,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SyncStatus"
         "400":
-          description: A malformed repository id
+          description: A malformed repoId
           content:
             application/json:
               schema:
@@ -4290,7 +4350,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/RepositoryArchive"
         "400":
-          description: A malformed repository id or request body
+          description: A malformed repoId or request body
           content:
             application/json:
               schema:
@@ -4381,7 +4441,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/RepositoryArchive"
         "400":
-          description: A malformed repository id
+          description: A malformed repoId
           content:
             application/json:
               schema:
@@ -4515,11 +4575,8 @@ paths:
       summary: One repository row
       operationId: getRepositoryRecord
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "200":
           description: OK
@@ -4533,12 +4590,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "Several projects have a repository of this name (ambiguous-repository)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
         "400":
-          description: "repoId is not of the form of an id"
+          description: A malformed repoId
           content:
             application/json:
               schema:
@@ -4561,6 +4624,7 @@ paths:
       - name: repoId
         in: path
         required: true
+        description: The new row's id; a name is not taken here
         schema:
           type: string
       requestBody:
@@ -4602,11 +4666,8 @@ paths:
       description: "The bare and the name index stay; DELETE /git/{repoId} removes them."
       operationId: deleteRepositoryRecord
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       responses:
         "204":
           description: The row is gone
@@ -4616,12 +4677,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "Several projects have a repository of this name (ambiguous-repository)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
         "401":
           description: Not Authorized
         "403":
           description: Not Allowed
         "400":
-          description: "repoId is not of the form of an id"
+          description: A malformed repoId
           content:
             application/json:
               schema:
@@ -4638,11 +4705,8 @@ paths:
         \ the row holds changes nothing."
       operationId: setRepositoryShortSlug
       parameters:
-      - name: repoId
-        in: path
-        required: true
-        schema:
-          type: string
+      - $ref: "#/components/parameters/repository"
+      - $ref: "#/components/parameters/projectOfRepository"
       requestBody:
         content:
           application/json:
@@ -4669,7 +4733,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: Another repository holds the short slug
+          description: "Another repository holds the short slug (short-slug-taken), or several projects have a repository of this name (ambiguous-repository)"
           content:
             application/json:
               schema:

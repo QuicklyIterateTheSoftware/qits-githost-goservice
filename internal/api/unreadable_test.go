@@ -249,7 +249,7 @@ func TestTheListingsKeepWhatCannotBeRead(t *testing.T) {
 		}
 	}
 	empty := func(id string) string {
-		return `{"repositoryId":"` + id + `","repository":null,"commitSha":null,"status":"EMPTY","languages":[]}`
+		return `{"repositoryId":"` + id + `","repository":null,"projectSlug":null,"commitSha":null,"status":"EMPTY","languages":[]}`
 	}
 	lists := func(t *testing.T, git, mark, loc string) {
 		t.Helper()
@@ -257,8 +257,8 @@ func TestTheListingsKeepWhatCannotBeRead(t *testing.T) {
 			"/git": `{"repositories":["` + repoID + `","` + orphanID + `","` + oldID + `"]` + git + `}`,
 			"/githost/api/repositories": `{"repositories":[{"id":"` + repoID + `","protectDefaultBranch":false` + mark + `},` +
 				`{"id":"` + orphanID + `","protectDefaultBranch":false},{"id":"` + oldID + `","protectDefaultBranch":false}]}`,
-			"/githost/api/loc":                        `{"entries":[{"repositoryId":"` + repoID + `","repository":"app",` + loc + `},` + empty(orphanID) + `,` + empty(oldID) + `]}`,
-			"/githost/api/loc?repositoryId=" + repoID: `{"entries":[{"repositoryId":"` + repoID + `","repository":"app",` + loc + `}]}`,
+			"/githost/api/loc":                        `{"entries":[{"repositoryId":"` + repoID + `","repository":"app","projectSlug":"qits",` + loc + `},` + empty(orphanID) + `,` + empty(oldID) + `]}`,
+			"/githost/api/loc?repositoryId=" + repoID: `{"entries":[{"repositoryId":"` + repoID + `","repository":"app","projectSlug":"qits",` + loc + `}]}`,
 		} {
 			if res, body := h.Request(t, "GET", path, h.bearer, ""); res.StatusCode != 200 || body != want+"\n" {
 				t.Errorf("GET %s: %d %s want %s", path, res.StatusCode, body, want)

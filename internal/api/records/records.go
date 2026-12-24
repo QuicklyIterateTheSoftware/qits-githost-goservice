@@ -11,7 +11,9 @@
 //	GET    /githost/api/projects/{project}/repositories/{repoName}   the row a name addresses
 //
 // /githost/api/repositories/{repoId} is the bare's own read (browse), so the
-// rows have a path of their own. {project} is a project id or slug.
+// rows have a path of their own. {project} is a project's slug or id. {repoId}
+// is a repository's name or id (app.Deps.ResolveRepository), but the id alone
+// where the whole row is written: that may be a new one.
 package records
 
 import (
@@ -114,7 +116,7 @@ func (a *api) view(ctx context.Context, rows []repositories.Repository) *apigen.
 	resolve := func(ctx context.Context, name string) (string, bool, error) {
 		return a.d.Names.Resolve(ctx, wr.ProjectID, name)
 	}
-	v, err := wrapper.BuildView(ctx, a.d.Repos, *wr, resolve)
+	v, err := wrapper.BuildView(ctx, a.d.Repos, *wr, rows, resolve)
 	if err != nil {
 		a.d.Log.Warn("could not read the wrapper's catalog; listing the rows without it", "repository", wr.ID, "error", err)
 	}

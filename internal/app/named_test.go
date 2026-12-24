@@ -41,7 +41,9 @@ func startNamed(t *testing.T) *testkit.Env {
 		all := d.Auth.Require(access.AgentRole)
 		mux.Handle("GET /githost/api/repositories/{repoId}/branches", all(echo))
 		mux.Handle("DELETE /githost/api/repositories/{repoId}", d.Auth.Require(access.AdminRole)(echo))
+		mux.Handle("GET /githost/api/repository-records/{repoId}", all(echo))
 		mux.Handle("PUT /githost/api/repository-records/{repoId}", all(echo))
+		mux.Handle("PUT /githost/api/repository-records/{repoId}/short-slug", all(echo))
 	}}})
 	for _, r := range []struct{ id, project, slug, name string }{
 		{ciID, qitsID, "qits", "qits-ci-service"},
@@ -105,7 +107,25 @@ func TestARepositoryIsNamedByItsNameOrItsID(t *testing.T) {
 			}
 		}
 	}
-	// Other routes take the id as it is.
+	// A row is read by the same names, and its short slug set.
+	for _, c := range []struct {
+		method, path string
+		status       int
+		want         string
+	}{
+		{"GET", ciID, 200, ciID},
+		{"GET", "qits-ci-service?project=other", 200, farID},
+		{"GET", "far-app", 200, oldID},
+		{"GET", "qits-ci-service", 409, "ambiguous-repository"},
+		{"GET", ciID + "?project=other", 404, "no-such-repository"},
+		{"PUT", "qits-ci-service/short-slug?project=qits", 200, ciID},
+		{"PUT", "qits-ci-service/short-slug", 409, "ambiguous-repository"},
+	} {
+		if res, body := env.Request(t, c.method, "/githost/api/repository-records/"+c.path, agent, ""); res.StatusCode != c.status || !strings.Contains(body, c.want) {
+			t.Errorf("%s a record at %s: %d %s", c.method, c.path, res.StatusCode, body)
+		}
+	}
+	// The write of a whole row takes the id as it is: the row may be new.
 	if _, body := env.Request(t, "PUT", "/githost/api/repository-records/qits-ci-service", agent, ""); body != "qits-ci-service" {
 		t.Errorf("a record: %s", body)
 	}

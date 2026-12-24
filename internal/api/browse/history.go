@@ -3,6 +3,7 @@ package browse
 import (
 	"context"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -441,11 +442,12 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 	if err != nil {
 		return err
 	}
+	resolved := map[string]string{}
 	for i, f := range files {
 		if !touchesGitlink(f) {
 			continue
 		}
-		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha, RepositoryID: nil, Name: nil, Detail: nil}
+		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha, RepositoryID: nil, RepositoryName: nil, Name: nil, Detail: nil}
 		section, ok := declared[f.Path]
 		name := ""
 		if ok {
@@ -472,6 +474,7 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 				ref.Detail = ptr(outOfScopeDetail)
 			case found:
 				ref.RepositoryID = &id
+				resolved[id] = name
 				ref.Detail = expandability(f)
 			default:
 				ref.Detail = ptr("This submodule is not a repository of this project")
@@ -479,7 +482,34 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 		}
 		files[i].Submodule = ref
 	}
+	shown, err := a.shownNames(ctx, resolved)
+	if err != nil {
+		return err
+	}
+	for _, f := range files {
+		if f.Submodule != nil && f.Submodule.RepositoryID != nil {
+			f.Submodule.RepositoryName = ptr(shown[*f.Submodule.RepositoryID])
+		}
+	}
 	return nil
+}
+
+// shownNames are the names the rows of these repositories have. asked maps
+// each id to a name it was found by, which stands for the name of one without
+// a row or a name there.
+func (a *api) shownNames(ctx context.Context, asked map[string]string) (map[string]string, error) {
+	if len(asked) == 0 {
+		return asked, nil
+	}
+	rows, err := a.d.Queries().RepositoryNamesOf(ctx, slices.Collect(maps.Keys(asked)))
+	if err != nil {
+		return nil, err
+	}
+	shown := maps.Clone(asked)
+	for _, r := range rows {
+		shown[r.ID] = r.Name
+	}
+	return shown, nil
 }
 
 // expandability is why a gitlink that resolved cannot be expanded into

@@ -289,7 +289,7 @@ func TestChangesAndDiffsReadACommitAgainstItsBase(t *testing.T) {
 		"moved.txt": {"path": "moved.txt", "oldPath": "old.txt", "changeType": "RENAMED", "oldMode": "100644", "newMode": "100644",
 			"oldSha": h.git(nil, nil, "rev-parse", root+":old.txt"), "newSha": h.git(nil, nil, "rev-parse", next+":moved.txt"), "submodule": nil},
 		"sub": {"path": "sub", "oldPath": nil, "changeType": "ADDED", "oldMode": nil, "newMode": "160000", "oldSha": nil, "newSha": pin,
-			"submodule": map[string]any{"repositoryId": nil, "name": nil, "oldSha": nil, "newSha": pin,
+			"submodule": map[string]any{"repositoryId": nil, "repositoryName": nil, "name": nil, "oldSha": nil, "newSha": pin,
 				"detail": "The fold does not declare this path as a submodule"}},
 	}
 	if !reflect.DeepEqual(byPath, want) {
@@ -524,7 +524,7 @@ func TestTheChangesLabelEachGitlink(t *testing.T) {
 		return nil
 	}
 	if got := label(w.w2, subPath); !reflect.DeepEqual(got, map[string]any{
-		"repositoryId": w.sub.repo.ID, "name": "qits-ci-service", "oldSha": w.s1, "newSha": w.s2, "detail": nil}) {
+		"repositoryId": w.sub.repo.ID, "repositoryName": "qits-ci-service", "name": "qits-ci-service", "oldSha": w.s1, "newSha": w.s2, "detail": nil}) {
 		t.Fatalf("moved: %v", got)
 	}
 	if got := label(w.w2, "README.md"); got != nil {
@@ -563,6 +563,46 @@ func TestTheChangesLabelEachGitlink(t *testing.T) {
 	if got := list(f.getJSON(t, api+lone.repo.ID+"/commits/"+c+"/changes", 200)["files"]); got[1]["submodule"].(map[string]any)["detail"] != "This submodule is not a repository of this project" {
 		t.Fatalf("lone: %v", got)
 	}
+}
+
+// A submodule's repository goes by the name its row has, whichever of its names
+// .gitmodules has, and never by one of another project's. A name that leads
+// nowhere stays the text it is, without a repository.
+func TestASubmoduleIsNamedAsItsRowIs(t *testing.T) {
+	f := start(t, nil)
+	w := f.wrapper(t)
+	held, err := f.Deps.Names.Of(t.Context(), w.sub.repo.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := &repositories.Rows{DB: f.Deps.DB}
+	row := func(id, project, name string, revision int64, names ...string) {
+		t.Helper()
+		if _, err := rows.Upsert(t.Context(), id, repositories.Input{ProjectID: project, ProjectSlug: "slug-" + project,
+			Name: &name, Names: names, NamesRevision: revision}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(what string, id, name any) {
+		t.Helper()
+		base := api + w.super.repo.ID + "/commits/" + w.w2
+		one := f.getJSON(t, base+"/submodule?path="+subPath, 200)
+		if one["repositoryId"] != id || one["repositoryName"] != name || one["name"] != "qits-ci-service" {
+			t.Errorf("%s: the submodule %v", what, one)
+		}
+		for _, file := range list(f.getJSON(t, base+"/changes", 200)["files"]) {
+			if s, _ := file["submodule"].(map[string]any); s != nil && (s["repositoryId"] != id || s["repositoryName"] != name || s["name"] != "qits-ci-service") {
+				t.Errorf("%s: the label %v", what, s)
+			}
+		}
+	}
+	other := newID()
+	row(other, newID(), "qits-ci-service", 1, "qits-ci-service")
+	check("without a row", w.sub.repo.ID, "qits-ci-service")
+	row(w.sub.repo.ID, *held.ProjectID, "qits-ci-goservice", 2, "qits-ci-goservice", "qits-ci-service")
+	check("a second name", w.sub.repo.ID, "qits-ci-goservice")
+	row(w.sub.repo.ID, *held.ProjectID, "qits-ci-goservice", 3, "qits-ci-goservice")
+	check("renamed", nil, nil)
 }
 
 func TestASubmoduleChainThatStopsSaysWhy(t *testing.T) {

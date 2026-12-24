@@ -250,15 +250,17 @@ func (q *Queries) ListRepositories(ctx context.Context) ([]ListRepositoriesRow, 
 }
 
 const listRepositoryNames = `-- name: ListRepositoryNames :many
-select id, name::text as name from repository where name is not null
+select r.id, r.name, p.slug as project_slug
+from repository r left join project p on p.project_id = r.project_id
 `
 
 type ListRepositoryNamesRow struct {
-	ID   string
-	Name string
+	ID          string
+	Name        pgtype.Text
+	ProjectSlug pgtype.Text
 }
 
-// Every named row's id and name.
+// Every row's id, name and project's slug.
 func (q *Queries) ListRepositoryNames(ctx context.Context) ([]ListRepositoryNamesRow, error) {
 	rows, err := q.db.Query(ctx, listRepositoryNames)
 	if err != nil {
@@ -268,7 +270,7 @@ func (q *Queries) ListRepositoryNames(ctx context.Context) ([]ListRepositoryName
 	var items []ListRepositoryNamesRow
 	for rows.Next() {
 		var i ListRepositoryNamesRow
-		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+		if err := rows.Scan(&i.ID, &i.Name, &i.ProjectSlug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -342,6 +344,65 @@ func (q *Queries) ProjectIDBySlug(ctx context.Context, slug string) (string, err
 	var project_id string
 	err := row.Scan(&project_id)
 	return project_id, err
+}
+
+const repositoriesOfProject = `-- name: RepositoriesOfProject :many
+select r.id from repository r where r.project_id = $1
+union
+select nr.repository_id from repository_names_revision nr
+where nr.project_id = $1 and not exists (select 1 from repository r where r.id = nr.repository_id)
+`
+
+// The ids of a project's repositories, with a row or with names alone.
+func (q *Queries) RepositoriesOfProject(ctx context.Context, projectID string) ([]string, error) {
+	rows, err := q.db.Query(ctx, repositoriesOfProject, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const repositoryNamesOf = `-- name: RepositoryNamesOf :many
+select id, name::text as name from repository
+where id = any($1::text[]) and name is not null
+`
+
+type RepositoryNamesOfRow struct {
+	ID   string
+	Name string
+}
+
+// The name each of these rows has.
+func (q *Queries) RepositoryNamesOf(ctx context.Context, ids []string) ([]RepositoryNamesOfRow, error) {
+	rows, err := q.db.Query(ctx, repositoryNamesOf, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RepositoryNamesOfRow
+	for rows.Next() {
+		var i RepositoryNamesOfRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setRepositoryArchiveState = `-- name: SetRepositoryArchiveState :execrows
