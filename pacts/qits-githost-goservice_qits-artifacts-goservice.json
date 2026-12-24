@@ -24,6 +24,7 @@
           "name": "an application with published artifacts",
           "params": {
             "application": "contract-application",
+            "project": "qits",
             "repository": "contract-application-service"
           }
         }
