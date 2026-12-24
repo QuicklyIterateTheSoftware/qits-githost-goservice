@@ -45,7 +45,7 @@ func TestABoundTokenReadsNoSubmoduleThroughItsWrapper(t *testing.T) {
 			}
 			continue
 		}
-		if body["detail"] != outOfScope || body["repositoryId"] != nil || len(list(body["commits"])) != 0 || len(list(body["files"])) != 0 {
+		if body["detail"] != outOfScope || body["repositoryId"] != nil || body["repositoryName"] != nil || len(list(body["commits"])) != 0 || len(list(body["files"])) != 0 {
 			t.Errorf("%s: %v", path, body)
 		}
 	}
@@ -55,7 +55,7 @@ func TestABoundTokenReadsNoSubmoduleThroughItsWrapper(t *testing.T) {
 				continue
 			}
 			label := file["submodule"].(map[string]any)
-			if label["detail"] != outOfScope || label["repositoryId"] != nil {
+			if label["detail"] != outOfScope || label["repositoryId"] != nil || label["repositoryName"] != nil {
 				t.Errorf("%s label: %v", c.path, label)
 			}
 		}
