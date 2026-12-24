@@ -116,7 +116,7 @@ type ArchiveBlockersCheck interface {
 
 // ArtifactsPurge purges published artifacts of an application/repository from qits-artifacts.
 type ArtifactsPurge interface {
-	Purge(ctx context.Context, application, repositoryName string) (int, error)
+	Purge(ctx context.Context, application, project, repositoryName string) (int, error)
 }
 
 // BackupTwinRenamer renames an external backup twin repository when archiving/unarchiving.
@@ -338,15 +338,18 @@ type ArtifactsClient struct {
 }
 
 // Purge purges published artifacts for application and repositoryName from qits-artifacts.
-func (c *ArtifactsClient) Purge(ctx context.Context, application, repositoryName string) (int, error) {
-	if strings.TrimSpace(application) == "" || strings.TrimSpace(repositoryName) == "" {
-		return 0, errors.New("application and repositoryName are required")
+func (c *ArtifactsClient) Purge(ctx context.Context, application, project, repositoryName string) (int, error) {
+	if strings.TrimSpace(application) == "" || strings.TrimSpace(project) == "" || strings.TrimSpace(repositoryName) == "" {
+		return 0, errors.New("application, project and repositoryName are required")
 	}
 	base := strings.TrimRight(strings.TrimSpace(c.URL), "/")
 	if base == "" {
 		return 0, fmt.Errorf("%w: QITS_ARTIFACTS_URL is not configured", ErrUnconfigured)
 	}
-	payload, err := json.Marshal(map[string][]string{"repositories": {repositoryName}})
+	payload, err := json.Marshal(struct {
+		Project      string   `json:"project"`
+		Repositories []string `json:"repositories"`
+	}{project, []string{repositoryName}})
 	if err != nil {
 		return 0, err
 	}

@@ -206,8 +206,11 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 			OperationID: "purgeApplication",
 			Client:      "internal/archive.ArtifactsClient.Purge",
 			Consumes:    []string{"removed[].name"},
+			// The recording's body is the provider's fixture and names no project yet.
+			Body:     []byte(`{"project":"qits","repositories":["contract-application-service"]}`),
+			BodyType: "application/json",
 			Call: func(ctx context.Context, base string, op contracts.Operation) error {
-				n, err := (&archive.ArtifactsClient{URL: base}).Purge(ctx, op.Params["application"], op.Params["repository"])
+				n, err := (&archive.ArtifactsClient{URL: base}).Purge(ctx, op.Params["application"], "qits", op.Params["repository"])
 				if err == nil && n == 0 {
 					err = errors.New("expected removed packages")
 				}

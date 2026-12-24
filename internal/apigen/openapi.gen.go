@@ -3941,8 +3941,9 @@ func ArchiveRepository404(body PrimitiveError) ArchiveRepositoryAnswer {
 
 // ArchiveRepository409 answers 409. One or more blockers prevent archiving
 // (wrapper/agent-config repository, active deployments, open release requests, live
-// dependents, target name taken, diverged wrapper branch, or purge requested on an
-// already-archived repository).
+// dependents, target name taken, diverged wrapper branch, purge requested on an
+// already-archived repository, or purge requested while the project's slug is not known
+// (project-slug-unknown)).
 func ArchiveRepository409(body PrimitiveError) ArchiveRepositoryAnswer {
 	return ArchiveRepositoryAnswer{apicall.JSON(409, body)}
 }
