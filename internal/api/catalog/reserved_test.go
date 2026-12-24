@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
@@ -23,7 +24,7 @@ func TestReservedNamesAreRefused(t *testing.T) {
 		k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"`+loose+`","name":"`+name+`"}`, http.StatusBadRequest, "reserved-name")
 		k.refused(t, "PATCH", repoBase+ciID, k.admin, `{"name":"`+name+`"}`, http.StatusBadRequest, "reserved-name")
 	}
-	for _, archetype := range []string{repositories.AgentConfigArchetype, repositories.WrapperArchetype} {
+	for _, archetype := range []string{apigen.RepositoryArchetypeAgentConfig.String(), apigen.RepositoryArchetypeProject.String()} {
 		k.refused(t, "POST", base, k.admin, `{"name":"x","archetype":"`+archetype+`"}`, http.StatusBadRequest, "bad-request")
 		k.refused(t, "POST", base+"/adopt", k.system, `{"repositoryId":"`+loose+`","name":"x","archetype":"`+archetype+`"}`, http.StatusBadRequest, "bad-request")
 	}

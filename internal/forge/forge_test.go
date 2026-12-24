@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 )
@@ -128,7 +129,7 @@ func TestLsRemoteReadsTheTwinWithTheStoredCredential(t *testing.T) {
 	twin := f.Create(t, "org/a.git")
 	g := newGit(t)
 	ctx := context.Background()
-	if _, err := g.LsRemote(ctx, "", twin); err == nil || forge.Classify(err.Error()) != forge.AuthRequired {
+	if _, err := g.LsRemote(ctx, "", twin); err == nil || forge.Classify(err.Error()) != apigen.RepositoryRowLastBackupOutcomeAuthRequired.String() {
 		t.Fatalf("without a credential: %v", err)
 	}
 	store(t, g, f)
@@ -151,7 +152,7 @@ func TestRunNamesAForgeThatDoesNotAnswerInTime(t *testing.T) {
 	g := newGit(t)
 	g.Timeout = 300 * time.Millisecond
 	_, err := g.LsRemote(context.Background(), "", hang.URL+"/a.git")
-	if err == nil || !strings.Contains(err.Error(), "did not answer within") || forge.Classify(err.Error()) != forge.Unreachable {
+	if err == nil || !strings.Contains(err.Error(), "did not answer within") || forge.Classify(err.Error()) != apigen.RepositoryRowLastBackupOutcomeUnreachable.String() {
 		t.Fatalf("%v", err)
 	}
 	if _, err := (&forge.Git{Bin: "/no/such/git"}).Run(context.Background(), t.TempDir(), "version"); err == nil {
@@ -168,18 +169,18 @@ func TestParseRefs(t *testing.T) {
 
 func TestClassify(t *testing.T) {
 	for text, want := range map[string]string{
-		"fatal: could not read Username for 'https://x': terminal prompts disabled":     forge.AuthRequired,
-		"fatal: Authentication failed for 'https://x/'":                                 forge.AuthRequired,
-		"remote: HTTP Basic: Access denied":                                             forge.AuthRequired,
-		"The requested URL returned error: 401":                                         forge.AuthRequired,
-		"The requested URL returned error: 403":                                         forge.AuthRequired,
-		"The requested URL returned error: 502":                                         forge.Failed,
-		"remote: Repository not found.\nfatal: repository 'https://x/a.git/' not found": forge.AuthRequired,
-		"fatal: unable to access 'x': Could not resolve host: x":                        forge.Unreachable,
-		"Failed to connect to x port 443: Connection refused":                           forge.Unreachable,
-		"! [rejected] main -> main (non-fast-forward)":                                  forge.Failed,
-		"repository 'x": forge.Failed,
-		"":              forge.Failed,
+		"fatal: could not read Username for 'https://x': terminal prompts disabled":     apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(),
+		"fatal: Authentication failed for 'https://x/'":                                 apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(),
+		"remote: HTTP Basic: Access denied":                                             apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(),
+		"The requested URL returned error: 401":                                         apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(),
+		"The requested URL returned error: 403":                                         apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(),
+		"The requested URL returned error: 502":                                         apigen.RepositoryRowLastBackupOutcomeFailed.String(),
+		"remote: Repository not found.\nfatal: repository 'https://x/a.git/' not found": apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(),
+		"fatal: unable to access 'x': Could not resolve host: x":                        apigen.RepositoryRowLastBackupOutcomeUnreachable.String(),
+		"Failed to connect to x port 443: Connection refused":                           apigen.RepositoryRowLastBackupOutcomeUnreachable.String(),
+		"! [rejected] main -> main (non-fast-forward)":                                  apigen.RepositoryRowLastBackupOutcomeFailed.String(),
+		"repository 'x": apigen.RepositoryRowLastBackupOutcomeFailed.String(),
+		"":              apigen.RepositoryRowLastBackupOutcomeFailed.String(),
 	} {
 		if got := forge.Classify(text); got != want {
 			t.Errorf("Classify(%q) = %s, want %s", text, got, want)

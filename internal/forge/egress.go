@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
 )
@@ -21,8 +22,7 @@ const EgressApplicationPrincipal = "application:qits-githost-goservice"
 const EgressConfigPath = ".config/qits/egress.yml"
 
 const (
-	egressWrapperArchetype = "PROJECT"
-	maxEgressConfigBytes   = 1 << 20
+	maxEgressConfigBytes = 1 << 20
 )
 
 // EgressRoute is one route entry from a project wrapper's .config/qits/egress.yml.
@@ -201,7 +201,7 @@ func (r *EgressResolver) wrapperID(ctx context.Context, projectID string) (strin
 		return "", false
 	}
 	for _, row := range rows {
-		if row.Archetype.Valid && row.Archetype.String == egressWrapperArchetype {
+		if row.Archetype.Valid && row.Archetype.String == apigen.RepositoryArchetypeProject.String() {
 			return row.ID, true
 		}
 	}

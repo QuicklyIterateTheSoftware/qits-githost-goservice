@@ -20,7 +20,7 @@ type Resolver func(ctx context.Context, name string) (id string, ok bool, err er
 // WrapperOf is the project's wrapper among its rows, or nil.
 func WrapperOf(rows []repositories.Repository) *repositories.Repository {
 	for i, r := range rows {
-		if r.Archetype != nil && *r.Archetype == repositories.WrapperArchetype {
+		if r.Archetype != nil && *r.Archetype == apigen.RepositoryArchetypeProject.String() {
 			return &rows[i]
 		}
 	}

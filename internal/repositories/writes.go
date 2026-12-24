@@ -20,16 +20,12 @@ import (
 // adopt, rename, the main branch and what a reconcile of the wrapper's
 // catalog sets.
 
-// WrapperArchetype is the archetype of a project's wrapper repository.
-const WrapperArchetype = "PROJECT"
-
 // AgentConfigArchetype is the archetype of a project's qits-agent-config,
 // and AgentConfigName the one name it is made under (qits-projects'
 // RepositoryService.AGENT_CONFIG_NAME). The platform loads agent
 // configuration from it, so no other repository may take either.
 const (
-	AgentConfigArchetype = "AGENT_CONFIG"
-	AgentConfigName      = "qits-agent-config"
+	AgentConfigName = "qits-agent-config"
 )
 
 // WrapperName is the name of the wrapper of the project with slug.

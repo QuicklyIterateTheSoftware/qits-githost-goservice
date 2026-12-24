@@ -26,14 +26,15 @@ import (
 	"strings"
 	"time"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 )
 
 // EgressConfig routes forge git calls through qits-egress-goservice when a
 // project wrapper declares a matching egress route.
 type EgressConfig struct {
-	BaseURL string                                                        // e.g. http://dev-qits-egress-goservice:8081
-	Token   func(context.Context) (string, error)                         // service OIDC bearer
+	BaseURL string                                // e.g. http://dev-qits-egress-goservice:8081
+	Token   func(context.Context) (string, error) // service OIDC bearer
 	Resolve func(ctx context.Context, projectID, targetURL string) (string, bool)
 }
 
@@ -307,14 +308,6 @@ func ParseRefs(out string) map[string]string {
 	return refs
 }
 
-// Outcomes of a backup (qits-projects' BackupOutcome).
-const (
-	Succeeded    = "SUCCEEDED"
-	AuthRequired = "AUTH_REQUIRED"
-	Unreachable  = "UNREACHABLE"
-	Failed       = "FAILED"
-)
-
 // authSignatures are the auth failures of an https forge, matched anywhere
 // in git's output (qits-projects' GitRemoteAuth.isAuthFailure).
 var authSignatures = []string{
@@ -351,15 +344,15 @@ var unreachable = []string{"could not resolve host", "couldn't resolve host", "c
 // (BackupPushService.classify).
 func Classify(output string) string {
 	if IsAuthFailure(output) {
-		return AuthRequired
+		return apigen.RepositoryRowLastBackupOutcomeAuthRequired.String()
 	}
 	lower := strings.ToLower(output)
 	for _, s := range unreachable {
 		if strings.Contains(lower, s) {
-			return Unreachable
+			return apigen.RepositoryRowLastBackupOutcomeUnreachable.String()
 		}
 	}
-	return Failed
+	return apigen.RepositoryRowLastBackupOutcomeFailed.String()
 }
 
 // MaxDetail is the longest detail the row's last_backup_detail takes.

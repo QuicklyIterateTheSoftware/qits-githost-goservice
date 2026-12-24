@@ -40,7 +40,7 @@ func (a *api) ensureAgentConfig(ctx context.Context, call apigen.EnsureAgentConf
 	} else if found {
 		return existingAgentConfig(rep)
 	}
-	rep, err := a.seeded(ctx, p, repositories.AgentConfigName, repositories.AgentConfigArchetype, wrapper.AgentConfigTemplate, wrapper.AgentConfigSeedMessage)
+	rep, err := a.seeded(ctx, p, repositories.AgentConfigName, apigen.RepositoryArchetypeAgentConfig.String(), wrapper.AgentConfigTemplate, wrapper.AgentConfigSeedMessage)
 	if errors.Is(err, errNameTaken) {
 		raced, found, rerr := a.named(ctx, p.ID, repositories.AgentConfigName)
 		if rerr == nil && found {
@@ -60,7 +60,7 @@ func (a *api) ensureAgentConfig(ctx context.Context, call apigen.EnsureAgentConf
 // existingAgentConfig answers rep, the repository under the agent
 // configuration's name, when it is the agent configuration.
 func existingAgentConfig(rep repositories.Repository) (none apigen.EnsureAgentConfigRepositoryAnswer, _ error) {
-	if !same(rep.Archetype, ptr(repositories.AgentConfigArchetype)) {
+	if !same(rep.Archetype, ptr(apigen.RepositoryArchetypeAgentConfig.String())) {
 		return none, app.Refuse(http.StatusConflict, "agent-config-name-taken", "Repository "+rep.ID+" answers to '"+repositories.AgentConfigName+
 			"' but is not an agent configuration repository (archetype "+show(rep.Archetype)+"); rename or delete it first.")
 	}
@@ -165,7 +165,7 @@ func (a *api) createWrapper(ctx context.Context, call apigen.CreateProjectWrappe
 		}
 		return none, app.Refuse(http.StatusConflict, "wrapper-exists", "The project already has a wrapper repository, "+show(wr.Name)+".")
 	}
-	rep, err := a.seeded(ctx, repositories.Project{ID: projectID, Slug: slug}, name, repositories.WrapperArchetype, wrapper.ProjectTemplate, wrapper.ProjectSeedMessage)
+	rep, err := a.seeded(ctx, repositories.Project{ID: projectID, Slug: slug}, name, apigen.RepositoryArchetypeProject.String(), wrapper.ProjectTemplate, wrapper.ProjectSeedMessage)
 	switch {
 	case errors.Is(err, errNameTaken):
 		return none, app.Refuse(http.StatusConflict, "name-taken", "The name '"+name+"' already addresses a repository in this project.")
@@ -237,7 +237,7 @@ func (a *api) deleteAll(ctx context.Context, call apigen.DeleteProjectRepositori
 	}
 	// The wrapper last: while a delete is cut short, the project root stays.
 	rank := func(r repositories.Repository) int {
-		if same(r.Archetype, ptr(repositories.WrapperArchetype)) {
+		if same(r.Archetype, ptr(apigen.RepositoryArchetypeProject.String())) {
 			return 1
 		}
 		return 0
@@ -278,7 +278,7 @@ func (a *api) referenced(ctx context.Context, p repositories.Project, rows []rep
 		return "", err
 	}
 	for _, other := range all {
-		if other.ProjectID == p.ID || !same(other.Archetype, ptr(repositories.WrapperArchetype)) || other.CloneURL == nil {
+		if other.ProjectID == p.ID || !same(other.Archetype, ptr(apigen.RepositoryArchetypeProject.String())) || other.CloneURL == nil {
 			continue
 		}
 		repo, err := a.d.Repos.Open(other.ID)

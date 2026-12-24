@@ -346,10 +346,10 @@ func (a *api) rename(ctx context.Context, call apigen.RenameProjectRepositoryCal
 		return none, app.BadRequest("name must be " + nameRule)
 	}
 	name := strings.TrimSpace(body.Name)
-	if same(rep.Archetype, ptr(repositories.WrapperArchetype)) {
+	if same(rep.Archetype, ptr(apigen.RepositoryArchetypeProject.String())) {
 		return none, app.BadRequest("This is the project's wrapper repository, whose name comes from the project's slug; rename the project instead.")
 	}
-	if same(rep.Archetype, ptr(repositories.AgentConfigArchetype)) {
+	if same(rep.Archetype, ptr(apigen.RepositoryArchetypeAgentConfig.String())) {
 		return none, app.BadRequest("This is the project's agent configuration repository, which keeps the name " + repositories.AgentConfigName + ".")
 	}
 	if err := free(show(rep.ProjectSlug), name); err != nil {
@@ -577,7 +577,7 @@ func (a *api) delete(ctx context.Context, call apigen.DeleteProjectRepositoryCal
 	if err != nil {
 		return none, err
 	}
-	if same(rep.Archetype, ptr(repositories.WrapperArchetype)) {
+	if same(rep.Archetype, ptr(apigen.RepositoryArchetypeProject.String())) {
 		return none, app.BadRequest("This is the project's wrapper repository, the project root; it goes with the project, not on its own.")
 	}
 	if !rep.Archived {

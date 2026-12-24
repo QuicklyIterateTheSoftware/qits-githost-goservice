@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/archives"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -180,20 +181,20 @@ func TestArchiveAndUnarchiveHTTP(t *testing.T) {
 	k.callBody(t, base+"/archive", admin, `{"purge":"yes"}`, http.StatusBadRequest, "bad-request")
 
 	// Unarchive when active -> 200 unchanged.
-	if u := k.callBody(t, base+"/unarchive", k.mint(t, []string{"qits:system"}, nil), "", http.StatusOK, ""); u.Outcome != archive.Unchanged || u.Archived {
+	if u := k.callBody(t, base+"/unarchive", k.mint(t, []string{"qits:system"}, nil), "", http.StatusOK, ""); u.Outcome != apigen.RepositoryArchiveOutcomeUnchanged || u.Archived {
 		t.Fatalf("unexpected unchanged unarchive: %+v", u)
 	}
 
 	// Archive with purge=true -> 200 archived.
 	a := k.callBody(t, base+"/archive", admin, `{"purge":true}`, http.StatusOK, "")
-	if a.Outcome != archive.Archived || !a.Archived || *a.PreviousName != "qits-ci-service" ||
+	if a.Outcome != apigen.RepositoryArchiveOutcomeArchived || !a.Archived || *a.PreviousName != "qits-ci-service" ||
 		*a.Name != "archived_qits-ci-service" || !a.Purged || a.RemovedPackages == nil || *a.RemovedPackages != 2 {
 		t.Fatalf("unexpected archive answer: %+v", a)
 	}
 
 	// Archive again without body -> 200 unchanged.
 	again := k.callBody(t, base+"/archive", admin, "", http.StatusOK, "")
-	if again.Outcome != archive.Unchanged || !again.Archived {
+	if again.Outcome != apigen.RepositoryArchiveOutcomeUnchanged || !again.Archived {
 		t.Fatalf("unexpected idempotent archive: %+v", again)
 	}
 
@@ -203,7 +204,7 @@ func TestArchiveAndUnarchiveHTTP(t *testing.T) {
 	// Unarchive via desk in own project -> 200 unarchived.
 	desk := k.mint(t, []string{"qits:desk", "qits:agent"}, map[string]any{"project": project})
 	u := k.callBody(t, base+"/unarchive", desk, "", http.StatusOK, "")
-	if u.Outcome != archive.Unarchived || u.Archived || *u.Name != "qits-ci-service" {
+	if u.Outcome != apigen.RepositoryArchiveOutcomeUnarchived || u.Archived || *u.Name != "qits-ci-service" {
 		t.Fatalf("unexpected unarchive answer: %+v", u)
 	}
 
@@ -224,7 +225,7 @@ func TestUnconfiguredPeers(t *testing.T) {
 	admin := k.mint(t, []string{"qits:admin"}, nil)
 	k.callBody(t, base+"/archive", admin, "", http.StatusServiceUnavailable, "deployments-check-failed")
 	// Unarchive on already-active repo still returns 200 unchanged without hitting peers.
-	if u := k.callBody(t, base+"/unarchive", admin, "", http.StatusOK, ""); u.Outcome != archive.Unchanged {
+	if u := k.callBody(t, base+"/unarchive", admin, "", http.StatusOK, ""); u.Outcome != apigen.RepositoryArchiveOutcomeUnchanged {
 		t.Fatalf("unexpected unarchive: %+v", u)
 	}
 }

@@ -18,10 +18,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/backups"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
-	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -203,7 +203,7 @@ func TestBackupSyncQueuesABackup(t *testing.T) {
 		t.Fatal(raw)
 	}
 	k.env.Deps.Backups.Wait()
-	if k.twinMain(t) != k.main || k.lastBackup(t).Outcome != forge.Succeeded {
+	if k.twinMain(t) != k.main || k.lastBackup(t).Outcome != apigen.RepositoryRowLastBackupOutcomeSucceeded.String() {
 		t.Fatal("not backed up")
 	}
 	// A repository without a twin is accepted and does nothing.
@@ -243,7 +243,7 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 	body := `{"reason":"the forge seeded a README"}`
 	var r backup.Reset
 	if err := json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.person, body, 200)), &r); err != nil ||
-		r.DecidedBy != "ada" || r.Kind != backup.FastForward || r.PushedSha != k.main {
+		r.DecidedBy != "ada" || r.Kind != apigen.RepositoryBackupResetKindFastForward.String() || r.PushedSha != k.main {
 		t.Fatalf("%+v %v", r, err)
 	}
 	_ = json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", k.desk, body, 200)), &r)

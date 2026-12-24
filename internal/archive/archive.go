@@ -14,18 +14,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 	"qits.wohlben.eu/qits-eventstream-golib"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
-)
-
-// Outcomes returned in Answer.Outcome.
-const (
-	Archived   = "archived"
-	Unarchived = "unarchived"
-	Unchanged  = "unchanged"
 )
 
 // Domain event names published on archive and unarchive.
@@ -68,7 +62,7 @@ const archiveBranchPrefix = "archive/"
 // Answer is what the archive and unarchive doors answer (matching
 // qits-projects' RepositoryArchiveDto and the qits CLI).
 type Answer struct {
-	Outcome         string
+	Outcome         apigen.RepositoryArchiveOutcome
 	Archived        bool
 	PreviousName    *string
 	Name            *string
@@ -194,11 +188,11 @@ type renamedPayload struct {
 //     open release requests carry, else from main.
 //  5. Publish RepositoryArchived + RepositoryRenamed (guaranteed once step 3 commits).
 func (s *Service) Archive(ctx context.Context, row repositories.Repository, purge bool) (Answer, error) {
-	if sameStr(row.Archetype, repositories.WrapperArchetype) {
+	if sameStr(row.Archetype, apigen.RepositoryArchetypeProject.String()) {
 		return Answer{}, failure(http.StatusConflict, "wrapper-repository",
 			"Cannot archive the project's wrapper repository ("+label(row)+"); archive individual component repositories instead.")
 	}
-	if sameStr(row.Archetype, repositories.AgentConfigArchetype) {
+	if sameStr(row.Archetype, apigen.RepositoryArchetypeAgentConfig.String()) {
 		return Answer{}, failure(http.StatusConflict, "agent-config-repository",
 			"Cannot archive the project's agent configuration repository ("+label(row)+").")
 	}
@@ -209,7 +203,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 				"Repository "+label(row)+" is already archived; cannot purge artifacts through archive on an already archived repository.")
 		}
 		return Answer{
-			Outcome:      Unchanged,
+			Outcome:      apigen.RepositoryArchiveOutcomeUnchanged,
 			Archived:     true,
 			PreviousName: row.Name,
 			Name:         row.Name,
@@ -418,7 +412,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 
 	s.log().Info("repository archived", "repository", row.ID, "previous", oldName, "name", archivedName, "purged", purge)
 	ans := Answer{
-		Outcome:         Archived,
+		Outcome:         apigen.RepositoryArchiveOutcomeArchived,
 		Archived:        true,
 		PreviousName:    &oldName,
 		Name:            &archivedName,
@@ -439,7 +433,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 func (s *Service) Unarchive(ctx context.Context, row repositories.Repository) (Answer, error) {
 	if !row.Archived {
 		return Answer{
-			Outcome:      Unchanged,
+			Outcome:      apigen.RepositoryArchiveOutcomeUnchanged,
 			Archived:     false,
 			PreviousName: row.Name,
 			Name:         row.Name,
@@ -505,7 +499,7 @@ func (s *Service) Unarchive(ctx context.Context, row repositories.Repository) (A
 	detail := "Unarchived " + archivedName + " as " + restoredName + " (wrapper was not modified)."
 	s.log().Info("repository unarchived", "repository", row.ID, "previous", archivedName, "name", restoredName)
 	return Answer{
-		Outcome:      Unarchived,
+		Outcome:      apigen.RepositoryArchiveOutcomeUnarchived,
 		Archived:     false,
 		PreviousName: &archivedName,
 		Name:         &restoredName,

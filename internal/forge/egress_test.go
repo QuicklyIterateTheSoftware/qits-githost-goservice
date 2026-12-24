@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -201,7 +202,7 @@ routes:
 `
 	c := testkit.Commit(t, wr, "", testkit.Text(map[string]string{forge.EgressConfigPath: egressYML}), nil, "chore: egress\n")
 	testkit.SetRef(t, wr, "refs/heads/main", c)
-	arch := repositories.WrapperArchetype
+	arch := apigen.RepositoryArchetypeProject.String()
 	name := "qits-qits"
 	main := "main"
 	if _, err := rows.Upsert(ctx, wrapperID, repositories.Input{
@@ -399,7 +400,7 @@ func TestGitRunRemoteViaEgressProxyAndScrubsBearer(t *testing.T) {
 	forceStatus = http.StatusUnauthorized
 	forceErrBody = `{"error":"bad-credentials"}`
 	mu.Unlock()
-	if _, err := g.LsRemoteForProject(ctx, projectID, "", remoteURL); err == nil || forge.Classify(err.Error()) != forge.AuthRequired {
+	if _, err := g.LsRemoteForProject(ctx, projectID, "", remoteURL); err == nil || forge.Classify(err.Error()) != apigen.RepositoryRowLastBackupOutcomeAuthRequired.String() {
 		t.Fatalf("egress 401: %v (classified %s)", err, forge.Classify(fmt.Sprint(err)))
 	}
 
@@ -407,7 +408,7 @@ func TestGitRunRemoteViaEgressProxyAndScrubsBearer(t *testing.T) {
 	forceStatus = http.StatusBadGateway
 	forceErrBody = `{"error":"secret not configured"}`
 	mu.Unlock()
-	if _, err := g.LsRemoteForProject(ctx, projectID, "", remoteURL); err == nil || forge.Classify(err.Error()) != forge.Failed {
+	if _, err := g.LsRemoteForProject(ctx, projectID, "", remoteURL); err == nil || forge.Classify(err.Error()) != apigen.RepositoryRowLastBackupOutcomeFailed.String() {
 		t.Fatalf("egress 502: %v (classified %s)", err, forge.Classify(fmt.Sprint(err)))
 	}
 

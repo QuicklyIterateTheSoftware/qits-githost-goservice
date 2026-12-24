@@ -198,7 +198,7 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	c := repositories.Catalog{Component: &p.Component, Archetype: row.Archetype, BackupURL: row.BackupURL, ConfigWarning: configWarning}
 	var notes []string
 	if cfg.Found {
-		if cfg.Archetype != nil && !same(row.Archetype, cfg.Archetype) && !same(row.Archetype, ptr(repositories.WrapperArchetype)) {
+		if cfg.Archetype != nil && !same(row.Archetype, cfg.Archetype) && !same(row.Archetype, ptr(apigen.RepositoryArchetypeProject.String())) {
 			notes = append(notes, "The committed repository config declares archetype "+*cfg.Archetype+"; the row carried "+
 				show(row.Archetype)+" and now carries "+*cfg.Archetype+".")
 			c.Archetype = cfg.Archetype

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 )
@@ -53,9 +54,9 @@ func ReadConfig(ctx context.Context, repo *gitrepo.Repo, branch string) (Config,
 		switch {
 		case !repositories.ValidArchetype(name):
 			return Config{}, fmt.Errorf("%w: repository.archetype %q is none of %s", ErrConfig, *a, strings.Join(repositories.Archetypes, ", "))
-		case name == repositories.WrapperArchetype:
+		case name == apigen.RepositoryArchetypeProject.String():
 			return Config{}, fmt.Errorf("%w: repository.archetype PROJECT is the project's wrapper's alone", ErrConfig)
-		case name == repositories.AgentConfigArchetype:
+		case name == apigen.RepositoryArchetypeAgentConfig.String():
 			return Config{}, fmt.Errorf("%w: repository.archetype AGENT_CONFIG is the project's qits-agent-config's alone", ErrConfig)
 		}
 		out.Archetype = &name

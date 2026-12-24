@@ -134,8 +134,7 @@ func (a *api) archive(ctx context.Context, call apigen.ArchiveRepositoryCall) (n
 	if err != nil {
 		return none, refused("archive a repository", err)
 	}
-	out, err := answered(answer)
-	return apigen.ArchiveRepository200(out), err
+	return apigen.ArchiveRepository200(answered(answer)), nil
 }
 
 func (a *api) unarchive(ctx context.Context, call apigen.UnarchiveRepositoryCall) (none apigen.UnarchiveRepositoryAnswer, _ error) {
@@ -147,8 +146,7 @@ func (a *api) unarchive(ctx context.Context, call apigen.UnarchiveRepositoryCall
 	if err != nil {
 		return none, refused("unarchive a repository", err)
 	}
-	out, err := answered(answer)
-	return apigen.UnarchiveRepository200(out), err
+	return apigen.UnarchiveRepository200(answered(answer)), nil
 }
 
 // parsePurgeBody reads the optional JSON object body {"purge": bool}.
@@ -237,19 +235,15 @@ func refused(what string, err error) error {
 	return app.Fault(what, err)
 }
 
-func answered(a archive.Answer) (apigen.RepositoryArchive, error) {
-	outcome, err := apigen.ParseRepositoryArchiveOutcome(a.Outcome)
-	if err != nil {
-		return apigen.RepositoryArchive{}, app.Fault("answer what an archive did", err)
-	}
-	out := apigen.RepositoryArchive{Outcome: outcome, Archived: a.Archived, PreviousName: a.PreviousName, Name: a.Name, Purged: a.Purged,
+func answered(a archive.Answer) apigen.RepositoryArchive {
+	out := apigen.RepositoryArchive{Outcome: a.Outcome, Archived: a.Archived, PreviousName: a.PreviousName, Name: a.Name, Purged: a.Purged,
 		Branch: a.Branch, Commit: a.Commit, QualifiedID: a.QualifiedID, Detail: a.Detail,
 		RemovedPackages: nil}
 	if a.RemovedPackages != nil {
 		n := int32(*a.RemovedPackages)
 		out.RemovedPackages = &n
 	}
-	return out, nil
+	return out
 }
 
 // blankNil is nil for a missing or blank value, else the value trimmed.

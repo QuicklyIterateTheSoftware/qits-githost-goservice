@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
@@ -21,7 +22,7 @@ func TestTheAgentConfigRepositoryIsMadeOnce(t *testing.T) {
 	wrapperTip := k.tip(t, wrapperID)
 	k.env.Bus.Take()
 	made := decode[repositories.Repository](t, k.call(t, "POST", agentConfig, k.agent, "", http.StatusCreated))
-	if made.Name == nil || *made.Name != repositories.AgentConfigName || made.Archetype == nil || *made.Archetype != repositories.AgentConfigArchetype ||
+	if made.Name == nil || *made.Name != repositories.AgentConfigName || made.Archetype == nil || *made.Archetype != apigen.RepositoryArchetypeAgentConfig.String() ||
 		made.MainBranch == nil || *made.MainBranch != "main" || made.BackupURL != nil || made.ProjectID != project {
 		t.Fatalf("%+v", made)
 	}

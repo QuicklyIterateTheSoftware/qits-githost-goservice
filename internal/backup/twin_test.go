@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
-	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -44,17 +44,17 @@ func TestResetFastForwardsATwinWithNoMainOrBehind(t *testing.T) {
 	main := f.bare(t, repoID)
 	f.row(t, repoID, f.twin, "main")
 	r, err := f.svc.ResetTwin(ctx, repoID, " seeded by hand ", "person")
-	if err != nil || r.Kind != backup.FastForward || r.TwinShaBefore != nil || r.PushedSha != main || r.Reason != "seeded by hand" ||
+	if err != nil || r.Kind != apigen.RepositoryBackupResetKindFastForward.String() || r.TwinShaBefore != nil || r.PushedSha != main || r.Reason != "seeded by hand" ||
 		r.DecidedBy != "person" || f.twinRef(t, "refs/heads/main") != main || f.twinRef(t, "refs/tags/"+tag) != main {
 		t.Fatalf("%+v %v", r, err)
 	}
 	next := testkit.Commit(t, f.repository(t), main, testkit.Text(map[string]string{"n": "n\n"}), nil, "feat(qits-1): n\n")
 	testkit.SetRef(t, f.repository(t), "refs/heads/main", next)
 	r, err = f.svc.ResetTwin(ctx, repoID, "behind", "person")
-	if err != nil || r.Kind != backup.FastForward || *r.TwinShaBefore != main || f.twinRef(t, "refs/heads/main") != next {
+	if err != nil || r.Kind != apigen.RepositoryBackupResetKindFastForward.String() || *r.TwinShaBefore != main || f.twinRef(t, "refs/heads/main") != next {
 		t.Fatalf("%+v %v", r, err)
 	}
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	list, err := f.svc.Resets(ctx, repoID)
 	if err != nil || len(list) != 2 || list[0].Reason != "behind" || list[1].TwinShaBefore != nil {
 		t.Fatalf("%+v %v", list, err)
@@ -94,7 +94,7 @@ func TestAResetIsRecordedWhenItsCallerLeaves(t *testing.T) {
 			if err != nil || len(list) != 1 || list[0].PushedSha != main || list[0].DecidedBy != "person" {
 				t.Errorf("the reset is not recorded: %+v %v", list, err)
 			}
-			f.wantOutcome(t, forge.Succeeded, "")
+			f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 			if log := f.log.String(); strings.Contains(log, "level=ERROR") || strings.Contains(log, "level=WARN") {
 				t.Errorf("log: %s", log)
 			}
@@ -109,12 +109,12 @@ func TestResetReplacesAnUnrelatedSeedUnderALease(t *testing.T) {
 	f.row(t, repoID, f.twin, "main")
 	seed := f.twinCommit(t, "", "README-by-the-forge")
 	f.svc.BackupNow(ctx, repoID)
-	f.wantOutcome(t, forge.Failed, "git push failed")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
 	r, err := f.svc.ResetTwin(ctx, repoID, "the forge seeded a README", "desk")
-	if err != nil || r.Kind != backup.UnrelatedReset || *r.TwinShaBefore != seed || f.twinRef(t, "refs/heads/main") != main {
+	if err != nil || r.Kind != apigen.RepositoryBackupResetKindUnrelatedReset.String() || *r.TwinShaBefore != seed || f.twinRef(t, "refs/heads/main") != main {
 		t.Fatalf("%+v %v", r, err)
 	}
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	// The bare took nothing of the twin's.
 	if _, err := f.repository(t).Run(ctx, nil, "cat-file", "-e", seed); err == nil {
 		t.Fatal("the twin's seed reached the bare")
@@ -219,7 +219,7 @@ func TestResetFailuresOfTheTwin(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		f.db.broken.Store("insert into repository_backup_reset")
 		r, err := f.svc.ResetTwin(ctx, repoID, "why", "person")
-		if err != nil || r.Kind != backup.FastForward || !strings.Contains(f.log.String(), "could not be recorded") {
+		if err != nil || r.Kind != apigen.RepositoryBackupResetKindFastForward.String() || !strings.Contains(f.log.String(), "could not be recorded") {
 			t.Fatalf("%+v %v", r, err)
 		}
 	})

@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -176,11 +177,11 @@ func (s *Service) BackupNow(ctx context.Context, id string) {
 	case errors.Is(err, gitrepo.ErrUnreadable):
 		// The row's detail is shown to its readers: the cause is the log's.
 		s.Log.Error("a backup could not read the repository", "repository", id, "error", err)
-		s.failed(ctx, id, forge.Failed, gitrepo.ErrUnreadable.Error(), nil)
+		s.failed(ctx, id, apigen.RepositoryRowLastBackupOutcomeFailed.String(), gitrepo.ErrUnreadable.Error(), nil)
 	default:
 		text := err.Error()
 		outcome := forge.Classify(text)
-		if outcome == forge.AuthRequired {
+		if outcome == apigen.RepositoryRowLastBackupOutcomeAuthRequired.String() {
 			s.Log.Warn("a backup was refused for want of credentials; sign in to its remote, which fixes every repository on that host",
 				"repository", id, "detail", forge.ShortDetail(text))
 		} else {
@@ -302,7 +303,7 @@ func (s *Service) succeeded(ctx context.Context, id, sha string) {
 		LastBackupSha: pgtype.Text{String: sha, Valid: true},
 	}
 	if _, err := store.New(s.Rows.DB).RecordBackupSuccess(ctx, p); err != nil {
-		s.Log.Warn("the backup outcome could not be recorded", "repository", id, "outcome", forge.Succeeded, "error", err)
+		s.Log.Warn("the backup outcome could not be recorded", "repository", id, "outcome", apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "error", err)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -31,12 +32,6 @@ type Refusal struct {
 func (r *Refusal) Error() string { return r.Detail }
 
 func refuse(status int, code, detail string) error { return &Refusal{status, code, detail} }
-
-// The kinds of a backup reset (qits-projects' BackupResetKind).
-const (
-	FastForward    = "FAST_FORWARD"
-	UnrelatedReset = "UNRELATED_RESET"
-)
 
 // Reset is one reset of a backup twin (qits-projects'
 // RepositoryBackupResetDto).
@@ -101,14 +96,14 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 		return Reset{}, refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be read: "+forge.ShortDetail(err.Error()))
 	}
 	twin := refs[mainRef]
-	kind := FastForward
+	kind := apigen.RepositoryBackupResetKindFastForward
 	if twin != "" && twin != ours {
 		if kind, err = s.classify(ctx, t, ours, twin); err != nil {
 			return Reset{}, err
 		}
 	}
 	before := []string{"push", "--atomic"}
-	if kind == UnrelatedReset {
+	if kind == apigen.RepositoryBackupResetKindUnrelatedReset {
 		before = append(before, "--force-with-lease="+mainRef+":"+twin)
 	}
 	before = append(before, "--end-of-options")
@@ -125,9 +120,9 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 	defer done()
 	s.succeeded(ctx, id, ours)
 	at := time.Now().UTC()
-	r := Reset{RepositoryID: id, Kind: kind, PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),
+	r := Reset{RepositoryID: id, Kind: kind.String(), PushedSha: ours, DecidedBy: actor, DecidedAt: events.JavaInstant(at),
 		Reason: strings.TrimSpace(reason)}
-	p := store.InsertBackupResetParams{ID: repositories.NewID(), RepositoryID: id, Kind: kind, PushedSha: ours,
+	p := store.InsertBackupResetParams{ID: repositories.NewID(), RepositoryID: id, Kind: kind.String(), PushedSha: ours,
 		DecidedBy: actor, DecidedAt: pgtype.Timestamptz{Time: at, Valid: true}, Reason: r.Reason}
 	if twin != "" {
 		r.TwinShaBefore = &twin
@@ -137,7 +132,7 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 		// The twin has moved already: the reset stands, only its record is lost.
 		s.Log.Error("the backup reset could not be recorded", "repository", id, "error", err)
 	}
-	s.Log.Info("backup twin reset", "repository", id, "kind", kind, "by", actor, "from", orNone(twin), "to", ours, "reason", r.Reason)
+	s.Log.Info("backup twin reset", "repository", id, "kind", kind.String(), "by", actor, "from", orNone(twin), "to", ours, "reason", r.Reason)
 	return r, nil
 }
 
@@ -151,36 +146,36 @@ func orNone(sha string) string {
 // classify says where the twin's main stands against ours, both known and
 // different: the twin's commits are fetched into a scratch repository that
 // borrows this host's objects, so the bare itself gets nothing.
-func (s *Service) classify(ctx context.Context, t target, ours, twin string) (string, error) {
+func (s *Service) classify(ctx context.Context, t target, ours, twin string) (none apigen.RepositoryBackupResetKind, _ error) {
 	sc, err := s.scratch(ctx, t)
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	defer sc.discard()
 	if _, err := s.Git.RunRemote(ctx, t.row.ProjectID, sc.dir, t.url, []string{"fetch", "--no-tags", "--no-write-fetch-head", "--end-of-options"},
 		"+refs/heads/"+t.branch+":refs/qits-probe/twin"); err != nil {
-		return "", refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be fetched: "+forge.ShortDetail(err.Error()))
+		return none, refuse(http.StatusBadGateway, "twin-unreadable", "The twin could not be fetched: "+forge.ShortDetail(err.Error()))
 	}
 	if code, _, err := sc.git(ctx, "merge-base", "--is-ancestor", twin, ours); err != nil {
-		return "", err
+		return none, err
 	} else if code == 0 {
-		return FastForward, nil
+		return apigen.RepositoryBackupResetKindFastForward, nil
 	}
 	if code, _, err := sc.git(ctx, "merge-base", "--is-ancestor", ours, twin); err != nil {
-		return "", err
+		return none, err
 	} else if code == 0 {
-		return "", refuse(http.StatusConflict, "twin-ahead", "The twin is ahead: its "+t.branch+" at "+twin+" contains ours at "+ours+
+		return none, refuse(http.StatusConflict, "twin-ahead", "The twin is ahead: its "+t.branch+" at "+twin+" contains ours at "+ours+
 			". Nothing was pushed; the twin holds commits the platform does not have.")
 	}
 	code, base, err := sc.git(ctx, "merge-base", ours, twin)
 	switch {
 	case err != nil:
-		return "", err
+		return none, err
 	case code == 0:
-		return "", refuse(http.StatusConflict, "twin-diverged", "The twin has diverged: its "+t.branch+" at "+twin+" and ours at "+ours+
+		return none, refuse(http.StatusConflict, "twin-diverged", "The twin has diverged: its "+t.branch+" at "+twin+" and ours at "+ours+
 			" share "+strings.TrimSpace(base)+". Nothing was pushed; only unrelated history is reset.")
 	}
-	return UnrelatedReset, nil
+	return apigen.RepositoryBackupResetKindUnrelatedReset, nil
 }
 
 // scratchRepo is an empty bare repository that reads the bare's objects

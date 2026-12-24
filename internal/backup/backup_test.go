@@ -20,6 +20,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/backup"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -212,7 +213,7 @@ func TestBackupPushesMainAndEveryTagAndNoOtherBranch(t *testing.T) {
 	main := f.bare(t, repoID)
 	f.row(t, repoID, f.twin, "main")
 	f.svc.BackupNow(context.Background(), repoID)
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	if f.twinRef(t, "refs/heads/main") != main || f.twinRef(t, "refs/tags/"+tag) != main || f.twinRef(t, "refs/heads/ticket/qits-1") != "" {
 		t.Fatal("the twin does not hold main and the tag alone")
 	}
@@ -234,7 +235,7 @@ func TestBackupFollowsHeadWithoutAMainBranchOnTheRow(t *testing.T) {
 	main := f.bare(t, repoID)
 	f.row(t, repoID, f.twin, "")
 	f.svc.BackupNow(context.Background(), repoID)
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	if f.twinRef(t, "refs/heads/main") != main {
 		t.Fatal("main is not on the twin")
 	}
@@ -245,7 +246,7 @@ func TestTheCredentialStaysInItsStore(t *testing.T) {
 	f.bare(t, repoID)
 	f.row(t, repoID, f.twin, "main")
 	f.svc.BackupNow(context.Background(), repoID)
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	if seen := f.forge.Seen(); !strings.HasPrefix(seen[len(seen)-1], "Basic ") {
 		t.Fatalf("the forge was not sent the credential: %q", seen)
 	}
@@ -275,7 +276,7 @@ func TestTheCredentialStaysInItsStore(t *testing.T) {
 	next := testkit.Commit(t, r, f.twinRef(t, "refs/heads/main"), testkit.Text(map[string]string{"b": "b\n"}), nil, "feat(qits-1): b\n")
 	testkit.SetRef(t, r, "refs/heads/main", next)
 	f.svc.BackupNow(context.Background(), repoID)
-	f.wantOutcome(t, forge.Failed, "git push failed")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
 	if strings.Contains(f.log.String(), secret) || strings.Contains(*f.lastBackup(t).Detail, secret) {
 		t.Fatal("the credential reached a log line or the row")
 	}
@@ -289,7 +290,7 @@ func TestBackupFailures(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		_ = os.WriteFile(f.git.Credentials, nil, 0o600)
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.AuthRequired, "could not read Username")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeAuthRequired.String(), "could not read Username")
 		if !strings.Contains(f.log.String(), "sign in to its remote") {
 			t.Fatalf("log: %s", f.log.String())
 		}
@@ -300,7 +301,7 @@ func TestBackupFailures(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		f.forge.Close()
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Unreachable, "git push failed")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeUnreachable.String(), "git push failed")
 	})
 	t.Run("push refused", func(t *testing.T) {
 		f := setup(t)
@@ -308,7 +309,7 @@ func TestBackupFailures(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		f.forge.Refuse(t, "org/qits-ci-service.git")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "git push failed")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
 	})
 	t.Run("locked ref", func(t *testing.T) {
 		f := setup(t)
@@ -319,7 +320,7 @@ func TestBackupFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "git push failed")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
 		if f.twinRef(t, "refs/heads/main") != "" {
 			t.Fatal("main moved through a lock")
 		}
@@ -329,7 +330,7 @@ func TestBackupFailures(t *testing.T) {
 		f.bare(t, repoID)
 		f.row(t, repoID, "file://"+f.forge.Dir+"/org/qits-ci-service.git", "main")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "not one this host pushes to")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "not one this host pushes to")
 		if f.twinRef(t, "refs/heads/main") != "" {
 			t.Fatal("pushed to a file url")
 		}
@@ -338,14 +339,14 @@ func TestBackupFailures(t *testing.T) {
 		f := setup(t)
 		f.row(t, repoID, f.twin, "main")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "holds no repository")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "holds no repository")
 	})
 	t.Run("bad main branch", func(t *testing.T) {
 		f := setup(t)
 		f.bare(t, repoID)
 		f.row(t, repoID, f.twin, "-x")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "not a branch name")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "not a branch name")
 	})
 	t.Run("unreadable head", func(t *testing.T) {
 		f := setup(t)
@@ -355,7 +356,7 @@ func TestBackupFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.svc.BackupNow(ctx, repoID)
-		if b := f.lastBackup(t); b == nil || b.Outcome != forge.Failed {
+		if b := f.lastBackup(t); b == nil || b.Outcome != apigen.RepositoryRowLastBackupOutcomeFailed.String() {
 			t.Fatalf("%+v", b)
 		}
 	})
@@ -365,7 +366,7 @@ func TestBackupFailures(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		testkit.Unreadable(t, f.repos, repoID)
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, gitrepo.ErrUnreadable.Error())
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), gitrepo.ErrUnreadable.Error())
 	})
 	t.Run("no twin and no row record nothing", func(t *testing.T) {
 		f := setup(t)
@@ -387,7 +388,7 @@ func TestBackupFailures(t *testing.T) {
 		f.db.broken.Store("from repository r")
 		f.svc.BackupNow(ctx, repoID)
 		f.db.broken.Store("")
-		f.wantOutcome(t, forge.Failed, "row could not be read")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "row could not be read")
 		f.db.broken.Store("last_backup_succeeded_at = $2")
 		f.svc.BackupNow(ctx, repoID)
 		if !strings.Contains(f.log.String(), "could not be recorded") {
@@ -449,7 +450,7 @@ func TestSweepBacksUpEveryRepositoryWithATwin(t *testing.T) {
 	if n := f.svc.Sweep(context.Background()); n != 1 {
 		t.Fatalf("swept %d", n)
 	}
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	if rep, err := f.rows.Get(context.Background(), archivedID); err != nil || rep.LastBackup != nil {
 		t.Fatalf("archived repo was swept: %+v %v", rep.LastBackup, err)
 	}
@@ -529,7 +530,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 		f.row(t, repoID, f.twin, "main")
 		f.forge.Refuse(t, "org/qits-ci-service.git")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "git push failed")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
 		if b := f.lastBackup(t); b.SucceededAt != nil || b.UnsyncedCommits != nil {
 			t.Fatalf("succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
 		}
@@ -539,7 +540,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 		f.bare(t, repoID)
 		f.row(t, repoID, f.twin, "main")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Succeeded, "")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 		ok := f.lastBackup(t)
 		if ok.SucceededAt == nil || *ok.SucceededAt != *ok.At || unsynced(ok) != "0" {
 			t.Fatalf("after a success: %+v, unsynced %s", ok, unsynced(ok))
@@ -547,7 +548,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 		f.commit(t, 3)
 		f.forge.Refuse(t, "org/qits-ci-service.git")
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "git push failed")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "git push failed")
 		b := f.lastBackup(t)
 		if b.SucceededAt == nil || *b.SucceededAt != *ok.SucceededAt || unsynced(b) != "3" {
 			t.Fatalf("after a failure: succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
@@ -570,7 +571,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.svc.BackupNow(ctx, repoID)
-		f.wantOutcome(t, forge.Failed, "holds no main")
+		f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeFailed.String(), "holds no main")
 		if b := f.lastBackup(t); b.SucceededAt == nil || b.UnsyncedCommits != nil {
 			t.Fatalf("succeededAt %v, unsynced %s", b.SucceededAt, unsynced(b))
 		}
@@ -587,7 +588,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 		f.commit(t, 1)
 		f.forge.Refuse(t, "org/qits-ci-service.git")
 		f.svc.BackupNow(ctx, repoID)
-		if b := f.lastBackup(t); b.Outcome != forge.Failed || b.UnsyncedCommits != nil {
+		if b := f.lastBackup(t); b.Outcome != apigen.RepositoryRowLastBackupOutcomeFailed.String() || b.UnsyncedCommits != nil {
 			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
 		}
 	})
@@ -601,7 +602,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 		f.db.broken.Store("select last_backup_sha")
 		f.svc.BackupNow(ctx, repoID)
 		f.db.broken.Store("")
-		if b := f.lastBackup(t); b.Outcome != forge.Failed || b.UnsyncedCommits != nil {
+		if b := f.lastBackup(t); b.Outcome != apigen.RepositoryRowLastBackupOutcomeFailed.String() || b.UnsyncedCommits != nil {
 			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
 		}
 	})
@@ -619,7 +620,7 @@ func TestTheLastBackupSaysWhenOneSucceededAndWhatTheTwinMisses(t *testing.T) {
 			t.Fatal(err)
 		}
 		b := f.lastBackup(t)
-		if b.Outcome != forge.Succeeded || b.SucceededAt == nil || unsynced(b) != "0" || f.twinRef(t, "refs/heads/main") != tip {
+		if b.Outcome != apigen.RepositoryRowLastBackupOutcomeSucceeded.String() || b.SucceededAt == nil || unsynced(b) != "0" || f.twinRef(t, "refs/heads/main") != tip {
 			t.Fatalf("%+v, unsynced %s", b, unsynced(b))
 		}
 	})
@@ -649,7 +650,7 @@ func TestBackupViaProjectEgressWithoutCredentials(t *testing.T) {
 	testkit.SetRef(t, wr, "refs/heads/main", wCommit)
 	if _, err := f.rows.Upsert(ctx, wrapperID, repositories.Input{
 		ProjectID: project, ProjectSlug: "qits", Name: ptr("qits-qits"), MainBranch: ptr("main"),
-		Archetype: ptr(repositories.WrapperArchetype), Names: []string{"qits-qits"}, NamesRevision: 1,
+		Archetype: ptr(apigen.RepositoryArchetypeProject.String()), Names: []string{"qits-qits"}, NamesRevision: 1,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -707,7 +708,7 @@ func TestBackupViaProjectEgressWithoutCredentials(t *testing.T) {
 
 	f.row(t, repoID, "https://github.com/org/qits-ci-service.git", "main")
 	f.svc.BackupNow(ctx, repoID)
-	f.wantOutcome(t, forge.Succeeded, "")
+	f.wantOutcome(t, apigen.RepositoryRowLastBackupOutcomeSucceeded.String(), "")
 	if proxyHits.Load() == 0 {
 		t.Fatal("backup did not route through egress proxy")
 	}

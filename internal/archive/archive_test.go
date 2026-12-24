@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
@@ -251,7 +252,7 @@ func (h *harness) seedWrapper(id, projectID, slug, name, gitmodules string, gitl
 		ProjectSlug:   slug,
 		Name:          ptr(name),
 		MainBranch:    ptr("main"),
-		Archetype:     ptr(repositories.WrapperArchetype),
+		Archetype:     ptr(apigen.RepositoryArchetypeProject.String()),
 		Names:         []string{name},
 		NamesRevision: 1,
 	}
@@ -290,7 +291,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	if !slices.Equal(h.deployments.asked, []string{"qits/qits-foo-service"}) {
 		t.Fatalf("the deployments are asked for the project's repository: %v", h.deployments.asked)
 	}
-	if ans.Outcome != archive.Archived || !ans.Archived || *ans.PreviousName != "qits-foo-service" || *ans.Name != "archived_qits-foo-service" ||
+	if ans.Outcome != apigen.RepositoryArchiveOutcomeArchived || !ans.Archived || *ans.PreviousName != "qits-foo-service" || *ans.Name != "archived_qits-foo-service" ||
 		!ans.Purged || ans.RemovedPackages == nil || *ans.RemovedPackages != 3 ||
 		ans.Branch == nil || *ans.Branch != "archive/qits-foo-service" || ans.Commit == nil || *ans.Commit == "" ||
 		ans.QualifiedID == nil || *ans.QualifiedID != "qqit-rr-1" {
@@ -357,7 +358,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 
 	// Idempotent archive without purge -> Unchanged; with purge -> 409.
 	unchanged, err := h.svc.Archive(ctx, updated, false)
-	if err != nil || unchanged.Outcome != archive.Unchanged || !unchanged.Archived {
+	if err != nil || unchanged.Outcome != apigen.RepositoryArchiveOutcomeUnchanged || !unchanged.Archived {
 		t.Fatalf("unchanged archive: %+v %v", unchanged, err)
 	}
 	if _, err := h.svc.Archive(ctx, updated, true); statusOf(err) != http.StatusConflict {
@@ -370,7 +371,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Unarchive failed: %v", err)
 	}
-	if unAns.Outcome != archive.Unarchived || unAns.Archived || *unAns.PreviousName != "archived_qits-foo-service" ||
+	if unAns.Outcome != apigen.RepositoryArchiveOutcomeUnarchived || unAns.Archived || *unAns.PreviousName != "archived_qits-foo-service" ||
 		*unAns.Name != "qits-foo-service" || unAns.Branch != nil {
 		t.Fatalf("unexpected unarchive answer: %+v", unAns)
 	}
@@ -408,7 +409,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 
 	// Idempotent unarchive on active repo -> Unchanged.
 	unUnchanged, err := h.svc.Unarchive(ctx, restored)
-	if err != nil || unUnchanged.Outcome != archive.Unchanged || unUnchanged.Archived {
+	if err != nil || unUnchanged.Outcome != apigen.RepositoryArchiveOutcomeUnchanged || unUnchanged.Archived {
 		t.Fatalf("unchanged unarchive: %+v %v", unUnchanged, err)
 	}
 }
@@ -479,11 +480,11 @@ func TestArchiveNamesNoProjectWhoseSlugItDoesNotHave(t *testing.T) {
 func TestArchiveRefusesSpecialArchetypesAndFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
-	wr := h.seedRepo("w1", "p1", "qits", "qits-qits", repositories.WrapperArchetype, nil, nil)
+	wr := h.seedRepo("w1", "p1", "qits", "qits-qits", apigen.RepositoryArchetypeProject.String(), nil, nil)
 	if statusOf(errOnly(h.svc.Archive(ctx, wr, false))) != http.StatusConflict {
 		t.Fatal("wrapper should be refused with 409")
 	}
-	ac := h.seedRepo("ac1", "p1", "qits", repositories.AgentConfigName, repositories.AgentConfigArchetype, nil, nil)
+	ac := h.seedRepo("ac1", "p1", "qits", repositories.AgentConfigName, apigen.RepositoryArchetypeAgentConfig.String(), nil, nil)
 	if statusOf(errOnly(h.svc.Archive(ctx, ac, false))) != http.StatusConflict {
 		t.Fatal("agent-config should be refused with 409")
 	}
@@ -659,7 +660,7 @@ func TestArchivePurgeNeedsTheProjectSlug(t *testing.T) {
 			}
 
 			ans, err := h.svc.Archive(ctx, repo, false)
-			if err != nil || ans.Outcome != archive.Archived || len(h.artifacts.calls) != 0 {
+			if err != nil || ans.Outcome != apigen.RepositoryArchiveOutcomeArchived || len(h.artifacts.calls) != 0 {
 				t.Fatalf("Archive without purge: %+v %v %v", ans, err, h.artifacts.calls)
 			}
 		})
