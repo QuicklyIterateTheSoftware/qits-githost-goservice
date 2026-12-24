@@ -1,12 +1,17 @@
 // Package maintenance keeps the repositories repacked: one pack with a
 // reachability bitmap, so a clone or fetch can send the pack as it is stored
 // (pack reuse) instead of counting and compressing every object. That keeps
-// a clone's memory close to flat, whatever the repository's size.
+// a clone's memory close to flat, whatever the repository's size. Each
+// repack also writes a commit-graph, so a walk of the history (the branch
+// listing's counts, a log) reads the commits from it instead of parsing
+// every commit object (qits-5180).
 //
 // A repack never runs inside a request. Pushes mark a repository; the
 // repacker repacks it once no push has come for Debounce. A sweep every
-// Interval marks every repository that is not packed yet (the REST writes,
-// a restart, a failed repack). One repack runs at a time.
+// Interval marks every repository that is not packed yet, or has commits
+// but no commit-graph (the REST writes, a restart, a failed repack, a
+// repository packed before the commit-graph was written). One repack runs
+// at a time.
 package maintenance
 
 import (
@@ -181,8 +186,9 @@ func (r *Repacker) unpacked(id string) (bool, error) {
 
 // Repack packs one repository: every reachable object into one pack with a
 // bitmap, the unreachable ones into a cruft pack (dropped after
-// CruftExpiration), and the refs into packed-refs. A repository that is gone
-// or has no objects is left alone.
+// CruftExpiration), the refs into packed-refs, and the commits every ref
+// reaches into a commit-graph. A repository that is gone or has no objects
+// is left alone.
 func (r *Repacker) Repack(ctx context.Context, id string) error {
 	repo, err := r.Store.Open(id)
 	if err != nil {
@@ -225,6 +231,10 @@ func (r *Repacker) Repack(ctx context.Context, id string) error {
 		r.log().Warn("repack failed", "repo", id, "err", err)
 		return err
 	}
+	if _, err := repo.Run(ctx, nil, append(args, "commit-graph", "write", "--reachable")...); err != nil {
+		r.log().Warn("commit-graph write failed", "repo", id, "err", err)
+		return err
+	}
 	r.log().Info("repacked", "repo", id, "took", time.Since(start).Round(time.Millisecond))
 	return nil
 }
@@ -236,9 +246,11 @@ func (r *Repacker) log() *slog.Logger {
 	return slog.Default()
 }
 
-// NeedsRepack reports a repository that is not one bitmapped pack yet: it
-// has loose objects, more than one pack besides cruft packs, or no bitmap.
-// An empty repository needs nothing.
+// NeedsRepack reports a repository that is not one bitmapped pack with a
+// commit-graph yet: it has loose objects, more than one pack besides cruft
+// packs, no bitmap, or commits but no commit-graph. An empty repository
+// needs nothing, and nor does one whose refs reach no commit: a
+// commit-graph of it would be empty, and git writes none.
 func NeedsRepack(repo *gitrepo.Repo) (bool, error) {
 	packs, bitmaps := 0, 0
 	entries, err := os.ReadDir(filepath.Join(repo.Dir, "objects", "pack"))
@@ -263,7 +275,28 @@ func NeedsRepack(repo *gitrepo.Repo) (bool, error) {
 		return true, nil
 	}
 	n, err := loose(repo)
-	return n > 0, err
+	if err != nil || n > 0 || packs == 0 {
+		return n > 0, err
+	}
+	return noCommitGraph(repo)
+}
+
+// noCommitGraph reports a repository without a commit-graph, neither one
+// file nor a chain, whose refs reach a commit.
+func noCommitGraph(repo *gitrepo.Repo) (bool, error) {
+	info := filepath.Join(repo.Dir, "objects", "info")
+	for _, p := range []string{filepath.Join(info, "commit-graph"), filepath.Join(info, "commit-graphs", "commit-graph-chain")} {
+		if _, err := os.Stat(p); err == nil {
+			return false, nil
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return false, err
+		}
+	}
+	out, err := repo.ForEachRef(context.Background(), "--format=%(objecttype) %(*objecttype)")
+	if err != nil {
+		return false, err
+	}
+	return strings.Contains(string(out), "commit"), nil
 }
 
 // loose counts the loose objects, as count-objects does.

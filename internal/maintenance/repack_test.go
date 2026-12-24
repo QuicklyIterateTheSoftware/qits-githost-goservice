@@ -99,9 +99,68 @@ func TestARepackLeavesOneBitmappedPackAndKeepsUnreachableObjects(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo.Dir, "refs", "heads", "main")); !os.IsNotExist(err) {
 		t.Fatalf("main is still a loose ref: %v", err)
 	}
+	// And a commit-graph.
+	if _, err := os.Stat(filepath.Join(repo.Dir, "objects", "info", "commit-graph")); err != nil {
+		t.Fatalf("no commit-graph: %v", err)
+	}
 	// A gone repository is no error.
 	if err := r.Repack(ctx, "gone"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A repository packed before the repacker wrote commit-graphs needs a
+// repack, so the sweep backfills one; one whose refs reach no commit never
+// gets one, and needs nothing.
+func TestAPackWithoutACommitGraphNeedsARepack(t *testing.T) {
+	ctx := context.Background()
+	s := store(t)
+	repo, err := s.Create(ctx, "old", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits(t, repo, 5, "")
+	if _, err := repo.Run(ctx, nil, "repack", "-a", "-d", "-b", "-q"); err != nil {
+		t.Fatal(err)
+	}
+	if !needsRepack(t, repo) {
+		t.Fatal("a bitmapped pack without a commit-graph needs no repack")
+	}
+	r := &Repacker{Store: s}
+	if err := r.Repack(ctx, "old"); err != nil {
+		t.Fatal(err)
+	}
+	if needsRepack(t, repo) {
+		t.Fatal("still needs a repack after one")
+	}
+
+	// A commit-graph chain counts as one.
+	if err := os.Remove(filepath.Join(repo.Dir, "objects", "info", "commit-graph")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Run(ctx, nil, "commit-graph", "write", "--reachable", "--split"); err != nil {
+		t.Fatal(err)
+	}
+	if needsRepack(t, repo) {
+		t.Fatal("a commit-graph chain needs a repack")
+	}
+
+	blobs, err := s.Create(ctx, "blobs", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob, err := blobs.Run(ctx, strings.NewReader("x\n"), "hash-object", "-w", "--stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(blobs.Dir, "refs", "heads", "blob"), blob, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Repack(ctx, "blobs"); err != nil {
+		t.Fatal(err)
+	}
+	if needsRepack(t, blobs) {
+		t.Fatal("a repository without commits needs a repack after one")
 	}
 }
 
