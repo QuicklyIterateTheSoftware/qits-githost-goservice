@@ -132,7 +132,7 @@ func (a *api) archive(ctx context.Context, call apigen.ArchiveRepositoryCall) (n
 	}
 	answer, err := a.svc.Archive(ctx, rep, purge)
 	if err != nil {
-		return none, refused("archive a repository", err)
+		return none, archive.Refused("archive a repository", err)
 	}
 	return apigen.ArchiveRepository200(answered(answer)), nil
 }
@@ -144,7 +144,7 @@ func (a *api) unarchive(ctx context.Context, call apigen.UnarchiveRepositoryCall
 	}
 	answer, err := a.svc.Unarchive(ctx, rep)
 	if err != nil {
-		return none, refused("unarchive a repository", err)
+		return none, archive.Refused("unarchive a repository", err)
 	}
 	return apigen.UnarchiveRepository200(answered(answer)), nil
 }
@@ -214,7 +214,7 @@ func (a *api) restore(ctx context.Context, call apigen.RestoreProjectRepositoryC
 	}
 	row, created, err := a.svc.Restore(ctx, req)
 	if err != nil {
-		return none, refused("restore a repository", err)
+		return none, archive.Refused("restore a repository", err)
 	}
 	out, err := row.Row()
 	if err != nil {
@@ -224,15 +224,6 @@ func (a *api) restore(ctx context.Context, call apigen.RestoreProjectRepositoryC
 		return apigen.RestoreProjectRepository201(restoreResponse{Repository: out}), nil
 	}
 	return apigen.RestoreProjectRepository200(restoreResponse{Repository: out}), nil
-}
-
-// refused is err as the archive tells it, or a fault.
-func refused(what string, err error) error {
-	var f *archive.Failure
-	if errors.As(err, &f) {
-		return app.Refuse(f.Status, f.Code, f.Detail)
-	}
-	return app.Fault(what, err)
 }
 
 func answered(a archive.Answer) apigen.RepositoryArchive {

@@ -10,6 +10,7 @@ import (
 	"qits.wohlben.eu/qits-eventstream-golib"
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -260,6 +261,10 @@ func (a *api) adopt(ctx context.Context, call apigen.AdoptProjectRepositoryCall)
 	if err != nil {
 		return none, app.Fault("read a repository's default branch", err)
 	}
+	// A row that was deleted leaves its names, so this may be a rename.
+	if err := a.renames.Adopt(ctx, id, body.Name); err != nil {
+		return none, archive.Refused("check a rename", err)
+	}
 	in := repositories.Input{ProjectID: p.ID, ProjectSlug: p.Slug, Name: &body.Name, MainBranch: &head, Archetype: body.Archetype}
 	if backupURL != "" {
 		in.BackupURL = &backupURL
@@ -329,7 +334,8 @@ type deletedPayload struct {
 
 // rename gives a repository a new name: it answers to that name alone, its
 // wrapper entry and path follow it in one commit, and RepositoryRenamed
-// goes out. The wrapper repository itself is refused.
+// goes out. The wrapper repository itself is refused, and so is a rename
+// while a release request of the repository is open (archive.RenameCheck).
 func (a *api) rename(ctx context.Context, call apigen.RenameProjectRepositoryCall) (none apigen.RenameProjectRepositoryAnswer, _ error) {
 	rep, err := a.row(ctx, call.RepoID())
 	if err != nil {
@@ -373,6 +379,9 @@ func (a *api) rename(ctx context.Context, call apigen.RenameProjectRepositoryCal
 		if _, err := wrapper.Rename(c.content, entry.Name, name, dir); err != nil {
 			return none, commitFailed(err)
 		}
+	}
+	if err := a.renames.Rename(ctx, rep, name); err != nil {
+		return none, archive.Refused("check a rename", err)
 	}
 	renamed, err := a.rows.Rename(ctx, rep.ID, name)
 	switch {

@@ -1739,9 +1739,22 @@ func AdoptProjectRepository404(body PrimitiveError) AdoptProjectRepositoryAnswer
 	return AdoptProjectRepositoryAnswer{apicall.JSON(404, body)}
 }
 
-// AdoptProjectRepository409 answers 409. The name is taken (name-taken)
+// AdoptProjectRepository409 answers 409. The name is taken (name-taken), or the repository
+// still answers to another name and a release request of it is open (rename-blocked)
 func AdoptProjectRepository409(body PrimitiveError) AdoptProjectRepositoryAnswer {
 	return AdoptProjectRepositoryAnswer{apicall.JSON(409, body)}
+}
+
+// AdoptProjectRepository502 answers 502. qits-release did not answer whether a release
+// request is open (release-requests-failed); nothing was written
+func AdoptProjectRepository502(body PrimitiveError) AdoptProjectRepositoryAnswer {
+	return AdoptProjectRepositoryAnswer{apicall.JSON(502, body)}
+}
+
+// AdoptProjectRepository503 answers 503. This host cannot ask qits-release whether a release
+// request is open (release-requests-failed); nothing was written
+func AdoptProjectRepository503(body PrimitiveError) AdoptProjectRepositoryAnswer {
+	return AdoptProjectRepositoryAnswer{apicall.JSON(503, body)}
 }
 
 // AdoptProjectRepository401 answers 401. Not Authorized
@@ -2171,7 +2184,9 @@ func RenameProjectRepository404(body PrimitiveError) RenameProjectRepositoryAnsw
 }
 
 // RenameProjectRepository409 answers 409. The name is taken (name-taken), the wrapper
-// declares the new name or path (wrapper-entry-taken) or kept moving (wrapper-moved)
+// declares the new name or path (wrapper-entry-taken) or kept moving (wrapper-moved), or a
+// release request of the repository is open (rename-blocked): detail names each with its
+// state; wait until it has ended, or withdraw it
 func RenameProjectRepository409(body PrimitiveError) RenameProjectRepositoryAnswer {
 	return RenameProjectRepositoryAnswer{apicall.JSON(409, body)}
 }
@@ -2180,6 +2195,18 @@ func RenameProjectRepository409(body PrimitiveError) RenameProjectRepositoryAnsw
 // (malformed-gitmodules)
 func RenameProjectRepository422(body PrimitiveError) RenameProjectRepositoryAnswer {
 	return RenameProjectRepositoryAnswer{apicall.JSON(422, body)}
+}
+
+// RenameProjectRepository502 answers 502. qits-release did not answer whether a release
+// request is open (release-requests-failed); nothing was written
+func RenameProjectRepository502(body PrimitiveError) RenameProjectRepositoryAnswer {
+	return RenameProjectRepositoryAnswer{apicall.JSON(502, body)}
+}
+
+// RenameProjectRepository503 answers 503. This host cannot ask qits-release whether a release
+// request is open (release-requests-failed); nothing was written
+func RenameProjectRepository503(body PrimitiveError) RenameProjectRepositoryAnswer {
+	return RenameProjectRepositoryAnswer{apicall.JSON(503, body)}
 }
 
 // RenameProjectRepository401 answers 401. Not Authorized
@@ -4234,6 +4261,25 @@ func PutRepositoryRecord200(body RepositoryRowAnswer) PutRepositoryRecordAnswer 
 // PutRepositoryRecord400 answers 400. A malformed row
 func PutRepositoryRecord400(body PrimitiveError) PutRepositoryRecordAnswer {
 	return PutRepositoryRecordAnswer{apicall.JSON(400, body)}
+}
+
+// PutRepositoryRecord409 answers 409. The write renames a repository of which a release
+// request is open (rename-blocked): this one, or one of its project that a stated name moves
+// away from. detail names each request with its state; nothing was written
+func PutRepositoryRecord409(body PrimitiveError) PutRepositoryRecordAnswer {
+	return PutRepositoryRecordAnswer{apicall.JSON(409, body)}
+}
+
+// PutRepositoryRecord502 answers 502. qits-release did not answer whether a release request
+// is open (release-requests-failed); nothing was written
+func PutRepositoryRecord502(body PrimitiveError) PutRepositoryRecordAnswer {
+	return PutRepositoryRecordAnswer{apicall.JSON(502, body)}
+}
+
+// PutRepositoryRecord503 answers 503. This host cannot ask qits-release whether a release
+// request is open (release-requests-failed); nothing was written
+func PutRepositoryRecord503(body PrimitiveError) PutRepositoryRecordAnswer {
+	return PutRepositoryRecordAnswer{apicall.JSON(503, body)}
 }
 
 // PutRepositoryRecord401 answers 401. Not Authorized

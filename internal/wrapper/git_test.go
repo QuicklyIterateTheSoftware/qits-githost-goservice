@@ -1,4 +1,4 @@
-package wrapper
+package wrapper_test
 
 import (
 	"context"
@@ -12,10 +12,11 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+	. "qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
-// These tests are in the package: they move the branch between building a
-// wrapper commit and moving the ref (beforeUpdate).
+// These tests move the branch between building a wrapper commit and moving
+// the ref (Writer.BeforeUpdate, export_test.go).
 
 const sub = "0123456789abcdef0123456789abcdef01234567"
 
@@ -127,14 +128,14 @@ func TestCommitRidesOutAMovedMain(t *testing.T) {
 	ctx := context.Background()
 	r := wrapperRepo(t)
 	w := &Writer{Ident: Ident{Name: "qits", Email: "qits@local"}}
-	w.beforeUpdate = func(attempt int) {
+	w.BeforeUpdate(func(attempt int) {
 		if attempt == 1 {
-			w.beforeUpdate = nil
+			w.BeforeUpdate(nil)
 			if _, _, err := (&Writer{Ident: w.Ident}).Commit(ctx, r, events.Address{RepoID: "w"}, "main", add("other")); err != nil {
 				t.Fatal(err)
 			}
 		}
-	}
+	})
 	sha, changed, err := w.Commit(ctx, r, events.Address{RepoID: "w"}, "main", add("b"))
 	if err != nil || !changed {
 		t.Fatal(err)
@@ -156,11 +157,11 @@ func TestCommitGivesUpWhenMainKeepsMoving(t *testing.T) {
 	r := wrapperRepo(t)
 	w := &Writer{Ident: Ident{Name: "qits", Email: "qits@local"}, Attempts: 2}
 	n := 0
-	w.beforeUpdate = func(int) {
+	w.BeforeUpdate(func(int) {
 		n++
 		other := testkit.Commit(t, r, "", testkit.Text(map[string]string{"x": strings.Repeat("x", n)}), nil, "chore(platform): elsewhere\n")
 		testkit.SetRef(t, r, "refs/heads/main", other)
-	}
+	})
 	_, _, err := w.Commit(ctx, r, events.Address{RepoID: "w"}, "main", add("b"))
 	if !errors.Is(err, ErrMoved) || n != 2 {
 		t.Fatalf("%v after %d", err, n)

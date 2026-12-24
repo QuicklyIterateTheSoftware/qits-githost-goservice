@@ -15,6 +15,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/records"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -84,15 +85,18 @@ func (downRow) Scan(...any) error { return errDown }
 type kit struct {
 	env                                            *testkit.Env
 	db                                             *breakable
+	releases                                       *testkit.Releases
 	admin, system, agent, deskAdmin, desk, outside string
 }
 
 type options struct {
 	twins catalog.Twins
+	// noReleases starts the service without the address of qits-release.
+	noReleases bool
 }
 
 func start(t *testing.T, o options) *kit {
-	k := &kit{}
+	k := &kit{releases: testkit.NewReleases(t)}
 	register := func(mux app.Mux, d *app.Deps) {
 		k.db = &breakable{DB: d.DB}
 		d.DB = k.db
@@ -104,7 +108,11 @@ func start(t *testing.T, o options) *kit {
 			catalog.RegisterWith(o.twins)(mux, d)
 		}
 	}
-	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}})
+	k.env = testkit.Start(t, testkit.Options{Routes: []server.Routes{register}, Config: func(c *config.Config) {
+		if !o.noReleases {
+			c.ReleaseURL = k.releases.URL
+		}
+	}})
 	mint := func(roles []string, claims map[string]any) string { return k.env.Idp.Mint(t, roles, claims) }
 	k.admin = mint([]string{"qits:admin"}, nil)
 	k.system = mint([]string{"qits:system"}, nil)

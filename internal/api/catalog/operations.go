@@ -14,11 +14,11 @@ func (a *api) CreateProjectRepository(ctx context.Context, call apigen.CreatePro
 }
 
 func (a *api) AdoptProjectRepository(ctx context.Context, call apigen.AdoptProjectRepositoryCall) (apigen.AdoptProjectRepositoryAnswer, error) {
-	return app.Refusals[apigen.AdoptProjectRepositoryAnswer]{400: apigen.AdoptProjectRepository400, 404: apigen.AdoptProjectRepository404, 409: apigen.AdoptProjectRepository409}.Of(a.adopt(ctx, call))
+	return app.Refusals[apigen.AdoptProjectRepositoryAnswer]{400: apigen.AdoptProjectRepository400, 404: apigen.AdoptProjectRepository404, 409: apigen.AdoptProjectRepository409, 502: apigen.AdoptProjectRepository502, 503: apigen.AdoptProjectRepository503}.Of(a.adopt(ctx, call))
 }
 
 func (a *api) RenameProjectRepository(ctx context.Context, call apigen.RenameProjectRepositoryCall) (apigen.RenameProjectRepositoryAnswer, error) {
-	return app.Refusals[apigen.RenameProjectRepositoryAnswer]{400: apigen.RenameProjectRepository400, 403: apigen.RenameProjectRepository403, 404: apigen.RenameProjectRepository404, 409: apigen.RenameProjectRepository409, 422: apigen.RenameProjectRepository422}.Of(a.rename(ctx, call))
+	return app.Refusals[apigen.RenameProjectRepositoryAnswer]{400: apigen.RenameProjectRepository400, 403: apigen.RenameProjectRepository403, 404: apigen.RenameProjectRepository404, 409: apigen.RenameProjectRepository409, 422: apigen.RenameProjectRepository422, 502: apigen.RenameProjectRepository502, 503: apigen.RenameProjectRepository503}.Of(a.rename(ctx, call))
 }
 
 func (a *api) SetProjectRepositoryMainBranch(ctx context.Context, call apigen.SetProjectRepositoryMainBranchCall) (apigen.SetProjectRepositoryMainBranchAnswer, error) {

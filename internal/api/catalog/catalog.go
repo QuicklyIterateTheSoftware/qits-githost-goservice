@@ -25,6 +25,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -55,6 +56,8 @@ type api struct {
 	rows   *repositories.Rows
 	writer *wrapper.Writer
 	twins  Twins
+	// renames refuses a rename while a release request is open.
+	renames *archive.RenameCheck
 }
 
 // Register adds the routes with the forge's twin check: the twin must
@@ -67,10 +70,11 @@ func Register(mux app.Mux, d *app.Deps) {
 func RegisterWith(twins Twins) server.Routes {
 	return func(mux app.Mux, d *app.Deps) {
 		a := &api{
-			d:      d,
-			rows:   &repositories.Rows{DB: d.DB, PublicURL: d.Config.PublicURL},
-			writer: &wrapper.Writer{Ident: wrapper.Ident{Name: d.Config.AuthorName, Email: d.Config.AuthorEmail}, Announcer: d.Announcer},
-			twins:  twins,
+			d:       d,
+			rows:    &repositories.Rows{DB: d.DB, PublicURL: d.Config.PublicURL},
+			writer:  &wrapper.Writer{Ident: wrapper.Ident{Name: d.Config.AuthorName, Email: d.Config.AuthorEmail}, Announcer: d.Announcer},
+			twins:   twins,
+			renames: archive.NewRenameCheck(d),
 		}
 		apigen.RegisterRepositoryCatalogResource(mux, a, d.Gate(roles), d.Failed)
 	}

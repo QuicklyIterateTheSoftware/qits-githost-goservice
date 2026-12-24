@@ -34,5 +34,5 @@ func (a *api) SetRepositoryShortSlug(ctx context.Context, call apigen.SetReposit
 }
 
 func (a *api) PutRepositoryRecord(ctx context.Context, call apigen.PutRepositoryRecordCall) (apigen.PutRepositoryRecordAnswer, error) {
-	return app.Refusals[apigen.PutRepositoryRecordAnswer]{400: apigen.PutRepositoryRecord400}.Of(a.upsert(ctx, call))
+	return app.Refusals[apigen.PutRepositoryRecordAnswer]{400: apigen.PutRepositoryRecord400, 409: apigen.PutRepositoryRecord409, 502: apigen.PutRepositoryRecord502, 503: apigen.PutRepositoryRecord503}.Of(a.upsert(ctx, call))
 }

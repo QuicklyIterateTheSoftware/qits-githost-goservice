@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/records"
+	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
@@ -24,12 +25,14 @@ const (
 type kit struct {
 	env                        *testkit.Env
 	system, admin, agent, desk string
+	releases                   *testkit.Releases
 }
 
 func start(t *testing.T) *kit {
-	env := testkit.Start(t, testkit.Options{Routes: []server.Routes{records.Register}})
+	releases := testkit.NewReleases(t)
+	env := testkit.Start(t, testkit.Options{Routes: []server.Routes{records.Register}, Config: func(c *config.Config) { c.ReleaseURL = releases.URL }})
 	return &kit{
-		env:    env,
+		env: env, releases: releases,
 		system: env.Idp.Mint(t, []string{"qits:system"}, nil),
 		admin:  env.Idp.Mint(t, []string{"qits:admin"}, nil),
 		agent:  env.Idp.Mint(t, []string{"qits:agent"}, nil),

@@ -47,12 +47,14 @@ type fakeReleases struct {
 	opened     archive.OpenedReleaseRequest
 	openErr    error
 	openCalls  []string
+	listed     []string // the repositories ListRequests was asked for
 	recorded   map[string]*archive.ReleaseRequestSummary
 }
 
 func (f *fakeReleases) ListRequests(_ context.Context, repoID string) ([]archive.ReleaseRequestSummary, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.listed = append(f.listed, repoID)
 	if f.listErr != nil {
 		return nil, f.listErr
 	}

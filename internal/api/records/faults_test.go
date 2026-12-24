@@ -23,11 +23,16 @@ var errDown = errors.New("injected: the database is down")
 type breakable struct {
 	app.DB
 	broken atomic.Value
+	// spared is how many of the statements to fail go through first.
+	spared atomic.Int32
 }
 
 func (b *breakable) fails(sql string) bool {
 	s, _ := b.broken.Load().(string)
-	return s == "*" || (s != "" && strings.Contains(sql, s))
+	if s != "*" && (s == "" || !strings.Contains(sql, s)) {
+		return false
+	}
+	return s == "*" || b.spared.Add(-1) < 0
 }
 
 func (b *breakable) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
@@ -91,12 +96,18 @@ func TestADatabaseFaultIsA500(t *testing.T) {
 		{"*", "DELETE", base + repoA, k.system, ""},
 		{"*", "PUT", base + repoA + "/short-slug", k.admin, slug},
 		{"begin", "PUT", base + repoA, k.system, rowA},
-		// The write goes through, the read back fails.
+		// The rename check reads the row before the write.
 		{"name: GetRepository", "PUT", base + repoB, k.system, `{"projectId":"p","projectSlug":"p"}`},
 	} {
 		db.broken.Store(c.broken)
 		k.call(t, c.method, c.path, c.bearer, c.body, http.StatusInternalServerError)
 	}
+	db.broken.Store("")
+	k.call(t, "GET", base+repoB, k.agent, "", http.StatusNotFound)
+	// The write goes through, the read back fails.
+	db.spared.Store(1)
+	db.broken.Store("name: GetRepository")
+	k.call(t, "PUT", base+repoB, k.system, `{"projectId":"p","projectSlug":"p"}`, http.StatusInternalServerError)
 	db.broken.Store("")
 	// The failed delete and slug left the row as it was; the row whose read
 	// back failed was written.

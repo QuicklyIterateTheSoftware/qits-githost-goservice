@@ -16,6 +16,7 @@ import (
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
@@ -549,6 +550,10 @@ func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 	if !g.exists(w, r, id, "git-names") {
+		return
+	}
+	if err := archive.NewRenameCheck(g.d).Statement(r.Context(), id, st.projectID, st.names, st.revision); err != nil {
+		g.d.Answer(w, r, archive.Refused("check a rename", err))
 		return
 	}
 	state, applied, err := g.d.Names.Apply(r.Context(), id, st.projectID, st.projectSlug, st.names, st.revision)

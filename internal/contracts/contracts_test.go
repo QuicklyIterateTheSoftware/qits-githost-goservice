@@ -44,7 +44,9 @@ func TestMain(m *testing.M) {
 // start runs the service with the provider states and a bearer that holds
 // every role a consumer's call may need.
 func start(t *testing.T) (*testkit.Env, *states, func(*http.Request)) {
-	env := testkit.Start(t, testkit.Options{Routes: api.Routes})
+	// The states have no open release request, so a consumer's rename goes through.
+	releases := testkit.NewReleases(t)
+	env := testkit.Start(t, testkit.Options{Routes: api.Routes, Config: func(c *config.Config) { c.ReleaseURL = releases.URL }})
 	bearer := env.Idp.Mint(t, []string{"qits:admin", "qits:system", "clients/" + testkit.StorageClient}, nil)
 	return env, &states{t: t, env: env}, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+bearer) }
 }
@@ -222,11 +224,12 @@ func artifactsPact(t *testing.T) contracts.ConsumerPact {
 
 // releasePact is what an archive reads of qits-release (qits-4873): the
 // repository's requests, of which an open one stops it, and the request it opens
-// for the wrapper, both by their qualified id.
+// for the wrapper, both by their qualified id. An open one also stops a rename,
+// whichever operation makes it (qits-5161).
 func releasePact(t *testing.T) contracts.ConsumerPact {
 	release := contracts.MustReadGoldenMasters(t, releasegoldenmasters.FS, "qits-release-service")
-	return release.Pact(t, "qits-githost-goservice", nil,
-		contracts.GoldenRow{
+	rows := []contracts.GoldenRow{
+		{
 			Trigger:     contracts.OnOperation("archiveRepository"),
 			State:       "a project with a finalized release request",
 			OperationID: "listRepositoryReleaseRequests",
@@ -242,7 +245,7 @@ func releasePact(t *testing.T) contracts.ConsumerPact {
 				return err
 			},
 		},
-		contracts.GoldenRow{
+		{
 			Trigger:     contracts.OnOperation("archiveRepository"),
 			State:       "a repository with a branch to release",
 			OperationID: "createReleaseRequest",
@@ -260,7 +263,25 @@ func releasePact(t *testing.T) contracts.ConsumerPact {
 				return err
 			},
 		},
-	)
+	}
+	for _, renames := range []string{"renameProjectRepository", "putRepositoryRecord", "putRepositoryNames", "adoptProjectRepository"} {
+		rows = append(rows, contracts.GoldenRow{
+			Trigger:     contracts.OnOperation(renames),
+			State:       "a project with a finalized release request",
+			OperationID: "listRepositoryReleaseRequests",
+			Client:      "internal/archive.ReleaseClient.ListRequests",
+			Consumes:    []string{"requests[].qualifiedId", "requests[].state"},
+			AnyLength:   []string{"requests"},
+			Call: func(ctx context.Context, base string, op contracts.Operation) error {
+				got, err := (&archive.ReleaseClient{URL: base}).ListRequests(ctx, op.Params["repoId"])
+				if err == nil && (len(got) == 0 || got[0].QualifiedID == "" || got[0].State == "") {
+					err = fmt.Errorf("the requests read %+v", got)
+				}
+				return err
+			},
+		})
+	}
+	return release.Pact(t, "qits-githost-goservice", nil, rows...)
 }
 
 func TestOwnPacts(t *testing.T) {

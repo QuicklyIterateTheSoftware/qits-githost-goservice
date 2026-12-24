@@ -35,7 +35,8 @@ const (
 	releaseYML        = ".config/qits/release.yml"
 )
 
-// closedReleaseStates are qits-release states that do not block archiving.
+// closedReleaseStates are qits-release states that block neither archiving nor
+// a rename.
 var closedReleaseStates = map[string]bool{
 	"FINALIZED": true,
 	"REJECTED":  true,
@@ -270,29 +271,11 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 	}
 
 	// Open release requests check (fail closed).
-	if s.Releases == nil {
-		return Answer{}, failure(http.StatusServiceUnavailable, "release-requests-unavailable",
-			"No qits-release client is configured; cannot archive "+oldName+".")
-	}
-	reqs, err := s.Releases.ListRequests(ctx, row.ID)
+	open, err := openReleaseRequests(ctx, s.Releases, row.ID, "archive", oldName)
 	if err != nil {
-		return Answer{}, upstreamFailure("release-requests-failed", "Could not check release requests on qits-release for "+oldName, err)
+		return Answer{}, err
 	}
-	seenRelease := map[string]bool{}
-	for _, r := range reqs {
-		state := strings.ToUpper(strings.TrimSpace(r.State))
-		if !closedReleaseStates[state] {
-			ref := strings.TrimSpace(r.QualifiedID)
-			if ref == "" {
-				ref = "one without a qualified id" // it blocks all the same
-			}
-			entry := fmt.Sprintf("open release request: %s (%s)", ref, state)
-			if !seenRelease[entry] {
-				seenRelease[entry] = true
-				blockers = append(blockers, entry)
-			}
-		}
-	}
+	blockers = append(blockers, open...)
 
 	// Live dependents check (fail closed).
 	if s.Blockers == nil {

@@ -1,4 +1,4 @@
-package wrapper
+package wrapper_test
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
+	. "qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
 func str(s string) *string { return &s }

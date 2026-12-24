@@ -26,6 +26,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/app"
+	"qits.wohlben.eu/qits-githost-goservice/internal/archive"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -44,13 +45,15 @@ const AdminRole = "qits:admin"
 type api struct {
 	d    *app.Deps
 	rows *repositories.Rows
+	// renames refuses a rename while a release request is open.
+	renames *archive.RenameCheck
 }
 
 // Register adds the routes. The reads take the roles qits-projects' reads
 // take: the list and one row BrowseRoles, the name lookup qits:system and
 // qits:agent.
 func Register(mux app.Mux, d *app.Deps) {
-	a := &api{d: d, rows: &repositories.Rows{DB: d.DB, PublicURL: d.Config.PublicURL}}
+	a := &api{d: d, rows: &repositories.Rows{DB: d.DB, PublicURL: d.Config.PublicURL}, renames: archive.NewRenameCheck(d)}
 	apigen.RegisterRepositoryRecordsResource(mux, a, d.Gate(roles), d.Failed)
 }
 
@@ -254,6 +257,9 @@ func (a *api) upsert(ctx context.Context, call apigen.PutRepositoryRecordCall) (
 	in, problem := inputOf(body)
 	if problem != "" {
 		return none, app.BadRequest(problem)
+	}
+	if err := a.renames.Row(ctx, repoID, in); err != nil {
+		return none, archive.Refused("check a rename", err)
 	}
 	created, err := a.rows.Upsert(ctx, repoID, in)
 	if err != nil {
