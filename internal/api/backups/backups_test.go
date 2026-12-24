@@ -112,6 +112,7 @@ func start(t *testing.T) *kit {
 	k := &kit{logs: &lockedBuffer{}}
 	register := func(mux app.Mux, d *app.Deps) {
 		d.Log = slog.New(slog.NewTextHandler(k.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		d.SignIn.Log = d.Log
 		k.db = &breakable{DB: d.DB}
 		d.DB = k.db
 		d.Backups.Rows = &repositories.Rows{DB: k.db}
@@ -455,7 +456,8 @@ func TestRemoteLoginRefusals(t *testing.T) {
 	k.call(t, "GET", base+"/remote-login", k.system, "", http.StatusUpgradeRequired)
 }
 
-// A client that goes away only detaches: the next one gets the replay.
+// A client that goes away only detaches: the next one gets the replay of
+// the same session, not a fresh one (qits-5084).
 func TestRemoteLoginReattaches(t *testing.T) {
 	k := start(t)
 	if err := os.WriteFile(k.env.Deps.Forge.Credentials, nil, 0o600); err != nil {
@@ -474,6 +476,12 @@ func TestRemoteLoginReattaches(t *testing.T) {
 	again.until(t, "Username for")
 	if !k.env.Deps.SignIn.Live(repoID) {
 		t.Fatal("the session ended with its first client")
+	}
+	if n := strings.Count(k.logs.String(), "sign-in terminal started"); n != 1 {
+		t.Fatalf("%d sessions started, not one reattached: %s", n, k.logs.String())
+	}
+	if n := strings.Count(again.out.String(), "Signing in to"); n != 1 {
+		t.Fatalf("the replay holds %d banners: %q", n, again.out.String())
 	}
 	_ = again.ws.CloseNow()
 }

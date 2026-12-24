@@ -265,6 +265,41 @@ func TestReattachAndLinger(t *testing.T) {
 	}
 }
 
+// A client that attaches as the linger runs out never gets the session
+// being hung up: it gets a live one, a fresh one if need be (qits-5084).
+func TestAttachAsTheLingerEnds(t *testing.T) {
+	f := setup(t)
+	f.s.Linger = time.Millisecond
+	for i := 0; i < 24; i++ {
+		first := &sink{}
+		h, err := f.s.Open(context.Background(), repoID, first, func(int) {})
+		if err != nil {
+			t.Fatal(err)
+		}
+		first.waitFor(t, "Username for")
+		h.Detach()
+		// Around the linger: before, as and after its callback decides.
+		time.Sleep(time.Duration(i%8)*250*time.Microsecond + time.Millisecond)
+		second, end := &sink{}, make(ended, 1)
+		if _, err := f.s.Open(context.Background(), repoID, second, end.end); err != nil {
+			t.Fatal(err)
+		}
+		if !f.s.Live(repoID) {
+			t.Fatalf("iteration %d: attached to a session that is not live", i)
+		}
+		select {
+		case code := <-end:
+			t.Fatalf("iteration %d: attached to a dying session, ended %d: %q", i, code, second.String())
+		case <-time.After(300 * time.Millisecond):
+		}
+		if !f.s.Live(repoID) {
+			t.Fatalf("iteration %d: an attached session ended", i)
+		}
+		f.s.Close()
+		end.wait(t)
+	}
+}
+
 // Close ends every session; git is hung up.
 func TestCloseEndsEverySession(t *testing.T) {
 	f := setup(t)
