@@ -718,7 +718,7 @@ func (a *api) commitSubjects(ctx context.Context, call apigen.MeasureCommitSubje
 		return none, app.Fault(what, err)
 	}
 	var counts subjectCounts
-	answer := subjectsResponse{RepositoryID: repo.ID, Branch: branch, Limit: int32(limit),
+	answer := subjectsResponse{Branch: branch, Limit: int32(limit),
 		NonComplying: []nonComplyingCommit{}, QualifiedIds: []string{},
 		Counts: counts}
 	seen := map[string]bool{}

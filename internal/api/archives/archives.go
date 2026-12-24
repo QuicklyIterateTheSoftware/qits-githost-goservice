@@ -223,9 +223,9 @@ func (a *api) restore(ctx context.Context, call apigen.RestoreProjectRepositoryC
 		return none, app.Fault("restore a repository", err)
 	}
 	if created {
-		return apigen.RestoreProjectRepository201(restoreResponse{Repository: out, ProjectID: p.ID}), nil
+		return apigen.RestoreProjectRepository201(restoreResponse{Repository: out}), nil
 	}
-	return apigen.RestoreProjectRepository200(restoreResponse{Repository: out, ProjectID: p.ID}), nil
+	return apigen.RestoreProjectRepository200(restoreResponse{Repository: out}), nil
 }
 
 // refused is err as the archive tells it, or a fault.
@@ -243,7 +243,7 @@ func answered(a archive.Answer) (apigen.RepositoryArchive, error) {
 		return apigen.RepositoryArchive{}, app.Fault("answer what an archive did", err)
 	}
 	out := apigen.RepositoryArchive{Outcome: outcome, Archived: a.Archived, PreviousName: a.PreviousName, Name: a.Name, Purged: a.Purged,
-		Branch: a.Branch, Commit: a.Commit, ReleaseRequestID: a.ReleaseRequestID, QualifiedID: a.QualifiedID, Detail: a.Detail,
+		Branch: a.Branch, Commit: a.Commit, QualifiedID: a.QualifiedID, Detail: a.Detail,
 		RemovedPackages: nil}
 	if a.RemovedPackages != nil {
 		n := int32(*a.RemovedPackages)

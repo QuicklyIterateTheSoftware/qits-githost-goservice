@@ -416,7 +416,6 @@ func (g *gitHandler) list(w http.ResponseWriter, r *http.Request) {
 }
 
 type repositoryBody struct {
-	RepoID        string `json:"repoId"`
 	DefaultBranch string `json:"defaultBranch"`
 }
 
@@ -435,7 +434,7 @@ func (g *gitHandler) respondRepository(w http.ResponseWriter, r *http.Request, s
 		g.d.Fail(w, r, "git-lifecycle", err)
 		return
 	}
-	app.JSON(w, status, repositoryBody{RepoID: id, DefaultBranch: branch})
+	app.JSON(w, status, repositoryBody{DefaultBranch: branch})
 }
 
 func badID(w http.ResponseWriter) {
@@ -527,16 +526,14 @@ func (g *gitHandler) delete(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 type namesBody struct {
-	RepoID      string   `json:"repoId"`
-	ProjectID   *string  `json:"projectId"`
 	ProjectSlug *string  `json:"projectSlug"`
 	Names       []string `json:"names"`
 	Revision    int64    `json:"revision"`
 	Applied     *bool    `json:"applied,omitempty"`
 }
 
-func body(id string, s names.State) namesBody {
-	return namesBody{RepoID: id, ProjectID: s.ProjectID, ProjectSlug: s.ProjectSlug, Names: s.Names, Revision: s.Revision}
+func body(s names.State) namesBody {
+	return namesBody{ProjectSlug: s.ProjectSlug, Names: s.Names, Revision: s.Revision}
 }
 
 func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string) {
@@ -558,7 +555,7 @@ func (g *gitHandler) putNames(w http.ResponseWriter, r *http.Request, id string)
 		g.d.Fail(w, r, "git-names", err)
 		return
 	}
-	b := body(id, state)
+	b := body(state)
 	b.Applied = &applied
 	app.JSON(w, http.StatusOK, b)
 }
@@ -576,7 +573,7 @@ func (g *gitHandler) getNames(w http.ResponseWriter, r *http.Request, id string)
 		g.d.Fail(w, r, "git-names", err)
 		return
 	}
-	app.JSON(w, http.StatusOK, body(id, state))
+	app.JSON(w, http.StatusOK, body(state))
 }
 
 type statement struct {

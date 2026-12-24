@@ -97,10 +97,8 @@ components:
           type: string
     GitRepository:
       type: object
-      required: [repoId, defaultBranch]
+      required: [defaultBranch]
       properties:
-        repoId:
-          type: string
         defaultBranch:
           type: string
     RepositoryNamesStatement:
@@ -128,15 +126,9 @@ components:
     RepositoryNames:
       type: object
       description: "The name set this host holds. A repository nobody stated names\
-        \ for answers a null project, no names and revision -1."
-      required: [repoId, projectId, projectSlug, names, revision]
+        \ for answers a null slug, no names and revision -1."
+      required: [projectSlug, names, revision]
       properties:
-        repoId:
-          type: string
-        projectId:
-          type:
-          - string
-          - "null"
         projectSlug:
           type:
           - string
@@ -152,14 +144,8 @@ components:
       type: object
       description: "The set held after the statement; applied is false when the statement\
         \ was not newer, and the set is then the one already held."
-      required: [repoId, projectId, projectSlug, names, revision, applied]
+      required: [projectSlug, names, revision, applied]
       properties:
-        repoId:
-          type: string
-        projectId:
-          type:
-          - string
-          - "null"
         projectSlug:
           type:
           - string
@@ -826,10 +812,8 @@ components:
             type: string
     Introductions:
       type: object
-      required: [repositoryId, rev, commitSha, path, introductions, absent, untraced, truncated]
+      required: [rev, commitSha, path, introductions, absent, untraced, truncated]
       properties:
-        repositoryId:
-          type: string
         rev:
           type: string
         commitSha:
@@ -852,10 +836,8 @@ components:
           type: boolean
     CommitSubjects:
       type: object
-      required: [repositoryId, branch, limit, counts, nonComplying, qualifiedIds]
+      required: [branch, limit, counts, nonComplying, qualifiedIds]
       properties:
-        repositoryId:
-          type: string
         branch:
           type: string
         limit:
@@ -911,19 +893,15 @@ components:
     BackupScheduled:
       type: object
       description: "A backup of one repository was queued (qits-projects' BackupSyncRequest.Response)."
-      required: [repositoryId, scheduled]
+      required: [scheduled]
       properties:
-        repositoryId:
-          type: string
         scheduled:
           type: boolean
     ProjectBackupScheduled:
       type: object
       description: "Backups of a project's repositories were queued (qits-projects' BackupSyncProjectRequest.Response)."
-      required: [projectId, scheduled]
+      required: [scheduled]
       properties:
-        projectId:
-          type: string
         scheduled:
           type: integer
           description: How many repositories with a backup twin were queued
@@ -937,11 +915,8 @@ components:
     RepositoryBackupReset:
       type: object
       description: "One reset of a repository's backup twin (qits-projects' RepositoryBackupResetDto)."
-      required: [repositoryId, kind, twinShaBefore, pushedSha, decidedBy, decidedAt, reason,
-        repository]
+      required: [kind, twinShaBefore, pushedSha, decidedBy, decidedAt, reason, repository]
       properties:
-        repositoryId:
-          type: string
         kind:
           type: string
           enum:
@@ -1009,8 +984,7 @@ components:
     RepositoryArchive:
       type: object
       description: "What an archive or unarchive did (qits-projects' RepositoryArchiveDto, epic qits-3743)."
-      required: [outcome, archived, previousName, name, purged, removedPackages, branch, commit,
-        releaseRequestId, qualifiedId, detail]
+      required: [outcome, archived, previousName, name, purged, removedPackages, branch, commit, qualifiedId, detail]
       properties:
         outcome:
           type: string
@@ -1040,10 +1014,6 @@ components:
           - string
           - "null"
         commit:
-          type:
-          - string
-          - "null"
-        releaseRequestId:
           type:
           - string
           - "null"
@@ -1376,12 +1346,10 @@ components:
           description: "Refused when given: this host makes blank repositories only"
     ProjectRepositoryCreated:
       type: object
-      required: [repository, projectId, wrapperPath]
+      required: [repository, wrapperPath]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
-        projectId:
-          type: string
         wrapperPath:
           type: string
     AdoptProjectRepository:
@@ -1405,12 +1373,10 @@ components:
           - "null"
     ProjectRepositoryAdopted:
       type: object
-      required: [repository, projectId]
+      required: [repository]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
-        projectId:
-          type: string
     RestoreProjectRepository:
       type: object
       required: [name]
@@ -1442,21 +1408,15 @@ components:
           description: "The kind of component it is, in any case; none when absent"
     ProjectRepositoryRestored:
       type: object
-      required: [repository, projectId]
+      required: [repository]
       properties:
         repository:
           $ref: "#/components/schemas/RepositoryRow"
-        projectId:
-          type: string
     RepositoryReconcile:
       type: object
       description: qits-projects' reconcile answer without its configuration part
-      required: [projectId, wrapperRepositoryId, branch, entries]
+      required: [branch, entries]
       properties:
-        projectId:
-          type: string
-        wrapperRepositoryId:
-          type: string
         branch:
           type: string
         entries:
@@ -1465,17 +1425,13 @@ components:
             $ref: "#/components/schemas/ReconciledEntry"
     ReconciledEntry:
       type: object
-      required: [path, name, repositoryId, archetype, component, outcome, warning]
+      required: [path, name, archetype, component, outcome, warning]
       properties:
         path:
           type:
           - string
           - "null"
         name:
-          type:
-          - string
-          - "null"
-        repositoryId:
           type:
           - string
           - "null"
@@ -1545,13 +1501,15 @@ components:
           description: "The project's slug, to confirm"
     ProjectRepositoriesDeleted:
       type: object
-      required: [deleted]
+      required: [repositories]
       properties:
-        deleted:
+        repositories:
           type: array
-          description: The ids deleted, the wrapper last
+          description: "The names of the deleted repositories, the wrapper last; null for one that had none"
           items:
-            type: string
+            type:
+            - string
+            - "null"
     ProjectRepositoryDeleted:
       type: object
       required: [success]

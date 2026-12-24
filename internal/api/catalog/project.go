@@ -241,7 +241,7 @@ func (a *api) deleteAll(ctx context.Context, call apigen.DeleteProjectRepositori
 		return 0
 	}
 	slices.SortStableFunc(rows, func(x, y repositories.Repository) int { return rank(x) - rank(y) })
-	out := deletedResponse{Deleted: []string{}}
+	out := deletedResponse{Repositories: []*string{}}
 	for _, rep := range rows {
 		if _, err := a.d.Repos.Delete(rep.ID); err != nil {
 			return none, app.Fault("delete a bare repository", err)
@@ -252,7 +252,7 @@ func (a *api) deleteAll(ctx context.Context, call apigen.DeleteProjectRepositori
 		if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
 			return none, app.Fault("delete a repository row", err)
 		}
-		out.Deleted = append(out.Deleted, rep.ID)
+		out.Repositories = append(out.Repositories, rep.Name)
 	}
 	return apigen.DeleteProjectRepositories200(out), nil
 }

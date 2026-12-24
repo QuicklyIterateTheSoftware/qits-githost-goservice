@@ -12,13 +12,13 @@ import (
 )
 
 type line struct {
-	Path, Name, RepositoryID, Archetype, Component, Warning *string
-	Outcome                                                 string
+	Path, Name, Archetype, Component, Warning *string
+	Outcome                                   string
 }
 
 type reconciled struct {
-	ProjectID, WrapperRepositoryID, Branch string
-	Entries                                []line
+	Branch  string
+	Entries []line
 }
 
 func (k *kit) reconcile(t *testing.T) reconciled {
@@ -100,7 +100,7 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 	k.wrapperWith(t, gm, map[string]string{ciPath: ciHead})
 
 	r := k.reconcile(t)
-	if r.ProjectID != project || r.WrapperRepositoryID != wrapperID || r.Branch != "main" || len(r.Entries) != 10 {
+	if r.Branch != "main" || len(r.Entries) != 10 {
 		t.Fatalf("%+v", r)
 	}
 	lines := byPath(t, r)
@@ -117,7 +117,7 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 		t.Fatal("qits-x-service got a row")
 	}
 	y := lines["components/qits-y/qits-y-service"]
-	if y.Outcome != "ADOPTED" || val(y.RepositoryID) != "y1" || y.Archetype != nil || y.Warning != nil {
+	if y.Outcome != "ADOPTED" || y.Archetype != nil || y.Warning != nil {
 		t.Fatalf("y %+v", y)
 	}
 	if yr := k.get(t, "y1"); !strings.Contains(val(yr.ConfigWarning), "does not parse") || *yr.BackupURL != "https://forge.test/org/qits-y-service.git" || yr.NamesRevision != 6 {
@@ -136,7 +136,7 @@ func TestReconcileBringsTheRowsInLineWithTheWrapper(t *testing.T) {
 			t.Errorf("%s: %+v %s", path, l, val(l.Warning))
 		}
 	}
-	if u := lines["undeclared qits-old-service"]; u.Outcome != "UNDECLARED" || val(u.RepositoryID) != "u1" || u.Path != nil {
+	if u := lines["undeclared qits-old-service"]; u.Outcome != "UNDECLARED" || u.Path != nil {
 		t.Fatalf("undeclared %+v", u)
 	}
 
@@ -167,7 +167,7 @@ func TestReconcileOfAnEmptyOrBrokenCatalog(t *testing.T) {
 	k.fixture(t)
 	k.setGitmodules(t, "")
 	r := k.reconcile(t)
-	if len(r.Entries) != 1 || r.Entries[0].Outcome != "SKIPPED" || val(r.Entries[0].RepositoryID) != wrapperID || r.Entries[0].Path != nil {
+	if len(r.Entries) != 1 || r.Entries[0].Outcome != "SKIPPED" || val(r.Entries[0].Name) != "qits-qits" || r.Entries[0].Path != nil {
 		t.Fatalf("%+v", r)
 	}
 	k.setGitmodules(t, "path = x\n")

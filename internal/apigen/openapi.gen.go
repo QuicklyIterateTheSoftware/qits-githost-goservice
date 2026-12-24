@@ -25,7 +25,6 @@ type CreateGitRepository struct {
 
 // GitRepository is the document's schema.
 type GitRepository struct {
-	RepoID        string `json:"repoId"`
 	DefaultBranch string `json:"defaultBranch"`
 }
 
@@ -40,10 +39,8 @@ type RepositoryNamesStatement struct {
 }
 
 // RepositoryNames: The name set this host holds. A repository nobody stated names for answers
-// a null project, no names and revision -1.
+// a null slug, no names and revision -1.
 type RepositoryNames struct {
-	RepoID      string   `json:"repoId"`
-	ProjectID   *string  `json:"projectId"`
 	ProjectSlug *string  `json:"projectSlug"`
 	Names       []string `json:"names"`
 	Revision    int64    `json:"revision"`
@@ -52,8 +49,6 @@ type RepositoryNames struct {
 // RepositoryNamesApplied: The set held after the statement; applied is false when the
 // statement was not newer, and the set is then the one already held.
 type RepositoryNamesApplied struct {
-	RepoID      string   `json:"repoId"`
-	ProjectID   *string  `json:"projectId"`
 	ProjectSlug *string  `json:"projectSlug"`
 	Names       []string `json:"names"`
 	Revision    int64    `json:"revision"`
@@ -769,7 +764,6 @@ type Introduction struct {
 
 // Introductions is the document's schema.
 type Introductions struct {
-	RepositoryID  string         `json:"repositoryId"`
 	Rev           string         `json:"rev"`
 	CommitSha     string         `json:"commitSha"`
 	Path          string         `json:"path"`
@@ -781,7 +775,6 @@ type Introductions struct {
 
 // CommitSubjects is the document's schema.
 type CommitSubjects struct {
-	RepositoryID string               `json:"repositoryId"`
 	Branch       string               `json:"branch"`
 	Limit        int32                `json:"limit"`
 	Counts       CommitSubjectCounts  `json:"counts"`
@@ -806,14 +799,12 @@ type SubmoduleChanges struct {
 // BackupScheduled: A backup of one repository was queued (qits-projects'
 // BackupSyncRequest.Response).
 type BackupScheduled struct {
-	RepositoryID string `json:"repositoryId"`
-	Scheduled    bool   `json:"scheduled"`
+	Scheduled bool `json:"scheduled"`
 }
 
 // ProjectBackupScheduled: Backups of a project's repositories were queued (qits-projects'
 // BackupSyncProjectRequest.Response).
 type ProjectBackupScheduled struct {
-	ProjectID string `json:"projectId"`
 	// How many repositories with a backup twin were queued
 	Scheduled int64 `json:"scheduled"`
 }
@@ -867,8 +858,7 @@ func (e *RepositoryBackupResetKind) UnmarshalText(text []byte) (err error) {
 // RepositoryBackupReset: One reset of a repository's backup twin (qits-projects'
 // RepositoryBackupResetDto).
 type RepositoryBackupReset struct {
-	RepositoryID string                    `json:"repositoryId"`
-	Kind         RepositoryBackupResetKind `json:"kind"`
+	Kind RepositoryBackupResetKind `json:"kind"`
 	// The twin's main before the reset; null when it had none
 	TwinShaBefore *string         `json:"twinShaBefore"`
 	PushedSha     string          `json:"pushedSha"`
@@ -945,17 +935,16 @@ func (e *RepositoryArchiveOutcome) UnmarshalText(text []byte) (err error) {
 // RepositoryArchive: What an archive or unarchive did (qits-projects' RepositoryArchiveDto,
 // epic qits-3743).
 type RepositoryArchive struct {
-	Outcome          RepositoryArchiveOutcome `json:"outcome"`
-	Archived         bool                     `json:"archived"`
-	PreviousName     *string                  `json:"previousName"`
-	Name             *string                  `json:"name"`
-	Purged           bool                     `json:"purged"`
-	RemovedPackages  *int32                   `json:"removedPackages"`
-	Branch           *string                  `json:"branch"`
-	Commit           *string                  `json:"commit"`
-	ReleaseRequestID *string                  `json:"releaseRequestId"`
-	QualifiedID      *string                  `json:"qualifiedId"`
-	Detail           string                   `json:"detail"`
+	Outcome         RepositoryArchiveOutcome `json:"outcome"`
+	Archived        bool                     `json:"archived"`
+	PreviousName    *string                  `json:"previousName"`
+	Name            *string                  `json:"name"`
+	Purged          bool                     `json:"purged"`
+	RemovedPackages *int32                   `json:"removedPackages"`
+	Branch          *string                  `json:"branch"`
+	Commit          *string                  `json:"commit"`
+	QualifiedID     *string                  `json:"qualifiedId"`
+	Detail          string                   `json:"detail"`
 }
 
 // CollectTagsRequest is the document's schema.
@@ -1245,7 +1234,6 @@ type CreateProjectRepository struct {
 // ProjectRepositoryCreated is the document's schema.
 type ProjectRepositoryCreated struct {
 	Repository  RepositoryRow `json:"repository"`
-	ProjectID   string        `json:"projectId"`
 	WrapperPath string        `json:"wrapperPath"`
 }
 
@@ -1263,7 +1251,6 @@ type AdoptProjectRepository struct {
 // ProjectRepositoryAdopted is the document's schema.
 type ProjectRepositoryAdopted struct {
 	Repository RepositoryRow `json:"repository"`
-	ProjectID  string        `json:"projectId"`
 }
 
 // RestoreProjectRepository is the document's schema.
@@ -1284,15 +1271,12 @@ type RestoreProjectRepository struct {
 // ProjectRepositoryRestored is the document's schema.
 type ProjectRepositoryRestored struct {
 	Repository RepositoryRow `json:"repository"`
-	ProjectID  string        `json:"projectId"`
 }
 
 // RepositoryReconcile: qits-projects' reconcile answer without its configuration part
 type RepositoryReconcile struct {
-	ProjectID           string            `json:"projectId"`
-	WrapperRepositoryID string            `json:"wrapperRepositoryId"`
-	Branch              string            `json:"branch"`
-	Entries             []ReconciledEntry `json:"entries"`
+	Branch  string            `json:"branch"`
+	Entries []ReconciledEntry `json:"entries"`
 }
 
 // ReconciledEntryOutcome is the document's schema.
@@ -1349,13 +1333,12 @@ func (e *ReconciledEntryOutcome) UnmarshalText(text []byte) (err error) {
 
 // ReconciledEntry is the document's schema.
 type ReconciledEntry struct {
-	Path         *string                `json:"path"`
-	Name         *string                `json:"name"`
-	RepositoryID *string                `json:"repositoryId"`
-	Archetype    *string                `json:"archetype"`
-	Component    *string                `json:"component"`
-	Outcome      ReconciledEntryOutcome `json:"outcome"`
-	Warning      *string                `json:"warning"`
+	Path      *string                `json:"path"`
+	Name      *string                `json:"name"`
+	Archetype *string                `json:"archetype"`
+	Component *string                `json:"component"`
+	Outcome   ReconciledEntryOutcome `json:"outcome"`
+	Warning   *string                `json:"warning"`
 }
 
 // RenameProjectRepository is the document's schema.
@@ -1391,8 +1374,8 @@ type ProjectRepositoriesDeleteRequest struct {
 
 // ProjectRepositoriesDeleted is the document's schema.
 type ProjectRepositoriesDeleted struct {
-	// The ids deleted, the wrapper last
-	Deleted []string `json:"deleted"`
+	// The names of the deleted repositories, the wrapper last; null for one that had none
+	Repositories []*string `json:"repositories"`
 }
 
 // ProjectRepositoryDeleted is the document's schema.

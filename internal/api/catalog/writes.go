@@ -172,7 +172,7 @@ func (a *api) create(ctx context.Context, call apigen.CreateProjectRepositoryCal
 	if err != nil {
 		return none, err
 	}
-	return apigen.CreateProjectRepository200(createResponse{Repository: row, ProjectID: p.ID, WrapperPath: path}), nil
+	return apigen.CreateProjectRepository200(createResponse{Repository: row, WrapperPath: path}), nil
 }
 
 // forget removes a row and its names, for a write that did not go through.
@@ -244,7 +244,7 @@ func (a *api) adopt(ctx context.Context, call apigen.AdoptProjectRepositoryCall)
 		if err != nil {
 			return none, err
 		}
-		return apigen.AdoptProjectRepository200(adoptResponse{Repository: row, ProjectID: p.ID}), nil
+		return apigen.AdoptProjectRepository200(adoptResponse{Repository: row}), nil
 	}
 
 	if _, err := a.rows.Get(ctx, id); err == nil {

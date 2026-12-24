@@ -90,7 +90,7 @@ func (a *api) introductions(ctx context.Context, call apigen.FindIntroductionsCa
 	if !parsed {
 		return apigen.FindIntroductions422(errorBody{Error: "not-a-pact"}), nil
 	}
-	answer := introductionsResponse{RepositoryID: o.repo.ID, Rev: o.rev, CommitSha: tip, Path: path,
+	answer := introductionsResponse{Rev: o.rev, CommitSha: tip, Path: path,
 		Introductions: []introduction{}, Absent: []string{}, Untraced: []string{},
 		Truncated: false}
 	pending := map[string]bool{}

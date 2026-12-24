@@ -64,9 +64,9 @@ func (a *api) reconcile(ctx context.Context, call apigen.ReconcileProjectReposit
 		out = append(out, run.entry(ctx, e))
 	}
 	if len(c.entries) == 0 {
-		out = append(out, outcome{RepositoryID: ptr(c.wrapperRow.ID), Outcome: Skipped, Warning: ptr("The wrapper declares no submodules, so nothing was registered and nothing was" +
+		out = append(out, outcome{Outcome: Skipped, Warning: ptr("The wrapper declares no submodules, so nothing was registered and nothing was" +
 			" reported undeclared. Commit a .gitmodules entry per component and run this again."),
-			Path: nil, Name: nil, Archetype: nil, Component: nil})
+			Path: nil, Name: c.wrapperRow.Name, Archetype: nil, Component: nil})
 	} else {
 		for _, row := range rows {
 			if run.matched[row.ID] || row.Archetype == nil || !repositories.Member(row.Archetype) {
@@ -76,13 +76,13 @@ func (a *api) reconcile(ctx context.Context, call apigen.ReconcileProjectReposit
 			if row.Name != nil {
 				name = *row.Name
 			}
-			out = append(out, outcome{Name: ptr(name), RepositoryID: ptr(row.ID), Archetype: row.Archetype, Component: row.Component,
+			out = append(out, outcome{Name: ptr(name), Archetype: row.Archetype, Component: row.Component,
 				Outcome: Undeclared, Warning: ptr("No wrapper entry names this repository, so it is not part of the project." +
 					" Delete it from the project setup page, or add the entry back to the wrapper."),
 				Path: nil})
 		}
 	}
-	return apigen.ReconcileProjectRepositories200(reconcileResponse{ProjectID: p.ID, WrapperRepositoryID: c.wrapperRow.ID, Branch: c.branch, Entries: out}), nil
+	return apigen.ReconcileProjectRepositories200(reconcileResponse{Branch: c.branch, Entries: out}), nil
 }
 
 type reconcileRun struct {
@@ -95,7 +95,7 @@ type reconcileRun struct {
 }
 
 func skipped(e wrapper.Entry, component *string, warning string) outcome {
-	o := outcome{Name: optional(e.Name), Component: component, Outcome: Skipped, Warning: ptr(warning), Path: nil, RepositoryID: nil, Archetype: nil}
+	o := outcome{Name: optional(e.Name), Component: component, Outcome: Skipped, Warning: ptr(warning), Path: nil, Archetype: nil}
 	o.Path = optional(e.Path)
 	return o
 }
@@ -224,7 +224,7 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	if targetWarning != "" {
 		notes = append(notes, targetWarning)
 	}
-	return outcome{Path: &p.Path, Name: &p.Name, RepositoryID: &row.ID, Archetype: c.Archetype, Component: &p.Component, Outcome: result, Warning: joined(notes)}
+	return outcome{Path: &p.Path, Name: &p.Name, Archetype: c.Archetype, Component: &p.Component, Outcome: result, Warning: joined(notes)}
 }
 
 // adopt writes the row of a repository this host holds and no row has.
@@ -260,7 +260,7 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 	if targetWarning != "" {
 		notes = append(notes, targetWarning)
 	}
-	return outcome{Path: &p.Path, Name: &p.Name, RepositoryID: &id, Archetype: cfg.Archetype, Component: &p.Component, Outcome: Adopted, Warning: joined(notes)}
+	return outcome{Path: &p.Path, Name: &p.Name, Archetype: cfg.Archetype, Component: &p.Component, Outcome: Adopted, Warning: joined(notes)}
 }
 
 // admit asks the backup twin check before a new backup url is stored; a

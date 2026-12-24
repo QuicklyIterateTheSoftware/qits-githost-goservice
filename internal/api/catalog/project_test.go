@@ -97,7 +97,7 @@ func TestTheWrapperRefuses(t *testing.T) {
 	k.db.broken.Store("")
 }
 
-type deleted struct{ Deleted []string }
+type deleted struct{ Repositories []string }
 
 // Deleting a project's repositories removes every bare, name and row of it,
 // the wrapper last, and touches no other project's.
@@ -121,7 +121,7 @@ func TestAProjectsRepositoriesAreDeleted(t *testing.T) {
 	k.refused(t, "DELETE", allOf(project), k.admin, ``, http.StatusBadRequest, "bad-request")
 
 	got := decode[deleted](t, k.call(t, "DELETE", allOf(slug), k.admin, `{"confirm":"qits"}`, http.StatusOK))
-	if !slices.Equal(got.Deleted, []string{ciID, wrapperID}) {
+	if !slices.Equal(got.Repositories, []string{"qits-ci-service", "qits-qits"}) {
 		t.Fatalf("%+v", got)
 	}
 	for _, id := range []string{ciID, wrapperID} {
@@ -148,7 +148,7 @@ func TestAProjectsRepositoriesAreDeleted(t *testing.T) {
 	}
 	// Nothing left: an empty answer.
 	got = decode[deleted](t, k.call(t, "DELETE", allOf(project), k.system, `{"confirm":"qits"}`, http.StatusOK))
-	if len(got.Deleted) != 0 {
+	if len(got.Repositories) != 0 {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -183,7 +183,7 @@ func TestAProjectStillReferencedIsKept(t *testing.T) {
 	k.bare(t, "other-w", map[string]string{wrapper.GitmodulesPath: "[submodule \"own\"]\n\tpath = components/o/own\n\turl = ../own.git\n" +
 		"[submodule \"far\"]\n\tpath = components/f/far\n\turl = https://forge.test/qits/qits-ci-service.git\n"})
 	got := decode[deleted](t, k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK))
-	if len(got.Deleted) != 2 {
+	if len(got.Repositories) != 2 {
 		t.Fatalf("%+v", got)
 	}
 }
@@ -200,7 +200,7 @@ func TestAProjectDeleteFails(t *testing.T) {
 	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusInternalServerError)
 	k.db.broken.Store("")
 	// A delete cut short is finished by the next one.
-	if got := decode[deleted](t, k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)); len(got.Deleted) != 2 {
+	if got := decode[deleted](t, k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)); len(got.Repositories) != 2 {
 		t.Fatalf("%+v", got)
 	}
 }

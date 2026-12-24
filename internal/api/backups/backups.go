@@ -98,7 +98,7 @@ func (a *api) sync(ctx context.Context, call apigen.BackupSyncRepositoryCall) (n
 		return none, err
 	}
 	a.d.Backups.Schedule(rep.ID)
-	return apigen.BackupSyncRepository202(Scheduled{RepositoryID: rep.ID, Scheduled: true}), nil
+	return apigen.BackupSyncRepository202(Scheduled{Scheduled: true}), nil
 }
 
 // syncProject queues a backup of every repository of the project that has
@@ -118,7 +118,7 @@ func (a *api) syncProject(ctx context.Context, call apigen.BackupSyncProjectRepo
 	for _, id := range ids {
 		a.d.Backups.Schedule(id)
 	}
-	return apigen.BackupSyncProjectRepositories202(ProjectScheduled{ProjectID: p.ID, Scheduled: int64(len(ids))}), nil
+	return apigen.BackupSyncProjectRepositories202(ProjectScheduled{Scheduled: int64(len(ids))}), nil
 }
 
 // reset pushes our main over the twin's (qits-projects' backupReset): only
@@ -189,7 +189,7 @@ func resetOf(r backup.Reset, repository *string) (apigen.RepositoryBackupReset, 
 	if err != nil {
 		return apigen.RepositoryBackupReset{}, app.Fault("answer a backup reset", err)
 	}
-	return apigen.RepositoryBackupReset{RepositoryID: r.RepositoryID, Repository: repository, Kind: kind, TwinShaBefore: r.TwinShaBefore,
+	return apigen.RepositoryBackupReset{Repository: repository, Kind: kind, TwinShaBefore: r.TwinShaBefore,
 		PushedSha: r.PushedSha, DecidedBy: r.DecidedBy, DecidedAt: app.Instant(&r.DecidedAt), Reason: r.Reason}, nil
 }
 

@@ -73,15 +73,15 @@ func (f *fakeReleases) OpenRequest(_ context.Context, repoID, branch string) (ar
 		return archive.OpenedReleaseRequest{}, f.openErr
 	}
 	opened := f.opened
-	if opened.ID == "" {
-		opened = archive.OpenedReleaseRequest{ID: "rr-wrapper-1", QualifiedID: "qqit-rr-1"}
+	if opened.QualifiedID == "" {
+		opened = archive.OpenedReleaseRequest{QualifiedID: "qqit-rr-1"}
 	}
 	if f.recorded == nil {
 		f.recorded = map[string]*archive.ReleaseRequestSummary{}
 	}
 	r := f.recorded[repoID]
 	if r == nil {
-		r = &archive.ReleaseRequestSummary{ID: opened.ID, QualifiedID: opened.QualifiedID, State: "PENDING"}
+		r = &archive.ReleaseRequestSummary{ID: "rr-wrapper-1", QualifiedID: opened.QualifiedID, State: "PENDING"}
 		f.recorded[repoID] = r
 	}
 	src := archive.ReleaseRequestSource{Kind: "BRANCH", Name: branch}
@@ -288,7 +288,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	if ans.Outcome != archive.Archived || !ans.Archived || *ans.PreviousName != "qits-foo-service" || *ans.Name != "archived_qits-foo-service" ||
 		!ans.Purged || ans.RemovedPackages == nil || *ans.RemovedPackages != 3 ||
 		ans.Branch == nil || *ans.Branch != "archive/qits-foo-service" || ans.Commit == nil || *ans.Commit == "" ||
-		ans.ReleaseRequestID == nil || *ans.ReleaseRequestID != "rr-wrapper-1" || ans.QualifiedID == nil || *ans.QualifiedID != "qqit-rr-1" {
+		ans.QualifiedID == nil || *ans.QualifiedID != "qqit-rr-1" {
 		t.Fatalf("unexpected answer: %+v", ans)
 	}
 	if !slices.Equal(h.artifacts.calls, []string{"qits-foo/qits-foo-service"}) {
@@ -519,7 +519,7 @@ func TestArchiveApplicationNameDerivationAndUndeclaredWrapper(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Archive: %v", err)
 			}
-			if ans.Branch != nil || ans.Commit != nil || ans.ReleaseRequestID != nil || ans.QualifiedID != nil {
+			if ans.Branch != nil || ans.Commit != nil || ans.QualifiedID != nil {
 				t.Fatalf("expected nil wrapper fields when undeclared: %+v", ans)
 			}
 			if !slices.Equal(h.artifacts.calls, []string{tc.wantApp + "/qits-plain-service"}) {

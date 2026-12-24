@@ -98,7 +98,7 @@ func TestReleaseClient(t *testing.T) {
 		t.Fatalf("list sources: %+v", list[1])
 	}
 	opened, err := c.OpenRequest(ctx, "w1", "archive/foo")
-	if err != nil || opened.ID != "rr-9" || opened.QualifiedID != "qqit-rr-9" {
+	if err != nil || opened.QualifiedID != "qqit-rr-9" {
 		t.Fatalf("open: %+v %v", opened, err)
 	}
 }
