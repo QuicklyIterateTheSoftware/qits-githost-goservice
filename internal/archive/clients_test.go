@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,7 +109,7 @@ func TestMaintenanceAndArtifactsClients(t *testing.T) {
 	if _, err := (&archive.MaintenanceClient{}).Check(ctx, "foo"); !errors.Is(err, archive.ErrUnconfigured) {
 		t.Fatalf("unconfigured maintenance: %v", err)
 	}
-	if _, err := (&archive.ArtifactsClient{}).Purge(ctx, "app", "foo"); !errors.Is(err, archive.ErrUnconfigured) {
+	if _, err := (&archive.ArtifactsClient{}).Purge(ctx, "app", "qits", "foo"); !errors.Is(err, archive.ErrUnconfigured) {
 		t.Fatalf("unconfigured artifacts: %v", err)
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -121,11 +122,8 @@ func TestMaintenanceAndArtifactsClients(t *testing.T) {
 				},
 			})
 		case "/artifacts/api/applications/qits-foo/purge":
-			var body struct {
-				Repositories []string `json:"repositories"`
-			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			if len(body.Repositories) != 1 || body.Repositories[0] != "foo" {
+			raw, _ := io.ReadAll(r.Body)
+			if string(raw) != `{"project":"qits","repositories":["foo"]}` {
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
@@ -146,7 +144,10 @@ func TestMaintenanceAndArtifactsClients(t *testing.T) {
 	}
 
 	ac := &archive.ArtifactsClient{URL: srv.URL, HTTP: srv.Client()}
-	n, err := ac.Purge(ctx, "qits-foo", "foo")
+	if _, err := ac.Purge(ctx, "qits-foo", "", "foo"); err == nil {
+		t.Fatal("purge without a project")
+	}
+	n, err := ac.Purge(ctx, "qits-foo", "qits", "foo")
 	if err != nil || n != 2 {
 		t.Fatalf("purge: %d %v", n, err)
 	}

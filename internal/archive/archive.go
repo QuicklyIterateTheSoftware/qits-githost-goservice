@@ -183,6 +183,7 @@ type renamedPayload struct {
 //  4. qits-deployments active deployments and pending deployment requests.
 //  5. qits-release open release requests (state not in FINALIZED/REJECTED/WITHDRAWN/OBSOLETE).
 //  6. qits-maintenance live pact and artifact-pin dependents.
+//  7. With purge, the slug of the repository's project must be known.
 //
 // Execution:
 //  1. Optional artifact purge via qits-artifacts.
@@ -324,8 +325,15 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 
 	// A bare this host cannot read stops the archive before it changes
 	// anything: the purge reads the repository, the last step the wrapper.
-	application := oldName
+	application, project := oldName, ""
 	if purge {
+		// The purge removes only what this project published, named by its
+		// slug: a project id would match nothing.
+		if project = deref(row.ProjectSlug); strings.TrimSpace(project) == "" {
+			return Answer{}, failure(http.StatusConflict, "project-slug-unknown",
+				"No slug is known for project "+row.ProjectID+", so the artifacts of "+oldName+
+					" cannot be purged. Nothing was archived or purged.")
+		}
 		if application, err = s.resolveApplicationName(ctx, row, oldName); err != nil {
 			return Answer{}, err
 		}
@@ -343,7 +351,7 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 			return Answer{}, failure(http.StatusServiceUnavailable, "artifacts-purge-unavailable",
 				"No artifacts purge client is configured; cannot purge artifacts for "+oldName+".")
 		}
-		removed, err := s.Artifacts.Purge(ctx, application, oldName)
+		removed, err := s.Artifacts.Purge(ctx, application, project, oldName)
 		if err != nil {
 			return Answer{}, upstreamFailure("artifacts-purge-failed",
 				fmt.Sprintf("Failed to purge published artifacts for application '%s' (%s)", application, oldName), err)

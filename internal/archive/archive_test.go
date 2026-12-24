@@ -122,8 +122,8 @@ type fakeArtifacts struct {
 	calls   []string
 }
 
-func (f *fakeArtifacts) Purge(_ context.Context, app, repo string) (int, error) {
-	f.calls = append(f.calls, app+"/"+repo)
+func (f *fakeArtifacts) Purge(_ context.Context, app, project, repo string) (int, error) {
+	f.calls = append(f.calls, app+"/"+project+"/"+repo)
 	return f.removed, f.err
 }
 
@@ -291,7 +291,7 @@ func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 		ans.QualifiedID == nil || *ans.QualifiedID != "qqit-rr-1" {
 		t.Fatalf("unexpected answer: %+v", ans)
 	}
-	if !slices.Equal(h.artifacts.calls, []string{"qits-foo/qits-foo-service"}) {
+	if !slices.Equal(h.artifacts.calls, []string{"qits-foo/qits/qits-foo-service"}) {
 		t.Fatalf("artifacts calls: %v", h.artifacts.calls)
 	}
 	if !slices.Equal(h.renamer.calls, []string{"https://github.com/org/qits-foo-service.git->archived_qits-foo-service"}) {
@@ -522,8 +522,8 @@ func TestArchiveApplicationNameDerivationAndUndeclaredWrapper(t *testing.T) {
 			if ans.Branch != nil || ans.Commit != nil || ans.QualifiedID != nil {
 				t.Fatalf("expected nil wrapper fields when undeclared: %+v", ans)
 			}
-			if !slices.Equal(h.artifacts.calls, []string{tc.wantApp + "/qits-plain-service"}) {
-				t.Fatalf("got calls %v, want %s/qits-plain-service", h.artifacts.calls, tc.wantApp)
+			if !slices.Equal(h.artifacts.calls, []string{tc.wantApp + "/qits/qits-plain-service"}) {
+				t.Fatalf("got calls %v, want %s/qits/qits-plain-service", h.artifacts.calls, tc.wantApp)
 			}
 		})
 	}
@@ -606,6 +606,43 @@ func TestArchiveChangesNothingWhenABareCannotBeRead(t *testing.T) {
 		if got := h.bus.Take(); len(got) != 0 {
 			t.Fatalf("%s: published %+v", id, got)
 		}
+	}
+}
+
+// The purge names the project by its slug. Without one, a purge is refused
+// before anything changes, and an archive without purge works as before.
+func TestArchivePurgeNeedsTheProjectSlug(t *testing.T) {
+	ctx := context.Background()
+	empty := ""
+	for name, slug := range map[string]*string{"no slug": nil, "an empty slug": &empty} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			repo := h.seedRepo("r1", "p1", "qits", "qits-foo-service", "SERVICE", nil,
+				ptr("https://github.com/org/qits-foo-service.git"))
+			repo.ProjectSlug = slug
+			h.bus.Take()
+
+			_, err := h.svc.Archive(ctx, repo, true)
+			var f *archive.Failure
+			if !errors.As(err, &f) || f.Status != http.StatusConflict || f.Code != "project-slug-unknown" ||
+				!strings.Contains(f.Detail, "Nothing was archived or purged.") {
+				t.Fatalf("Archive with purge: %v", err)
+			}
+			if len(h.artifacts.calls) != 0 || len(h.renamer.calls) != 0 {
+				t.Fatalf("called %v %v", h.artifacts.calls, h.renamer.calls)
+			}
+			if row, err := h.rows.Get(ctx, "r1"); err != nil || row.Archived || *row.Name != "qits-foo-service" {
+				t.Fatalf("row changed: %+v %v", row, err)
+			}
+			if got := h.bus.Take(); len(got) != 0 {
+				t.Fatalf("published %+v", got)
+			}
+
+			ans, err := h.svc.Archive(ctx, repo, false)
+			if err != nil || ans.Outcome != archive.Archived || len(h.artifacts.calls) != 0 {
+				t.Fatalf("Archive without purge: %+v %v %v", ans, err, h.artifacts.calls)
+			}
+		})
 	}
 }
 

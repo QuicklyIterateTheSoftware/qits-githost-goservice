@@ -31,6 +31,7 @@
       "request": {
         "body": {
           "content": {
+            "project": "qits",
             "repositories": [
               "contract-application-service"
             ]

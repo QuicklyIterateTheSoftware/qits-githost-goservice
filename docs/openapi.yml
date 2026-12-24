@@ -4371,7 +4371,8 @@ paths:
           description: "One or more\
             \ blockers prevent archiving (wrapper/agent-config repository, active deployments,\
             \ open release requests, live dependents, target name taken, diverged wrapper\
-            \ branch, or purge requested on an already-archived repository)."
+            \ branch, purge requested on an already-archived repository, or purge requested\
+            \ while the project's slug is not known (project-slug-unknown))."
           content:
             application/json:
               schema:

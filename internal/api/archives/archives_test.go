@@ -92,8 +92,8 @@ type fakeArtifacts struct {
 	calls   []string
 }
 
-func (f *fakeArtifacts) Purge(_ context.Context, app, repo string) (int, error) {
-	f.calls = append(f.calls, app+"/"+repo)
+func (f *fakeArtifacts) Purge(_ context.Context, app, project, repo string) (int, error) {
+	f.calls = append(f.calls, app+"/"+project+"/"+repo)
 	return f.removed, nil
 }
 
