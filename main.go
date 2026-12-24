@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -259,8 +260,8 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if listening != nil {
 		listening(plain.Addr(), secure)
 	}
-	// The claim of /githost/public on qits-public (qits-3758), beside the
-	// service's own server and never in its way. It releases and drains
+	// The registrations at the two public hosts (qits-3758, qits-5008), beside
+	// the service's own server and never in its way. They release and drain
 	// when ctx ends, alongside the server's own drain, or when the server
 	// fails.
 	claimCtx, stopClaim := context.WithCancel(ctx)
@@ -310,46 +311,78 @@ func checkStorage(ctx context.Context, rows *repositories.Rows, repos *gitrepo.S
 	return err
 }
 
-// publicClaimWait bounds the wait for the claim's release and drain on
+// publicClaimWait bounds the wait for both registrations' release and drain on
 // shutdown: publicclaim's ReleaseGrace (1 s) and DrainTimeout (20 s), and
 // some slack. The task's stop grace period (deployments.yml, default 30 s)
 // is longer.
 var publicClaimWait = 25 * time.Second
 
-// startPublicClaim claims public.Prefix on qits-public with the workload
-// certificate and serves public.Handler there until ctx ends (qits-3758).
-// It runs only with the switch on (QITS_PUBLIC_CLAIM_ENABLED, default true)
-// and a public address (QITS_DOMAIN); else it returns nil. Its failure only
-// logs: the git host serves without it. The channel closes when the claim
-// has released and drained.
+// publicMaxStreams caps the requests served at once for the public ingress,
+// as many as it forwards to one application. Each can hold 256 KiB of unread
+// body, in the memory that git needs (deployments.yml, memory).
+const publicMaxStreams = 32
+
+// publicOptions changes the options of a public registration; tests point it
+// at their own servers.
+var publicOptions = func(string, *publicclaim.Options) {}
+
+// startPublicClaim registers public.Handler with the workload certificate at
+// both public hosts until ctx ends: public.Prefix at qits-public (qits-3758)
+// and public.Ping at the public ingress (qits-5008). Each has its switch
+// (QITS_PUBLIC_CLAIM_ENABLED, QITS_PUBLIC_INGRESS_ENABLED) and needs its
+// address (QITS_DOMAIN; the deployer's QITS_PUBLIC_ENDPOINT_HOST). With
+// neither it returns nil. They share only the certificate, and a failure only
+// logs: the git host serves without them. The channel closes when both have
+// released and drained.
 func startPublicClaim(ctx context.Context, cfg config.Config, tokens trust.TokenSource, log *slog.Logger) <-chan struct{} {
-	if !cfg.PublicClaim {
-		log.Info("the public claim is off (QITS_PUBLIC_CLAIM_ENABLED=false)")
-		return nil
+	type registration struct {
+		at    string
+		serve func(context.Context, publicclaim.Options) error
+		opts  publicclaim.Options
 	}
-	if publicclaim.DefaultAddress() == "" {
+	var all []registration
+	switch {
+	case !cfg.PublicClaim:
+		log.Info("the public claim is off (QITS_PUBLIC_CLAIM_ENABLED=false)")
+	case publicclaim.DefaultAddress() == "":
 		log.Info("no public claim: no public address (QITS_DOMAIN)")
+	default:
+		all = append(all, registration{"qits-public", publicclaim.Serve,
+			publicclaim.Options{Prefixes: []string{public.Prefix}}})
+	}
+	switch {
+	case !cfg.PublicIngress:
+		log.Info("the registration at the public ingress is off (QITS_PUBLIC_INGRESS_ENABLED=false)")
+	case os.Getenv(publicclaim.EnvEndpointHost) == "":
+		log.Info("no registration at the public ingress: the deployer named no public host", "variable", publicclaim.EnvEndpointHost)
+	default:
+		all = append(all, registration{"public-ingress", publicclaim.ServeIngress,
+			publicclaim.Options{Prefixes: []string{public.Ping}, MaxStreams: publicMaxStreams}})
+	}
+	if len(all) == 0 {
 		return nil
 	}
 	workload := &trust.Workload{URL: trust.WorkloadURL(), Tokens: tokens}
 	go workload.Run(ctx)
+	var running sync.WaitGroup
+	for _, r := range all {
+		r.opts.Handler, r.opts.Workload, r.opts.Log = public.Handler(), workload, log
+		publicOptions(r.at, &r.opts)
+		running.Go(func() {
+			if err := r.serve(ctx, r.opts); err != nil {
+				log.Error("a public registration did not start; the git host serves without it", "at", r.at, "error", err)
+			}
+		})
+	}
 	done := make(chan struct{})
 	go func() {
-		defer close(done)
-		err := publicclaim.Serve(ctx, publicclaim.Options{
-			Prefixes: []string{public.Prefix},
-			Handler:  public.Handler(),
-			Workload: workload,
-			Log:      log,
-		})
-		if err != nil {
-			log.Error("the public claim did not start; the git host serves without it", "error", err)
-		}
+		running.Wait()
+		close(done)
 	}()
 	return done
 }
 
-// awaitPublicClaim waits for the claim to release and drain, at most wait.
+// awaitPublicClaim waits for the registrations to release and drain, at most wait.
 func awaitPublicClaim(done <-chan struct{}, wait time.Duration, log *slog.Logger) {
 	if done == nil {
 		return
@@ -359,7 +392,7 @@ func awaitPublicClaim(done <-chan struct{}, wait time.Duration, log *slog.Logger
 	select {
 	case <-done:
 	case <-t.C:
-		log.Warn("the public claim did not drain in time", "waited", wait)
+		log.Warn("the public registrations did not drain in time", "waited", wait)
 	}
 }
 

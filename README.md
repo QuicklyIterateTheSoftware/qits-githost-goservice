@@ -437,7 +437,7 @@ parts off without a release: `QITS_INGRESS_TLS_ENABLED=false` (all of it), `QITS
 form through the gate on both ports, and resolves the configuration from the deployer's
 environment as the binary does.
 
-## Public claim (qits-3758)
+## Public claim (qits-3758, qits-5008)
 
 The pilot of public claims: the service answers one path of the platform's public host,
 `https://public.qits.<domain>/`, through qits-public.
@@ -459,9 +459,18 @@ The pilot of public claims: the service answers one path of the platform's publi
   qits-public, a refused claim) only logs. It runs only with a public address (`QITS_DOMAIN`), and
   `QITS_PUBLIC_CLAIM_ENABLED=false` (`qits deployments settings set`) turns it off without a
   release.
+- **The new host too** (qits-5008): the service also registers at the public ingress, on
+  `https://qits.public.<domain>:8443`. There it has only `/githost/public/ping`, declared in
+  `.config/qits/endpoints.yml` and served once a person has approved it. The deployer names host and
+  port in `QITS_PUBLIC_ENDPOINT_HOST` and `QITS_PUBLIC_ENDPOINT_PORT`; without the host the service
+  does not register there. The two registrations share only the workload certificate, so trouble at
+  one host does not reach the other. Both drain at the same time on shutdown.
+  `QITS_PUBLIC_INGRESS_ENABLED=false` turns off this one alone.
 - **Verify**: `curl -i https://public.qits.<domain>/githost/public/ping` answers `204`;
   `GET /deployments/api/public-claims` lists `/githost/public` for the application. The service
-  logs `no claim on qits-public` with the reason while it has none.
+  logs `no claim on qits-public` with the reason while it has none. For the new host:
+  `curl -i https://qits.public.<domain>:8443/githost/public/ping`,
+  `qits deployments endpoints list`, and `no claim on public-ingress` in the log.
 
 ## Events
 
@@ -518,6 +527,8 @@ subject come from the record, so a replay sends the very same events, which qits
 | `QITS_TLS_CERT_FILE`, `QITS_TLS_KEY_FILE`, `QITS_SERVED_HOSTS` | Set by the deployer for `tls: wildcard`: see "Direct ingress". |
 | `QITS_INGRESS_TLS_ENABLED`, `QITS_INGRESS_AUTH_ENABLED`, `QITS_INGRESS_CORS_ENABLED` | Turn parts of direct ingress off. Default `true`. |
 | `QITS_PUBLIC_CLAIM_ENABLED` | The claim of `/githost/public` on qits-public (needs `QITS_DOMAIN`): see "Public claim". Default `true`. |
+| `QITS_PUBLIC_INGRESS_ENABLED` | The registration of `/githost/public/ping` at the public ingress. Default `true`. |
+| `QITS_PUBLIC_ENDPOINT_HOST`, `QITS_PUBLIC_ENDPOINT_PORT` | Set by the deployer: where the public ingress is. Without the host, no registration there. |
 | `QITS_WORKLOAD_CERTIFICATE_URL` | Where the workload certificate for the claim comes from. Default `https://certificates.qits.<QITS_DOMAIN>/certificates/api/workload-certificates`. |
 
 ## Memory

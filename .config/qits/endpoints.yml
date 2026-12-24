@@ -1,0 +1,10 @@
+# What this application wants reachable on its project's public host,
+# https://qits.public.<domain>:8443 (qits-5008). qits-deployments reads it at the release tag, and a
+# person approves each endpoint. The service registers it itself (main.go startPublicClaim).
+#
+# /githost/public/ping: anonymous, GET and HEAD answer 204. No cookies.
+#
+# public.yml beside it is for the old host, public.qits.<domain>, until qits-public is removed.
+version: 1
+endpoints:
+  - https: /githost/public/ping
