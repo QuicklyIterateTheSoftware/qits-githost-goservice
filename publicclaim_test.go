@@ -2,13 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"strings"
 	"testing"
 	"time"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
+	"qits.wohlben.eu/qits-githost-goservice/internal/public"
+	"qits.wohlben.eu/qits-integrations-golib/publicclaim"
 )
 
 var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -22,8 +28,13 @@ func TestThePublicClaimNeedsTheSwitchAndADomain(t *testing.T) {
 		t.Fatal("it claims with the switch off")
 	}
 	t.Setenv("QITS_DOMAIN", "")
-	if startPublicClaim(ctx, config.Config{PublicClaim: true}, fixedToken("t"), quiet) != nil {
+	t.Setenv("QITS_PUBLIC_ENDPOINT_HOST", "")
+	if startPublicClaim(ctx, config.Config{PublicClaim: true, PublicIngress: true}, fixedToken("t"), quiet) != nil {
 		t.Fatal("it claims with no public address")
+	}
+	t.Setenv("QITS_PUBLIC_ENDPOINT_HOST", "qits.public.example.test")
+	if startPublicClaim(ctx, config.Config{PublicIngress: false}, fixedToken("t"), quiet) != nil {
+		t.Fatal("it registers at the public ingress with the switch off")
 	}
 }
 
@@ -77,5 +88,104 @@ func TestRunServesWithThePublicClaimOn(t *testing.T) {
 	}
 	if took := time.Since(start); took > 15*time.Second {
 		t.Fatalf("the stop took %s", took)
+	}
+}
+
+// hello is what a client says first to a public host: its name and protocol.
+type hello struct{ name, protocol string }
+
+// Each switch and address starts its own registration, with its own name and
+// protocol, and one address that is unusable does not stop the other.
+func TestEachPublicHostGetsItsOwnRegistration(t *testing.T) {
+	old := hello{"public.qits.example.test", "qits-public/1"}
+	new := hello{"qits.public.example.test", "public-ingress/1"}
+	for name, tc := range map[string]struct {
+		cfg        config.Config
+		host, port string
+		want       []hello
+	}{
+		"both":                  {config.Config{PublicClaim: true, PublicIngress: true}, new.name, "8443", []hello{old, new}},
+		"only the old switch":   {config.Config{PublicClaim: true}, new.name, "8443", []hello{old}},
+		"only the new switch":   {config.Config{PublicIngress: true}, new.name, "8443", []hello{new}},
+		"no host from deployer": {config.Config{PublicClaim: true, PublicIngress: true}, "", "", []hello{old}},
+		"half an address":       {config.Config{PublicClaim: true, PublicIngress: true}, new.name, "", []hello{old}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("QITS_DOMAIN", "example.test")
+			t.Setenv("QITS_WORKLOAD_CERTIFICATE_URL", "https://127.0.0.1:1/x")
+			t.Setenv("QITS_PUBLIC_ENDPOINT_HOST", tc.host)
+			t.Setenv("QITS_PUBLIC_ENDPOINT_PORT", tc.port)
+			heard := make(chan hello, 100)
+			ln, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{GetConfigForClient: func(h *tls.ClientHelloInfo) (*tls.Config, error) {
+				heard <- hello{h.ServerName, strings.Join(h.SupportedProtos, ",")}
+				return nil, errors.New("heard enough")
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ln.Close()
+			go func() {
+				for {
+					c, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func() { _ = c.(*tls.Conn).Handshake(); _ = c.Close() }()
+				}
+			}()
+			publicOptions = func(at string, o *publicclaim.Options) {
+				o.Address = ln.Addr().String()
+				if at == "qits-public" {
+					o.ServerName = old.name // else taken from Address
+				}
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			done := startPublicClaim(ctx, tc.cfg, fixedToken("t"), quiet)
+			t.Cleanup(func() {
+				cancel()
+				awaitPublicClaim(done, 10*time.Second, quiet)
+				publicOptions = func(string, *publicclaim.Options) {}
+			})
+			got := map[hello]bool{}
+			for end := time.After(700 * time.Millisecond); ; {
+				select {
+				case h := <-heard:
+					got[h] = true
+					continue
+				case <-end:
+				}
+				break
+			}
+			if len(got) != len(tc.want) {
+				t.Errorf("heard %v, want %v", got, tc.want)
+			}
+			for _, h := range tc.want {
+				if !got[h] {
+					t.Errorf("heard %v, not %v", got, h)
+				}
+			}
+		})
+	}
+}
+
+// The declarations and the code name the same paths.
+func TestTheDeclaredPathsAreTheClaimedOnes(t *testing.T) {
+	for file, want := range map[string]string{
+		".config/qits/public.yml":    "  - prefix: " + public.Prefix,
+		".config/qits/endpoints.yml": "  - https: " + public.Ping,
+	} {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var entries []string
+		for _, l := range strings.Split(string(raw), "\n") {
+			if strings.HasPrefix(l, "  - ") {
+				entries = append(entries, l)
+			}
+		}
+		if len(entries) != 1 || entries[0] != want {
+			t.Errorf("%s declares %q, want %q", file, entries, want)
+		}
 	}
 }
