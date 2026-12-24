@@ -113,7 +113,11 @@ type (
 )
 
 // branches answers every branch by name, each with its commit, how far it is ahead of
-// and behind the main branch, and whether it can be cleaned up.
+// and behind the main branch, and whether it can be cleaned up. One
+// for-each-ref lists the branches and one rev-list walk counts them all
+// (standings), so a listing starts the same few gits whatever its number of
+// branches. Without a main branch that points at a commit, and for a branch
+// that points at none, the counts are null; a walk that fails is a 500.
 func (a *api) branches(ctx context.Context, call apigen.ListRepositoryBranchesCall) (none apigen.ListRepositoryBranchesAnswer, _ error) {
 	const what = "list branches"
 	repo, err := a.repository(call.RepoID())
@@ -124,22 +128,39 @@ func (a *api) branches(ctx context.Context, call apigen.ListRepositoryBranchesCa
 	if err != nil {
 		return none, app.Fault(what, err)
 	}
-	out, err := repo.ForEachRef(ctx, "--format=%(refname)%00%(objectname)", "refs/heads/")
+	out, err := repo.ForEachRef(ctx, "--format=%(refname)%00%(objectname)%00%(objecttype)", "refs/heads/")
 	if err != nil {
 		return none, app.Fault(what, err)
 	}
-	type head struct{ name, sha string }
+	type head struct {
+		name, sha string
+		commit    bool
+	}
 	var heads []head
+	var tips []string
 	mainSHA := ""
 	for _, line := range strings.Split(string(out), "\n") {
-		ref, sha, ok := strings.Cut(line, "\x00")
-		name, isHead := strings.CutPrefix(ref, "refs/heads/")
-		if !ok || !isHead {
+		f := strings.Split(line, "\x00")
+		if len(f) != 3 {
 			continue
 		}
-		heads = append(heads, head{name, sha})
-		if name == main {
-			mainSHA = sha
+		name, isHead := strings.CutPrefix(f[0], "refs/heads/")
+		if !isHead {
+			continue
+		}
+		h := head{name: name, sha: f[1], commit: f[2] == "commit"}
+		heads = append(heads, h)
+		if h.commit {
+			tips = append(tips, h.sha)
+			if name == main {
+				mainSHA = h.sha
+			}
+		}
+	}
+	var counts map[string]standing
+	if mainSHA != "" {
+		if counts, err = standings(ctx, repo, mainSHA, tips); err != nil {
+			return none, app.Fault(what, err)
 		}
 	}
 	slices.SortFunc(heads, func(x, y head) int { return strings.Compare(x.name, y.name) })
@@ -148,15 +169,9 @@ func (a *api) branches(ctx context.Context, call apigen.ListRepositoryBranchesCa
 		b := branchInfo{Name: h.name, Sha: h.sha, CanCleanup: false, Parent: nil, Ahead: nil, Behind: nil}
 		if h.name != main {
 			b.Parent = &main
-			if mainSHA != "" {
-				ahead, behind, ok, err := aheadBehind(ctx, repo, mainSHA, h.sha)
-				if err != nil {
-					return none, app.Fault(what, err)
-				}
-				if ok {
-					b.Ahead, b.Behind = int32Ptr(ahead), int32Ptr(behind)
-					b.CanCleanup = ahead == 0 && a.cleanable(ctx, repo.ID, h.name)
-				}
+			if s, ok := counts[h.sha]; ok && h.commit {
+				b.Ahead, b.Behind = int32Ptr(s.ahead), int32Ptr(s.behind)
+				b.CanCleanup = s.ahead == 0 && a.cleanable(ctx, repo.ID, h.name)
 			}
 		}
 		answer.Branches = append(answer.Branches, b)
@@ -177,30 +192,6 @@ func (a *api) cleanable(ctx context.Context, repoID, branch string) bool {
 		a.d.Log.Warn("could not ask whether a branch can be cleaned up; it cannot", "repository", repoID, "branch", branch, "error", err)
 	}
 	return err == nil && ok
-}
-
-// aheadBehind counts the commits branch has that base has not (ahead) and
-// the other way round (behind). ok is false when git cannot compare them,
-// e.g. a branch that points at no commit.
-func aheadBehind(ctx context.Context, repo *gitrepo.Repo, base, branch string) (ahead, behind int, ok bool, err error) {
-	out, err := repo.Run(ctx, nil, "rev-list", "--left-right", "--count", base+"..."+branch, "--")
-	if err != nil {
-		var failed *gitrepo.Error
-		if errors.As(err, &failed) {
-			return 0, 0, false, nil
-		}
-		return 0, 0, false, err
-	}
-	f := strings.Fields(string(out))
-	if len(f) != 2 {
-		return 0, 0, false, nil
-	}
-	behind, err1 := strconv.Atoi(f[0])
-	ahead, err2 := strconv.Atoi(f[1])
-	if err1 != nil || err2 != nil {
-		return 0, 0, false, nil
-	}
-	return ahead, behind, true, nil
 }
 
 // --- the log ---

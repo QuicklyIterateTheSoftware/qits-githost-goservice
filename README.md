@@ -299,7 +299,7 @@ it; an unknown one is a 404 `no-such-rev`.
 
 | API | What it answers | Cap |
 |---|---|---|
-| `GET …/<id>/branches` | Every branch by name, with `sha` (its commit), `parent` (the main branch: the row's, else HEAD's; null for the main branch), `ahead`/`behind` against it, and `canCleanup`: qits-workspaces' `canCleanupBranch` rule, true when the branch is not the main branch, nothing is ahead of it and qits-workspaces lets it go (below). | |
+| `GET …/<id>/branches` | Every branch by name, with `sha` (its commit), `parent` (the main branch: the row's, else HEAD's; null for the main branch), `ahead`/`behind` against it, and `canCleanup`: qits-workspaces' `canCleanupBranch` rule, true when the branch is not the main branch, nothing is ahead of it and qits-workspaces lets it go (below). One `rev-list` walk counts every branch; a walk that fails is a 500. | |
 | `GET …/<id>/commits?branch=[&parent=][&limit=]` | `parent..branch`, newest first; without `parent`, against the main branch (the whole history for the main branch itself). | 1000 commits |
 | `GET …/<id>/commits/<commit>/changes[?parent=]` | The files changed against `parent`, else the first parent, else the empty tree; renames found. `total` counts every file. A gitlink carries `submodule` (`repositoryId`, `repositoryName`, `name`, `oldSha`, `newSha`, `detail`), as qits-projects' release request labels a fold's: the commit's `.gitmodules` names it, the project resolves the name, `repositoryName` is the resolved repository's own name (null when none is), and `detail` says why it cannot be expanded (the sentences of `…/submodule`, below). Every other file has `submodule: null`. | 2000 files |
 | `GET …/<id>/commits/<commit>/diff?path=[&parent=]` | One file's patch against the same base. Over the cap: no text. | 1 MiB |
@@ -520,7 +520,7 @@ subject come from the record, so a replay sends the very same events, which qits
 | `QITS_GITHOST_STORAGE_CLIENT` | Required. Default `<QITS_ENVIRONMENT or dev>-qits-projects-goservice`, the Go projects service's client (qits-3398). |
 | `QITS_GITHOST_DB_RETRY_DEADLINE` | How long a database call waits out a database that is not there yet (the Java githost's `qits.githost.db-retry-deadline`). Default `15s`; `15S` and `PT15S` work too. |
 | `QITS_GITHOST_REPACK_DEBOUNCE` | How long a repository goes without a push before it is repacked. Default `1m`. |
-| `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack is repacked (also at start). Default `6h`. |
+| `QITS_GITHOST_REPACK_INTERVAL` | How often every repository not yet one bitmapped pack with a commit-graph is repacked (also at start). Default `6h`. |
 | `QITS_GITHOST_CONTENT_READERS` | Roles also admitted to the id-addressed content reads. |
 | `QITS_GITHOST_PUBLIC_URL` | The clone URL's origin. Default `https://githost.qits.<QITS_DOMAIN>`; with neither, no clone URL. |
 | `QITS_GITHOST_BACKUP_ENABLED` | The backups, the sweep and the twin check. Default `true`. |
@@ -549,11 +549,13 @@ git gets one pack thread and bounded caches per request (`internal/transport`), 
 
 **Repositories are kept repacked** (`internal/maintenance`): every reachable object in one pack
 with a reachability bitmap, unreachable ones in a cruft pack (dropped after two weeks), refs
-packed. A clone of such a repository sends the pack as it is stored (`pack.allowPackReuse`,
+packed, and a commit-graph of every commit the refs reach, so a history walk reads the commits
+from it rather than parsing each commit object (qits-5180). A clone of such a repository sends the pack as it is stored (`pack.allowPackReuse`,
 `multi` from git 2.44 on) instead of counting and compressing every object, so its memory does
 not grow with the repository. A push marks its repository, which is repacked once no push has come
 for `QITS_GITHOST_REPACK_DEBOUNCE` (1m); every `QITS_GITHOST_REPACK_INTERVAL` (6h, and at start)
-every repository that is not one bitmapped pack yet is repacked. One repack runs at a time, with
+every repository that is not one bitmapped pack yet, or has commits but no commit-graph, is
+repacked. One repack runs at a time, with
 one thread and bounded caches, never inside a request.
 
 Measured on 2026-12-04, peak RSS, the Go process and its git processes apart. *Anon* is the

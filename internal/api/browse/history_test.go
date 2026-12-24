@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -202,6 +203,117 @@ func TestBranchesSayWhichCanBeCleanedUp(t *testing.T) {
 	l.err = errors.New("qits-workspaces is down")
 	if got := can(); got["merged"] != false {
 		t.Fatalf("a failed lookup: %v", got)
+	}
+}
+
+// The counts are git's own: each branch stands against main as
+// `rev-list --left-right --count main...branch` says, an unrelated history
+// included.
+func TestBranchCountsAreRevListsOwn(t *testing.T) {
+	f := start(t, nil)
+	h := f.history(t)
+	root := h.commit(nil, map[string][]byte{"README.md": text("one\n")}, nil, "feat(qits-1): root")
+	m1 := h.commit([]string{root}, map[string][]byte{"README.md": text("two\n")}, nil, "feat(qits-1): m1")
+	m2 := h.commit([]string{m1}, map[string][]byte{"README.md": text("three\n")}, nil, "feat(qits-1): m2")
+	a1 := h.commit([]string{m2}, map[string][]byte{"a": text("a\n")}, nil, "feat(qits-2): a1")
+	a2 := h.commit([]string{a1}, map[string][]byte{"a": text("aa\n")}, nil, "feat(qits-2): a2")
+	d1 := h.commit([]string{m1}, map[string][]byte{"d": text("d\n")}, nil, "feat(qits-3): d1")
+	u1 := h.commit(nil, map[string][]byte{"u": text("u\n")}, nil, "feat(qits-4): u1")
+	merge := h.commit([]string{d1, u1}, map[string][]byte{"e": text("e\n")}, nil, "feat(qits-3): merge")
+	u2 := h.commit([]string{u1}, map[string][]byte{"u": text("uu\n")}, nil, "feat(qits-4): u2")
+	h.ref("main", m2)
+	branches := map[string]string{"ahead": a2, "behind": root, "diverged": merge, "equal": m2, "unrelated": u2}
+	for name, sha := range branches {
+		h.ref(name, sha)
+	}
+
+	got := map[string]map[string]any{}
+	for _, b := range list(f.getJSON(t, api+h.repo.ID+"/branches", 200)["branches"]) {
+		got[b["name"].(string)] = b
+	}
+	for name, sha := range branches {
+		f := strings.Fields(h.git(nil, nil, "rev-list", "--left-right", "--count", m2+"..."+sha, "--"))
+		behind, _ := strconv.ParseFloat(f[0], 64)
+		ahead, _ := strconv.ParseFloat(f[1], 64)
+		if got[name]["ahead"] != ahead || got[name]["behind"] != behind {
+			t.Errorf("%s: ahead %v behind %v, rev-list says %v %v", name, got[name]["ahead"], got[name]["behind"], ahead, behind)
+		}
+	}
+	if b := got["unrelated"]; b["ahead"] != 2.0 || b["behind"] != 3.0 {
+		t.Errorf("unrelated: %v", b)
+	}
+	if b := got["diverged"]; b["ahead"] != 3.0 || b["behind"] != 1.0 {
+		t.Errorf("diverged: %v", b)
+	}
+}
+
+// countingGit is a git that writes a line to the returned file each time it
+// starts, then runs the real git; with failRevList, a rev-list fails.
+func countingGit(t *testing.T, failRevList bool) (git, calls string) {
+	t.Helper()
+	real, err := exec.LookPath("git")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	calls = filepath.Join(dir, "calls")
+	fail := ""
+	if failRevList {
+		fail = `for a; do [ "$a" = rev-list ] && { echo "rev-list refused" >&2; exit 1; }; done` + "\n"
+	}
+	git = filepath.Join(dir, "git")
+	script := "#!/bin/sh\necho \"$*\" >> '" + calls + "'\n" + fail + "exec '" + real + "' \"$@\"\n"
+	if err := os.WriteFile(git, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return git, calls
+}
+
+// One listing starts the same gits for 2 branches as for 50 (qits-5180):
+// one walk counts them all.
+func TestABranchListingStartsTheSameGitsForAnyNumberOfBranches(t *testing.T) {
+	f := start(t, nil)
+	h := f.history(t)
+	root := h.commit(nil, map[string][]byte{"README.md": text("one\n")}, nil, "feat(qits-1): root")
+	h.ref("main", root)
+	h.ref("b-0", h.commit([]string{root}, map[string][]byte{"b": text("0\n")}, nil, "feat(qits-2): 0"))
+	started := func() int {
+		git, calls := countingGit(t, false)
+		real := f.Deps.Repos.Git
+		f.Deps.Repos.Git = git
+		defer func() { f.Deps.Repos.Git = real }()
+		f.getJSON(t, api+h.repo.ID+"/branches", 200)
+		data, err := os.ReadFile(calls)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Count(string(data), "\n")
+	}
+	few := started()
+	for i := 1; i < 50; i++ {
+		h.ref("b-"+strconv.Itoa(i), h.commit([]string{root}, map[string][]byte{"b": text(strconv.Itoa(i) + "\n")}, nil, "feat(qits-2): b"))
+	}
+	if many := started(); many != few || few > 4 {
+		t.Fatalf("2 branches start %d gits, 51 start %d", few, many)
+	}
+	if n := len(list(f.getJSON(t, api+h.repo.ID+"/branches", 200)["branches"])); n != 51 {
+		t.Fatalf("%d branches", n)
+	}
+}
+
+// A walk that fails is a 500, never a branch with null counts.
+func TestAFailingWalkFailsTheBranchListing(t *testing.T) {
+	f := start(t, nil)
+	h := f.history(t)
+	root := h.commit(nil, map[string][]byte{"README.md": text("one\n")}, nil, "feat(qits-1): root")
+	h.ref("main", root)
+	h.ref("other", root)
+	git, _ := countingGit(t, true)
+	real := f.Deps.Repos.Git
+	f.Deps.Repos.Git = git
+	defer func() { f.Deps.Repos.Git = real }()
+	if res, body := f.get(t, api+h.repo.ID+"/branches"); res.StatusCode != 500 {
+		t.Fatalf("%d %s", res.StatusCode, body)
 	}
 }
 
@@ -716,7 +828,7 @@ func TestTheHistoryReadsFailLoudly(t *testing.T) {
 }
 
 // Objects missing from disk: the reads that need them are a 500, and a
-// branch git cannot count has null counts.
+// branch that points at no commit has null counts.
 func TestMissingObjectsFailTheHistoryReads(t *testing.T) {
 	f := start(t, nil)
 	h := f.history(t)
