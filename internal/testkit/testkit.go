@@ -293,7 +293,8 @@ func Start(t testing.TB, opts Options) *Env {
 		MaxNegotiation: 64 << 20,
 		PublicURL:      PublicURL,
 		// The service's defaults (config.Load).
-		TagGC: config.TagGC{KeepNewest: 5, MinAge: 24 * time.Hour},
+		TagGC:  config.TagGC{KeepNewest: 5, MinAge: 24 * time.Hour},
+		Backup: config.Backup{SignInLinger: time.Minute},
 	}
 	if opts.Config != nil {
 		opts.Config(&cfg)
