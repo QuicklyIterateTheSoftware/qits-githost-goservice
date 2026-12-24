@@ -288,7 +288,10 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": null
-          }
+          },
+          "publishes": [
+            "RepositoryDeleted"
+          ]
         },
         {
           "operationId": "deleteProjectRepository",

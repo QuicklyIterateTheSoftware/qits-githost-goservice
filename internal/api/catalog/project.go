@@ -211,7 +211,9 @@ func (a *api) slugFree(ctx context.Context, projectID, slug string) error {
 // confirm. It refuses, and deletes nothing, while something this host can
 // see still uses one of them: a remote sign-in terminal, or another
 // project's wrapper whose .gitmodules points at it. Repositories of other
-// projects are never touched.
+// projects are never touched. Each repository is announced as its own
+// delete announces it (remove, qits-5139), so a delete cut short has
+// announced what it deleted, and the next one announces the rest.
 func (a *api) deleteAll(ctx context.Context, call apigen.DeleteProjectRepositoriesCall) (none apigen.DeleteProjectRepositoriesAnswer, _ error) {
 	p, err := a.project(ctx, call.Project())
 	if err != nil {
@@ -243,14 +245,11 @@ func (a *api) deleteAll(ctx context.Context, call apigen.DeleteProjectRepositori
 	slices.SortStableFunc(rows, func(x, y repositories.Repository) int { return rank(x) - rank(y) })
 	out := deletedResponse{Repositories: []*string{}}
 	for _, rep := range rows {
-		if _, err := a.d.Repos.Delete(rep.ID); err != nil {
-			return none, app.Fault("delete a bare repository", err)
+		if err := ctx.Err(); err != nil {
+			return none, app.Fault("delete a project's repositories", err)
 		}
-		if err := a.d.Names.Purge(ctx, rep.ID); err != nil {
-			return none, app.Fault("forget a repository's names", err)
-		}
-		if err := a.rows.Delete(ctx, rep.ID); err != nil && !errors.Is(err, repositories.ErrNotFound) {
-			return none, app.Fault("delete a repository row", err)
+		if err := a.remove(ctx, rep); err != nil {
+			return none, err
 		}
 		out.Repositories = append(out.Repositories, rep.Name)
 	}

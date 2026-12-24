@@ -2,11 +2,16 @@ package catalog_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
+	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
+	"qits.wohlben.eu/qits-githost-goservice/internal/app"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/testkit"
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
@@ -202,5 +207,158 @@ func TestAProjectDeleteFails(t *testing.T) {
 	// A delete cut short is finished by the next one.
 	if got := decode[deleted](t, k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)); len(got.Repositories) != 2 {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// deletedEvents takes the RepositoryDeleted payloads published since the last
+// Take, by repository id, and the ids in their order.
+func (k *kit) deletedEvents(t *testing.T) (map[string]map[string]any, []string) {
+	t.Helper()
+	byID, order := map[string]map[string]any{}, []string{}
+	for _, e := range k.env.Bus.Take() {
+		if e.Name != catalog.DeletedEvent {
+			t.Fatalf("published %s", e.Name)
+		}
+		raw, err := json.Marshal(e.Payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var p map[string]any
+		if err := json.Unmarshal(raw, &p); err != nil {
+			t.Fatal(err)
+		}
+		id, _ := p["repositoryId"].(string)
+		if at, _ := p["deletedAt"].(string); !strings.HasSuffix(at, "Z") {
+			t.Fatalf("deletedAt of %s: %q", id, at)
+		}
+		delete(p, "deletedAt")
+		byID[id], order = p, append(order, id)
+	}
+	return byID, order
+}
+
+// A project's delete announces each repository, an archived one, one without
+// a bare and the wrapper (last) among them, with the fields a repository's
+// own delete gives (qits-5139). A project with none left announces nothing.
+func TestAProjectsDeleteAnnouncesEachRepository(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	fill := func() {
+		k.bare(t, "a1", map[string]string{"x": "x\n"})
+		k.row(t, "a1", "archived_qits-old-service", ptr("SERVICE"))
+		k.markArchived(t, "a1")
+		k.row(t, "b1", "qits-bare-less", ptr("SERVICE"))
+	}
+	fill()
+	k.env.Bus.Take()
+	k.call(t, "DELETE", repoBase+"a1", k.admin, "", http.StatusOK)
+	k.call(t, "DELETE", repoBase+"b1", k.admin, "", http.StatusOK)
+	alone, _ := k.deletedEvents(t)
+	if len(alone) != 2 {
+		t.Fatalf("deleted alone: %v", alone)
+	}
+
+	fill()
+	k.env.Bus.Take()
+	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)
+	got, order := k.deletedEvents(t)
+	want := map[string]map[string]any{
+		"a1": alone["a1"], "b1": alone["b1"],
+		ciID:      {"projectId": slug, "repositoryId": ciID, "name": "qits-ci-service"},
+		wrapperID: {"projectId": slug, "repositoryId": wrapperID, "name": "qits-qits"},
+	}
+	if !reflect.DeepEqual(got, want) || len(order) != 4 || order[3] != wrapperID {
+		t.Fatalf("got  %v (%v)\nwant %v", got, order, want)
+	}
+
+	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)
+	if _, order := k.deletedEvents(t); len(order) != 0 {
+		t.Fatalf("an empty project announced %v", order)
+	}
+}
+
+// rowDelete is the database with on in place of each delete of a repository
+// row; run is the delete itself.
+type rowDelete struct {
+	app.DB
+	on func(ctx context.Context, id string, run func() (pgconn.CommandTag, error)) (pgconn.CommandTag, error)
+}
+
+func (d *rowDelete) Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
+	run := func() (pgconn.CommandTag, error) { return d.DB.Exec(ctx, sql, args...) }
+	if !strings.Contains(sql, "name: DeleteRepository ") {
+		return run()
+	}
+	return d.on(ctx, args[0].(string), run)
+}
+
+// A project's delete that breaks off has announced what it deleted and
+// nothing else, and the next one announces the rest: each repository once.
+func TestAProjectDeleteCutShortAnnouncesOnce(t *testing.T) {
+	const all = `{"confirm":"qits"}`
+	for name, cut := range map[string]func(t *testing.T, k *kit){
+		"the database fails": func(t *testing.T, k *kit) {
+			k.db.DB = &rowDelete{k.db.DB, func(_ context.Context, id string, run func() (pgconn.CommandTag, error)) (pgconn.CommandTag, error) {
+				if id == wrapperID {
+					return pgconn.CommandTag{}, errDown
+				}
+				return run()
+			}}
+			k.call(t, "DELETE", allOf(project), k.admin, all, http.StatusInternalServerError)
+		},
+		// The caller leaves after the row went and before the database's
+		// answer is read.
+		"the caller leaves": func(t *testing.T, k *kit) {
+			logs := k.callLeaving(t, "DELETE", allOf(project), all, func(leave func()) {
+				k.env.Bus.Take()
+				k.db.DB = &rowDelete{k.db.DB, func(ctx context.Context, _ string, run func() (pgconn.CommandTag, error)) (pgconn.CommandTag, error) {
+					tag, err := run()
+					leave()
+					if ctx.Err() != nil {
+						return pgconn.CommandTag{}, ctx.Err()
+					}
+					return tag, err
+				}}
+			})
+			wantDebug(t, logs, "delete a project's repositories failed")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			k := start(t, options{})
+			k.fixture(t)
+			k.env.Bus.Take()
+			db := k.db.DB
+			cut(t, k)
+			k.db.DB = db
+			if _, order := k.deletedEvents(t); !slices.Equal(order, []string{ciID}) {
+				t.Fatalf("cut short, announced %v", order)
+			}
+			if _, err := k.rows().Get(context.Background(), wrapperID); err != nil {
+				t.Fatalf("the wrapper's row: %v", err)
+			}
+			k.call(t, "DELETE", allOf(project), k.admin, all, http.StatusOK)
+			if _, order := k.deletedEvents(t); !slices.Equal(order, []string{wrapperID}) {
+				t.Fatalf("the next delete announced %v", order)
+			}
+		})
+	}
+}
+
+// Of two deletes at the same time only the one that takes the row announces.
+func TestTwoDeletesAnnounceOnce(t *testing.T) {
+	k := start(t, options{})
+	k.fixture(t)
+	k.env.Bus.Take()
+	db, first := k.db.DB, true
+	k.db.DB = &rowDelete{db, func(_ context.Context, _ string, run func() (pgconn.CommandTag, error)) (pgconn.CommandTag, error) {
+		if first {
+			first = false
+			k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)
+		}
+		return run()
+	}}
+	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusOK)
+	if _, order := k.deletedEvents(t); !slices.Equal(order, []string{ciID, wrapperID}) {
+		t.Fatalf("announced %v", order)
 	}
 }
