@@ -2,6 +2,7 @@ package refs_test
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,17 +21,37 @@ func (f *fixture) corruptRefs(id string) {
 	}
 }
 
-// readOnly makes a directory of repository id read-only until the test ends.
+// readOnly makes a directory of repository id, and every directory below it,
+// read-only until the test ends. Git writes into an existing objects/xx
+// without touching objects, so the top directory alone is not enough.
 func (f *fixture) readOnly(id, dir string) {
 	f.t.Helper()
 	path := filepath.Join(f.Deps.Repos.Path(id), dir)
 	if err := os.MkdirAll(path, 0o755); err != nil {
 		f.t.Fatal(err)
 	}
-	if err := os.Chmod(path, 0o555); err != nil {
+	err := filepath.WalkDir(path, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || !d.IsDir() {
+			return err
+		}
+		f.t.Cleanup(func() { _ = os.Chmod(p, 0o755) })
+		return os.Chmod(p, 0o555)
+	})
+	if err != nil {
 		f.t.Fatal(err)
 	}
-	f.t.Cleanup(func() { _ = os.Chmod(path, 0o755) })
+}
+
+// fanOut creates every objects/xx directory of repository id, so whether a
+// write is refused never depends on the object id.
+func (f *fixture) fanOut(id string) {
+	f.t.Helper()
+	for i := range 256 {
+		path := filepath.Join(f.Deps.Repos.Path(id), "objects", fmt.Sprintf("%02x", i))
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			f.t.Fatal(err)
+		}
+	}
 }
 
 // rawObject writes an object into repository id unchecked.
@@ -168,6 +189,7 @@ func TestUnreadableRefsAreA500(t *testing.T) {
 func TestAReadOnlyRepositoryIsA500(t *testing.T) {
 	f := start(t)
 	repo := f.seed()
+	f.fanOut(repo)
 	f.readOnly(repo, "objects")
 	body := f.onTip(repo, commitBody("refs/heads/release/1", "test(qits-1): x"))
 	body["files"] = map[string]any{"a": "x"}
