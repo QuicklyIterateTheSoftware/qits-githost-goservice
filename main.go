@@ -16,7 +16,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"sync"
 	"syscall"
 	"time"
 
@@ -34,7 +33,6 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/ingress"
 	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
-	"qits.wohlben.eu/qits-githost-goservice/internal/public"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
 	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
@@ -44,11 +42,9 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/db"
 	"qits.wohlben.eu/qits-integrations-golib/health"
 	"qits.wohlben.eu/qits-integrations-golib/httpx"
-	"qits.wohlben.eu/qits-integrations-golib/publicclaim"
 	"qits.wohlben.eu/qits-integrations-golib/telemetry"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
-	"qits.wohlben.eu/qits-integrations-golib/trust"
 )
 
 func main() { os.Exit(start(os.Args, os.Stdin, os.Stderr)) }
@@ -260,16 +256,7 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if listening != nil {
 		listening(plain.Addr(), secure)
 	}
-	// The registrations at the two public hosts (qits-3758, qits-5008), beside
-	// the service's own server and never in its way. They release and drain
-	// when ctx ends, alongside the server's own drain, or when the server
-	// fails.
-	claimCtx, stopClaim := context.WithCancel(ctx)
-	claimed := startPublicClaim(claimCtx, cfg, tokens, log)
-	err = tlsserve.Serve(ctx, handler, opts)
-	stopClaim()
-	awaitPublicClaim(claimed, publicClaimWait, log)
-	return err
+	return tlsserve.Serve(ctx, handler, opts)
 }
 
 // checkStorage refuses the start when the database has repository rows and
@@ -309,91 +296,6 @@ func checkStorage(ctx context.Context, rows *repositories.Rows, repos *gitrepo.S
 	}
 	log.Error("not starting: no repository of the database can be opened in the storage", attrs...)
 	return err
-}
-
-// publicClaimWait bounds the wait for both registrations' release and drain on
-// shutdown: publicclaim's ReleaseGrace (1 s) and DrainTimeout (20 s), and
-// some slack. The task's stop grace period (deployments.yml, default 30 s)
-// is longer.
-var publicClaimWait = 25 * time.Second
-
-// publicMaxStreams caps the requests served at once for the public ingress,
-// as many as it forwards to one application. Each can hold 256 KiB of unread
-// body, in the memory that git needs (deployments.yml, memory).
-const publicMaxStreams = 32
-
-// publicOptions changes the options of a public registration; tests point it
-// at their own servers.
-var publicOptions = func(string, *publicclaim.Options) {}
-
-// startPublicClaim registers public.Handler with the workload certificate at
-// both public hosts until ctx ends: public.Prefix at qits-public (qits-3758)
-// and public.Ping at the public ingress (qits-5008). Each has its switch
-// (QITS_PUBLIC_CLAIM_ENABLED, QITS_PUBLIC_INGRESS_ENABLED) and needs its
-// address (QITS_DOMAIN; the deployer's QITS_PUBLIC_ENDPOINT_HOST). With
-// neither it returns nil. They share only the certificate, and a failure only
-// logs: the git host serves without them. The channel closes when both have
-// released and drained.
-func startPublicClaim(ctx context.Context, cfg config.Config, tokens trust.TokenSource, log *slog.Logger) <-chan struct{} {
-	type registration struct {
-		at    string
-		serve func(context.Context, publicclaim.Options) error
-		opts  publicclaim.Options
-	}
-	var all []registration
-	switch {
-	case !cfg.PublicClaim:
-		log.Info("the public claim is off (QITS_PUBLIC_CLAIM_ENABLED=false)")
-	case publicclaim.DefaultAddress() == "":
-		log.Info("no public claim: no public address (QITS_DOMAIN)")
-	default:
-		all = append(all, registration{"qits-public", publicclaim.Serve,
-			publicclaim.Options{Prefixes: []string{public.Prefix}}})
-	}
-	switch {
-	case !cfg.PublicIngress:
-		log.Info("the registration at the public ingress is off (QITS_PUBLIC_INGRESS_ENABLED=false)")
-	case os.Getenv(publicclaim.EnvEndpointHost) == "":
-		log.Info("no registration at the public ingress: the deployer named no public host", "variable", publicclaim.EnvEndpointHost)
-	default:
-		all = append(all, registration{"public-ingress", publicclaim.ServeIngress,
-			publicclaim.Options{Prefixes: []string{public.Ping}, MaxStreams: publicMaxStreams}})
-	}
-	if len(all) == 0 {
-		return nil
-	}
-	workload := &trust.Workload{URL: trust.WorkloadURL(), Tokens: tokens}
-	go workload.Run(ctx)
-	var running sync.WaitGroup
-	for _, r := range all {
-		r.opts.Handler, r.opts.Workload, r.opts.Log = public.Handler(), workload, log
-		publicOptions(r.at, &r.opts)
-		running.Go(func() {
-			if err := r.serve(ctx, r.opts); err != nil {
-				log.Error("a public registration did not start; the git host serves without it", "at", r.at, "error", err)
-			}
-		})
-	}
-	done := make(chan struct{})
-	go func() {
-		running.Wait()
-		close(done)
-	}()
-	return done
-}
-
-// awaitPublicClaim waits for the registrations to release and drain, at most wait.
-func awaitPublicClaim(done <-chan struct{}, wait time.Duration, log *slog.Logger) {
-	if done == nil {
-		return
-	}
-	t := time.NewTimer(wait)
-	defer t.Stop()
-	select {
-	case <-done:
-	case <-t.C:
-		log.Warn("the public registrations did not drain in time", "waited", wait)
-	}
 }
 
 // certificateFromEnv holds the certificate in memory (qits-3258): the one

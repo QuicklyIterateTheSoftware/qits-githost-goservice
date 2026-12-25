@@ -83,14 +83,6 @@ type Config struct {
 	// (QITS_GITHOST_EGRESS_URL, default http://<QITS_ENVIRONMENT>-qits-egress-goservice:8081
 	// when QITS_ENVIRONMENT is non-empty, else "").
 	EgressURL string
-	// PublicClaim turns the claim of /githost/public on qits-public on
-	// (qits-3758; QITS_PUBLIC_CLAIM_ENABLED, default true). It runs only
-	// where there is a public address too, which QITS_DOMAIN names.
-	PublicClaim bool
-	// PublicIngress turns the registration at the public ingress on
-	// (qits-5008; QITS_PUBLIC_INGRESS_ENABLED, default true). It runs only
-	// when the deployer names the public host.
-	PublicIngress bool
 }
 
 // TagGC configures the collection of release tags (qits-projects'
@@ -215,12 +207,6 @@ func Load() (Config, error) {
 		return c, err
 	}
 	if c.Ingress.CORS, err = boolean("QITS_INGRESS_CORS_ENABLED", true); err != nil {
-		return c, err
-	}
-	if c.PublicClaim, err = boolean("QITS_PUBLIC_CLAIM_ENABLED", true); err != nil {
-		return c, err
-	}
-	if c.PublicIngress, err = boolean("QITS_PUBLIC_INGRESS_ENABLED", true); err != nil {
 		return c, err
 	}
 	domain := os.Getenv("QITS_DOMAIN")

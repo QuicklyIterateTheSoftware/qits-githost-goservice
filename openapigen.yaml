@@ -14,7 +14,5 @@ exceptions:
     reason: the OpenAPI document
   - route: GET /q/health/started
     reason: a health probe
-  - route: GET /githost/public/ping
-    reason: the ping of the public side, a handler of its own under the claimed prefix
   - route: "GET /githost/api/repositories/{repoId}/remote-login"
     reason: the websocket of the sign-in terminal, which the document leaves out

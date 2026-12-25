@@ -100,9 +100,6 @@ func environment(t *testing.T) (*testkit.Idp, *otlp) {
 		"QITS_HTTP_ADDR":                  "127.0.0.1:0",
 		"QITS_GITHOST_GIT":                "git",
 		"QITS_EVENTSTREAM_ENABLED":        "false",
-		// No public registration: publicclaim_test.go turns them on.
-		"QITS_PUBLIC_CLAIM_ENABLED":   "false",
-		"QITS_PUBLIC_INGRESS_ENABLED": "false",
 	} {
 		t.Setenv(k, v)
 	}
