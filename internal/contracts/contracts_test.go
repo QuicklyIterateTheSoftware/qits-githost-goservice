@@ -239,6 +239,7 @@ func ownPacts(t *testing.T) []contracts.ConsumerPact {
 		deploymentsPact(t),
 		// The certificate held in memory (qits-3258).
 		contracts.CertificatesPact(t, certificatesgoldenmasters.FS, contracts.CertificatesCalls{Fetch: tlscert.PactFetch}),
+		certificateEventsPact(t),
 	}
 }
 
