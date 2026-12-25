@@ -618,7 +618,9 @@ only declares them (`.config/qits/release.yml`, `contracts:`) and calls the libr
   rollback version (`qits artifacts fetch deployed-pacts`, so a local run needs the signed-in
   `qits` CLI, or `QITS_DEPLOYED_PACTS_DIR`). No pact is pinned here.
 - **The golden masters.** `golden-masters/` is the Java githost's set. `TestGoldenMasters` replays
-  every recorded interaction against this service. The release publishes it, when it changed, as
+  every recorded interaction against this service, with the payload of each event it publishes
+  (`<state>/<operationId>.<Event>.json`). An archive and an unarchive that change something are
+  scenarios (`golden` in `internal/contracts`, `golden-masters/events/`). The release publishes it, when it changed, as
   application `qits-githost` (`eu.wohlben.qits:qits-githost-golden-masters`,
   `@qits/githost-golden-masters`), the Java githost's names: this service serves the `githost`
   host, and qits-ci accepts `qits-<host>` as the contracts application (qits-3299). It is also

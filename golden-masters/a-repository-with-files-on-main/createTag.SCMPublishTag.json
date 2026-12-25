@@ -1,0 +1,13 @@
+{
+  "annotated": true,
+  "message": "release 2026.101.120000\n",
+  "projectId": "slug-00000000-0000-4000-8000-000000000001",
+  "receivedAt": "2026-01-01T00:00:00Z",
+  "repoId": "00000000-0000-4000-8000-000000000002",
+  "repoName": "contract-service",
+  "sha": "0000000000000000000000000000000000000002",
+  "tagName": "2026.101.120000",
+  "taggerEmail": "qits-projects@qits.internal",
+  "taggerName": "qits-projects",
+  "targetSha": "0000000000000000000000000000000000000001"
+}

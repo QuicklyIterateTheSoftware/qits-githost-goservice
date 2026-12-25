@@ -10,7 +10,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/pact-foundation/pact-go/v2/models"
@@ -31,7 +34,6 @@ import (
 	idpgoldenmasters "qits.wohlben.eu/qits-idp-golden-masters"
 	"qits.wohlben.eu/qits-integrations-golib/auth"
 	"qits.wohlben.eu/qits-integrations-golib/contracts"
-	"qits.wohlben.eu/qits-integrations-golib/publishes"
 	"qits.wohlben.eu/qits-integrations-golib/tlscert"
 	releasegoldenmasters "qits.wohlben.eu/qits-release-golden-masters"
 )
@@ -45,10 +47,29 @@ func TestMain(m *testing.M) {
 // every role a consumer's call may need.
 func start(t *testing.T) (*testkit.Env, *states, func(*http.Request)) {
 	// The states have no open release request, so a consumer's rename goes through.
-	releases := testkit.NewReleases(t)
-	env := testkit.Start(t, testkit.Options{Routes: api.Routes, Config: func(c *config.Config) { c.ReleaseURL = releases.URL }})
+	releases, peers := testkit.NewReleases(t), archivePeers(t)
+	env := testkit.Start(t, testkit.Options{Routes: api.Routes, Config: func(c *config.Config) {
+		c.ReleaseURL, c.DeploymentsURL, c.MaintenanceURL = releases.URL, peers, peers
+	}})
 	bearer := env.Idp.Mint(t, []string{"qits:admin", "qits:system", "clients/" + testkit.StorageClient}, nil)
 	return env, &states{t: t, env: env}, func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+bearer) }
+}
+
+// archivePeers is a qits-deployments and a qits-maintenance to which nothing
+// stands in the way of an archive: no deployment and no dependent.
+func archivePeers(t *testing.T) string {
+	mux := http.NewServeMux()
+	answer := func(pattern, body string) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body))
+		})
+	}
+	answer("GET /deployments/api/repositories/{name}/active", `{"active":false,"applications":[],"pendingRequests":[]}`)
+	answer("GET /maintenance/api/repositories/{name}/archive-blockers", `{"blocked":false,"blockers":[]}`)
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // TestConsumerPacts verifies the pacts the consumers PUBLISHED for the
@@ -66,7 +87,7 @@ func TestConsumerPacts(t *testing.T) {
 			return models.ProviderStateResponse(setup()), nil
 		}
 	}
-	contracts.Verify(t, contracts.Options{Request: provider.VerifyRequest{
+	contracts.Verify(t, contracts.Options{Golden: golden(env, s, prepare), Request: provider.VerifyRequest{
 		ProviderBaseURL: env.URL,
 		StateHandlers:   handlers,
 		RequestFilter: func(next http.Handler) http.Handler {
@@ -80,17 +101,66 @@ func TestConsumerPacts(t *testing.T) {
 
 // TestGoldenMasters keeps golden-masters/ current: the set the Java githost
 // published, which the consumers write their pacts against, with the events
-// each operation publishes (qits-3411), as the fake bus hears them.
+// each operation publishes (qits-3411) and their payloads (qits-5244).
 func TestGoldenMasters(t *testing.T) {
-	env, s, prepare := start(t)
-	recorder := &publishes.Recorder{}
-	env.Bus.Observe = recorder.Observe
-	contracts.CheckGoldenMasters(t, contracts.GoldenOptions{
-		BaseURL:   env.URL,
-		Prepare:   prepare,
-		Publishes: recorder,
-		Setup:     s.setUp,
-	})
+	contracts.CheckGoldenMasters(t, golden(start(t)))
+}
+
+// golden is how the golden masters are replayed, for TestGoldenMasters and for
+// a consumer's pact of an event (TestConsumerPacts).
+func golden(env *testkit.Env, s *states, prepare func(*http.Request)) contracts.GoldenOptions {
+	return contracts.GoldenOptions{
+		BaseURL: env.URL,
+		Prepare: prepare,
+		Setup:   s.setUp,
+		PublishedEvents: func() []contracts.PublishedEvent {
+			var out []contracts.PublishedEvent
+			for _, e := range env.Bus.Take() {
+				out = append(out, contracts.PublishedEvent{Name: e.Name, Payload: e.Payload})
+			}
+			return out
+		},
+		// The recorded archive and unarchive ask for what the repository already
+		// is, and publish nothing.
+		Scenarios: []contracts.EventScenario{
+			{Name: "a-repository-is-archived", Run: s.publishing(prepare, "activeRepositoryId", "archive", archive.ArchivedEvent, archive.RenamedEvent)},
+			{Name: "a-repository-is-unarchived", Run: s.publishing(prepare, "archivedRepositoryId", "unarchive", archive.UnarchivedEvent, archive.RenamedEvent)},
+		},
+	}
+}
+
+// publishing is a scenario that sends action to the repository which the state
+// "an archived repository and an active one" names by param, and fails unless
+// that publishes events.
+func (s *states) publishing(prepare func(*http.Request), param, action string, events ...string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		id := s.setUp(s.t, "an archived repository and an active one")[param].(string)
+		s.env.Bus.Take() // what the set-up published
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.env.URL+"/githost/api/repositories/"+id+"/"+action, nil)
+		if err != nil {
+			return err
+		}
+		prepare(req)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			return err
+		}
+		defer res.Body.Close()
+		body, err := io.ReadAll(res.Body)
+		if err != nil {
+			return err
+		}
+		if res.StatusCode != http.StatusOK {
+			return fmt.Errorf("%s answered %d: %s", action, res.StatusCode, body)
+		}
+		published := s.env.Bus.Names()
+		for _, e := range events {
+			if !slices.Contains(published, e) {
+				return fmt.Errorf("%s published %v, not %s", action, published, e)
+			}
+		}
+		return nil
+	}
 }
 
 // setUp empties the host and brings it into one state of the golden masters.

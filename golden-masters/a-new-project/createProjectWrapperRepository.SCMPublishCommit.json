@@ -1,0 +1,15 @@
+{
+  "authorEmail": "qits@local",
+  "authorName": "qits",
+  "authoredAt": "2026-01-01T00:00:00Z",
+  "branch": "main",
+  "committedAt": "2026-01-01T00:00:00Z",
+  "message": "chore(platform): initialize the project template skeleton\n",
+  "oldSha": "0000000000000000000000000000000000000001",
+  "parents": [],
+  "projectId": "00000000-0000-4000-8000-000000000001",
+  "receivedAt": "2026-01-01T00:00:00Z",
+  "repoId": "00000000-0000-4000-8000-000000000002",
+  "repoName": "contract-contract",
+  "sha": "0000000000000000000000000000000000000002"
+}

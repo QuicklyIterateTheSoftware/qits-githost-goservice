@@ -220,8 +220,7 @@ type Bus struct {
 	Fail error
 	// Observe, when set, hears the name of every event the service asks to
 	// publish, first and even when Fail is set: the name as the service gives
-	// it, without the bus's NamePrefix, as Java's event.name(). The golden
-	// masters record each request's publishes with it (qits-3411).
+	// it, without the bus's NamePrefix, as Java's event.name().
 	Observe publishes.Observer
 }
 
@@ -250,6 +249,17 @@ func (b *Bus) Take() []eventstream.Event {
 	defer b.mu.Unlock()
 	out := b.Events
 	b.Events, b.Causes = nil, nil
+	return out
+}
+
+// Names returns the names of the recorded events, in order, and keeps them.
+func (b *Bus) Names() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, len(b.Events))
+	for i, e := range b.Events {
+		out[i] = e.Name
+	}
 	return out
 }
 

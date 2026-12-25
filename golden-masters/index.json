@@ -2,6 +2,7 @@
   "formatVersion": 1,
   "provider": "qits-githost",
   "publishesRecorded": true,
+  "payloadsRecorded": true,
   "states": [
     {
       "name": "a named repository counted at an older commit",
@@ -113,6 +114,27 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-new-project/createProjectWrapperRepository.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.projectId",
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         }
       ]
@@ -272,6 +294,45 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-project-with-a-wrapper-repository/createProjectRepository.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.sha"
+                ]
+              }
+            },
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-project-with-a-wrapper-repository/createProjectRepository.SCMPublishCommit.2.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.parents[*]",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -291,6 +352,47 @@
           },
           "publishes": [
             "RepositoryDeleted"
+          ],
+          "events": [
+            {
+              "name": "RepositoryDeleted",
+              "file": "a-project-with-a-wrapper-repository/deleteProjectRepositories.RepositoryDeleted.json",
+              "frozen": {
+                "ids": [
+                  "$.repositoryId"
+                ],
+                "instants": [
+                  "$.deletedAt"
+                ],
+                "strings": []
+              }
+            },
+            {
+              "name": "RepositoryDeleted",
+              "file": "a-project-with-a-wrapper-repository/deleteProjectRepositories.RepositoryDeleted.2.json",
+              "frozen": {
+                "ids": [
+                  "$.repositoryId"
+                ],
+                "instants": [
+                  "$.deletedAt"
+                ],
+                "strings": []
+              }
+            },
+            {
+              "name": "RepositoryDeleted",
+              "file": "a-project-with-a-wrapper-repository/deleteProjectRepositories.RepositoryDeleted.3.json",
+              "frozen": {
+                "ids": [
+                  "$.repositoryId"
+                ],
+                "instants": [
+                  "$.deletedAt"
+                ],
+                "strings": []
+              }
+            }
           ]
         },
         {
@@ -307,6 +409,21 @@
           },
           "publishes": [
             "RepositoryDeleted"
+          ],
+          "events": [
+            {
+              "name": "RepositoryDeleted",
+              "file": "a-project-with-a-wrapper-repository/deleteProjectRepository.RepositoryDeleted.json",
+              "frozen": {
+                "ids": [
+                  "$.repositoryId"
+                ],
+                "instants": [
+                  "$.deletedAt"
+                ],
+                "strings": []
+              }
+            }
           ]
         },
         {
@@ -339,6 +456,26 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-project-with-a-wrapper-repository/ensureAgentConfigRepository.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -403,6 +540,40 @@
           "publishes": [
             "RepositoryRenamed",
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "RepositoryRenamed",
+              "file": "a-project-with-a-wrapper-repository/renameProjectRepository.RepositoryRenamed.json",
+              "frozen": {
+                "ids": [
+                  "$.repositoryId"
+                ],
+                "instants": [
+                  "$.renamedAt"
+                ],
+                "strings": []
+              }
+            },
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-project-with-a-wrapper-repository/renameProjectRepository.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.parents[*]",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -455,6 +626,21 @@
           },
           "publishes": [
             "RepositoryDeleted"
+          ],
+          "events": [
+            {
+              "name": "RepositoryDeleted",
+              "file": "a-project-with-a-wrapper-repository-asked-for-by-its-slug/deleteProjectRepository.RepositoryDeleted.json",
+              "frozen": {
+                "ids": [
+                  "$.repositoryId"
+                ],
+                "instants": [
+                  "$.deletedAt"
+                ],
+                "strings": []
+              }
+            }
           ]
         },
         {
@@ -1589,6 +1775,23 @@
           },
           "publishes": [
             "SCMDeleteBranch"
+          ],
+          "events": [
+            {
+              "name": "SCMDeleteBranch",
+              "file": "a-repository-with-a-branch-a-person-may-delete/deleteRepositoryBranch.SCMDeleteBranch.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.sha"
+                ]
+              }
+            }
           ]
         }
       ]
@@ -1879,6 +2082,28 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-repository-with-a-branch-to-fold/mergeBranches.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.parents[*]",
+                  "$.projectId",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         }
       ]
@@ -1934,6 +2159,27 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-repository-with-a-branch-to-fold-asked-for-by-its-name/mergeBranches.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.parents[*]",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         }
       ]
@@ -2044,6 +2290,24 @@
           },
           "publishes": [
             "SCMDeleteBranch"
+          ],
+          "events": [
+            {
+              "name": "SCMDeleteBranch",
+              "file": "a-repository-with-a-side-branch/deleteBranch.SCMDeleteBranch.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.projectId",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -2110,6 +2374,23 @@
           },
           "publishes": [
             "SCMDeleteBranch"
+          ],
+          "events": [
+            {
+              "name": "SCMDeleteBranch",
+              "file": "a-repository-with-a-side-branch-asked-for-by-its-name/deleteBranch.SCMDeleteBranch.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -2375,6 +2656,28 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-repository-with-files-on-main/commitFiles.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.parents[*]",
+                  "$.projectId",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -2406,6 +2709,25 @@
           },
           "publishes": [
             "SCMPublishTag"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishTag",
+              "file": "a-repository-with-files-on-main/createTag.SCMPublishTag.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.projectId",
+                  "$.sha",
+                  "$.targetSha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -2611,6 +2933,27 @@
           },
           "publishes": [
             "SCMPublishCommit"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishCommit",
+              "file": "a-repository-with-files-on-main-asked-for-by-its-name/commitFiles.SCMPublishCommit.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.authoredAt",
+                  "$.committedAt",
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.oldSha",
+                  "$.parents[*]",
+                  "$.sha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -2645,6 +2988,24 @@
           },
           "publishes": [
             "SCMPublishTag"
+          ],
+          "events": [
+            {
+              "name": "SCMPublishTag",
+              "file": "a-repository-with-files-on-main-asked-for-by-its-name/createTag.SCMPublishTag.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.sha",
+                  "$.targetSha"
+                ]
+              }
+            }
           ]
         },
         {
@@ -3881,6 +4242,70 @@
             "instants": [],
             "strings": [],
             "listFilteredTo": "$.repositories"
+          }
+        }
+      ]
+    }
+  ],
+  "scenarios": [
+    {
+      "name": "a-repository-is-archived",
+      "events": [
+        {
+          "name": "RepositoryArchived",
+          "file": "events/a-repository-is-archived.RepositoryArchived.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.archivedAt"
+            ],
+            "strings": []
+          }
+        },
+        {
+          "name": "RepositoryRenamed",
+          "file": "events/a-repository-is-archived.RepositoryRenamed.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.renamedAt"
+            ],
+            "strings": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a-repository-is-unarchived",
+      "events": [
+        {
+          "name": "RepositoryRenamed",
+          "file": "events/a-repository-is-unarchived.RepositoryRenamed.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.renamedAt"
+            ],
+            "strings": []
+          }
+        },
+        {
+          "name": "RepositoryUnarchived",
+          "file": "events/a-repository-is-unarchived.RepositoryUnarchived.json",
+          "frozen": {
+            "ids": [
+              "$.repositoryId"
+            ],
+            "instants": [
+              "$.unarchivedAt"
+            ],
+            "strings": []
           }
         }
       ]

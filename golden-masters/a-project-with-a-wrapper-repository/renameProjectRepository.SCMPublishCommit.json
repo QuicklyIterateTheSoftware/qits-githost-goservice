@@ -1,0 +1,17 @@
+{
+  "authorEmail": "qits@local",
+  "authorName": "qits",
+  "authoredAt": "2026-01-01T00:00:00Z",
+  "branch": "main",
+  "committedAt": "2026-01-01T00:00:00Z",
+  "message": "chore(platform): rename components/qits-ci/qits-ci-service to components/qits-ci/qits-ci-goservice in the project\n",
+  "oldSha": "0000000000000000000000000000000000000001",
+  "parents": [
+    "0000000000000000000000000000000000000001"
+  ],
+  "projectId": "contract",
+  "receivedAt": "2026-01-01T00:00:00Z",
+  "repoId": "00000000-0000-4000-8000-000000000005",
+  "repoName": "contract-qits",
+  "sha": "0000000000000000000000000000000000000002"
+}
