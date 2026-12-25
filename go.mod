@@ -15,7 +15,7 @@ require (
 	qits.wohlben.eu/qits-events-golden-masters v0.20261223.61331
 	qits.wohlben.eu/qits-eventstream-golib v0.20261220.202150
 	qits.wohlben.eu/qits-idp-golden-masters v0.20261225.60848
-	qits.wohlben.eu/qits-integrations-golib v0.20261225.55902
+	qits.wohlben.eu/qits-integrations-golib v0.20261225.72944
 	qits.wohlben.eu/qits-release-golden-masters v0.20261225.62537
 )
 
