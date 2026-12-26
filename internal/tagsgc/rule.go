@@ -260,6 +260,21 @@ func MakePlan(reads []Read, base Facts, gitlinks GitlinkReader) Plan {
 // PinnedVersions are the release versions anywhere in pins: every string
 // that is one, at any depth, by its tag's name also where a go.mod spells it (qits-4788).
 func PinnedVersions(pins any) map[string]bool {
+	return versions(pins, func(map[string]any) bool { return false })
+}
+
+// BaselineVersions are PinnedVersions without the pins on a consumer's pacts,
+// the package <consumer>-pacts-<provider> (qits-5380): a provider that tests
+// against a release's pacts reads none of its baselines.
+func BaselineVersions(pins any) map[string]bool {
+	return versions(pins, func(pin map[string]any) bool {
+		name, _ := pin["name"].(string)
+		return strings.Contains(name, "-pacts-")
+	})
+}
+
+// versions are the release versions in pins, outside the objects skip names.
+func versions(pins any, skip func(map[string]any) bool) map[string]bool {
 	out := map[string]bool{}
 	var walk func(any)
 	walk = func(v any) {
@@ -273,6 +288,9 @@ func PinnedVersions(pins any) map[string]bool {
 				walk(e)
 			}
 		case map[string]any:
+			if skip(x) {
+				return
+			}
 			for _, e := range x {
 				walk(e)
 			}

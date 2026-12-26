@@ -138,6 +138,30 @@ func TestPinnedVersions(t *testing.T) {
 	}
 }
 
+// A pin on a consumer's pacts keeps the release's tag and not its baselines,
+// unless another pin names the same version (qits-5380).
+func TestBaselineVersionsLeaveOutPacts(t *testing.T) {
+	pin := func(name, version string) any { return map[string]any{"name": name, "version": version} }
+	pins := map[string]any{
+		"deployments": []any{map[string]any{"applicationName": "qits-landing", "shas": []any{"2026.1201.1"}}},
+		"dependencies": map[string]any{"pins": []any{
+			pin("eu.wohlben.qits:qits-landing-app-pacts-qits-idp-service", "2026.1201.1"),
+			pin("eu.wohlben.qits:qits-landing-app-pacts-qits-idp-service", "2026.1201.2"),
+			pin("eu.wohlben.qits:qits-pact-consumer", "2026.1201.3"),
+			pin("qits.wohlben.eu/qits-githost-goservice-golden-masters", "v0.20261201.4"),
+			map[string]any{"name": nil, "version": "2026.1201.5"},
+		}},
+	}
+	all := map[string]bool{"2026.1201.1": true, "2026.1201.2": true, "2026.1201.3": true, "2026.1201.4": true, "2026.1201.5": true}
+	if got := PinnedVersions(pins); !reflect.DeepEqual(got, all) {
+		t.Error("tags", got)
+	}
+	delete(all, "2026.1201.2")
+	if got := BaselineVersions(pins); !reflect.DeepEqual(got, all) {
+		t.Error("baselines", got)
+	}
+}
+
 // A go.mod spells a release v0.YYYYMMDD.HHMMSS; its tag is YYYY.MMDD.HHMMSS (qits-4788).
 func TestAPinInGoSpellingKeepsItsReleaseTag(t *testing.T) {
 	pinned := PinnedVersions(map[string]any{"dependencies": map[string]any{"pins": []any{

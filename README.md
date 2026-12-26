@@ -308,7 +308,9 @@ each once. `refs` counts the kept refs, over all repositories. These are kept:
 
 - every branch;
 - every release tag the tag collection keeps as `NEWEST`, `PINNED_VERSION`, `GITLINK` or
-  `IN_FLIGHT`. `YOUNG` does not count: age alone keeps no baseline, nor does a young tag's gitlink;
+  `IN_FLIGHT`. `YOUNG` does not count: age alone keeps no baseline, nor does a young tag's gitlink.
+  A pin on a consumer's pacts (`<consumer>-pacts-<provider>`) keeps the tag but does not count here:
+  the provider's tests read no baseline;
 - every other tag, and every tag of a repository on disk without a row: the tag rule never deletes them.
 
 A deletion hangs on this list, so it is whole or an error: a repository, ref, tree or `.ref` file

@@ -55,7 +55,7 @@ func Register(mux app.Mux, d *app.Deps) {
 
 func (a *api) tags(ctx context.Context, call apigen.CollectTagsCall) (none apigen.CollectTagsAnswer, _ error) {
 	req, err := call.Body(maxBody)
-	pinned, err := asked(req.Pins, err, "The body is not a JSON object with dryRun and pins.")
+	pinned, err := asked(req.Pins, err, "The body is not a JSON object with dryRun and pins.", tagsgc.PinnedVersions)
 	if err != nil {
 		return none, err
 	}
@@ -70,7 +70,7 @@ func (a *api) tags(ctx context.Context, call apigen.CollectTagsCall) (none apige
 
 func (a *api) baselines(ctx context.Context, call apigen.ListBaselinePinsCall) (none apigen.ListBaselinePinsAnswer, _ error) {
 	req, err := call.Body(maxBody)
-	pinned, err := asked(req.Pins, err, "The body is not a JSON object with pins.")
+	pinned, err := asked(req.Pins, err, "The body is not a JSON object with pins.", tagsgc.BaselineVersions)
 	if err != nil {
 		return none, err
 	}
@@ -88,8 +88,9 @@ func (a *api) baselines(ctx context.Context, call apigen.ListBaselinePinsCall) (
 }
 
 // asked are the release versions a body's pins name, or its refusal. err is
-// that of reading the body, form what the body should have been.
-func asked(raw json.RawMessage, err error, form string) (map[string]bool, error) {
+// that of reading the body, form what the body should have been, versions how
+// the pins are read.
+func asked(raw json.RawMessage, err error, form string, versions func(any) map[string]bool) (map[string]bool, error) {
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.As(err, &tooLarge):
@@ -103,16 +104,15 @@ func asked(raw json.RawMessage, err error, form string) (map[string]bool, error)
 			return nil, app.BadRequest(form)
 		}
 	}
-	pinned, detail := pinnedVersions(pins)
+	sources, detail := pinSources(pins)
 	if detail != "" {
 		return nil, app.Refuse(http.StatusBadRequest, "bad-pins", detail)
 	}
-	return pinned, nil
+	return versions(sources), nil
 }
 
-// pinnedVersions are the release versions the pin sources name; the detail
-// says which source is missing or not an object or array.
-func pinnedVersions(pins map[string]json.RawMessage) (map[string]bool, string) {
+// pinSources are the answers of the pin sources; the detail says which source is missing or not an object or array.
+func pinSources(pins map[string]json.RawMessage) (map[string]any, string) {
 	if pins == nil {
 		return nil, "pins is required: an object embedding the pin sources [" + strings.Join(PinSources, ", ") + "]"
 	}
@@ -135,7 +135,7 @@ func pinnedVersions(pins map[string]json.RawMessage) (map[string]bool, string) {
 		}
 		sources[name] = v
 	}
-	return tagsgc.PinnedVersions(sources), ""
+	return sources, ""
 }
 
 // answer is a source's answer when it is an object or an array.

@@ -181,6 +181,11 @@ func TestBaselinePins(t *testing.T) {
 			t.Fatalf("%s: %+v", role, got)
 		}
 	}
+	// A pin on its pacts alone keeps none of its baselines (qits-5380).
+	pact := strings.Replace(body, `"deployments":[]`, `"deployments":[{"name":"eu.wohlben.qits:a-pacts-b","version":"2026.101.1"}]`, 1)
+	if got, _ := k.baselines(t, admin, pact, http.StatusOK, ""); len(got.Blobs) != 1 || got.Refs != 2 {
+		t.Fatalf("%+v", got)
+	}
 	for _, role := range []string{"qits:agent", "qits:desk", "qits:desk-admin"} {
 		k.baselines(t, k.env.Idp.Mint(t, []string{role}, nil), body, http.StatusForbidden, "")
 	}

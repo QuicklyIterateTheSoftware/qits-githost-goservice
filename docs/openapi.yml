@@ -4625,7 +4625,8 @@ paths:
       summary: List the test baselines a kept release or a branch names
       description: "The SHA-256 of every baseline that a .baselines/**/*.ref file names in\
         \ the tree of a kept ref: every branch, every tag that is no release tag, and every\
-        \ release tag that collectTags keeps for a reason other than its age. qits-artifacts\
+        \ release tag that collectTags keeps for a reason other than its age or a pin on\
+        \ its pacts (<consumer>-pacts-<provider>). qits-artifacts\
         \ keeps these and collects the rest. The body's pins are those of collectTags. It\
         \ changes nothing. A repository, ref, tree or .ref file that cannot be read is an\
         \ error, never a shorter list."
