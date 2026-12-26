@@ -24,9 +24,9 @@ import (
 
 // Domain event names published on archive and unarchive.
 const (
-	ArchivedEvent   = "RepositoryArchived"
-	UnarchivedEvent = "RepositoryUnarchived"
-	RenamedEvent    = "RepositoryRenamed"
+	ArchivedEvent   = events.RepositoryArchived
+	UnarchivedEvent = events.RepositoryUnarchived
+	RenamedEvent    = events.RepositoryRenamed
 )
 
 const (
@@ -831,7 +831,7 @@ func (s *Service) publish(ctx context.Context, row repositories.Repository, name
 		return
 	}
 	e := eventstream.Event{Name: name, OccurredAt: at, Payload: payload}
-	if _, err := s.Announcer.Bus.Publish(ctx, e); err != nil {
+	if _, err := events.Publish(ctx, s.Announcer.Bus, e); err != nil {
 		s.log().Error("could not publish", "event", name, "repository", row.ID, "error", err)
 	}
 }

@@ -486,6 +486,10 @@ the id scheme. A push's
 `X-Qits-Causation-Id` becomes each event's parent. The publisher is fixed: `qits-githost-goservice`,
 the application name.
 
+Each event declares how long qits-events keeps it (qits-5391, `events.Keeps`): `RepositoryRenamed`
+for good; the four `SCM*` events, `RepositoryArchived`, `RepositoryUnarchived` and
+`RepositoryDeleted` 30 days.
+
 **`SCMPublishCommit` caps the message at 16 KiB** (qits-3631). A longer commit message goes out cut
 to its first 16384 bytes, never mid UTF-8 character, with `messageTruncated: true`; a message that
 fits goes out unchanged and without the field. Messages of up to 1.8 MiB ran qits-events catch-up

@@ -22,17 +22,49 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/refrules"
 )
 
-// The event names.
+// The names of every event this service publishes.
 const (
 	PublishCommit = "SCMPublishCommit"
 	PublishTag    = "SCMPublishTag"
 	DeleteBranch  = "SCMDeleteBranch"
 	DeleteTag     = "SCMDeleteTag"
+
+	RepositoryArchived   = "RepositoryArchived"
+	RepositoryUnarchived = "RepositoryUnarchived"
+	RepositoryRenamed    = "RepositoryRenamed"
+	RepositoryDeleted    = "RepositoryDeleted"
 )
+
+// Keeps is how long qits-events keeps each of them: the publisher decides. What
+// consumers rebuild their state from is for good; the rest is kept at least 8
+// days, as waits read 7 days back (qits-5391).
+var Keeps = map[string]eventstream.Keep{
+	PublishCommit:        month,
+	PublishTag:           month,
+	DeleteBranch:         month,
+	DeleteTag:            month,
+	RepositoryArchived:   month,
+	RepositoryUnarchived: month,
+	RepositoryRenamed:    eventstream.KeepForever,
+	RepositoryDeleted:    month,
+}
+
+var month = eventstream.KeepDays(30)
 
 // Publisher takes an event; *eventstream.Bus is one.
 type Publisher interface {
 	Publish(ctx context.Context, e eventstream.Event) (string, error)
+}
+
+// Publish sends e over bus with the retention Keeps has for its name. A name
+// without one is an error and is not published.
+func Publish(ctx context.Context, bus Publisher, e eventstream.Event) (string, error) {
+	keep, ok := Keeps[e.Name]
+	if !ok {
+		return "", fmt.Errorf("event %q has no declared retention", e.Name)
+	}
+	e.Keep = keep
+	return bus.Publish(ctx, e)
 }
 
 // Address is the repository a move happened in, and the public address it
@@ -225,7 +257,7 @@ func (a *Announcer) AnnouncePush(ctx context.Context, repo *gitrepo.Repo, addr A
 			e.ID = EventID(p.ID, m)
 		}
 		e.ParentID = p.Parent
-		if _, err := a.Bus.Publish(ctx, *e); err != nil {
+		if _, err := Publish(ctx, a.Bus, *e); err != nil {
 			a.log().Error("could not publish", "event", e.Name, "repository", addr.RepoID, "ref", m.Ref, "error", err)
 			failed = err
 			continue

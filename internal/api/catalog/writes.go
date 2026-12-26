@@ -308,10 +308,10 @@ func (a *api) adoptBackupURL(ctx context.Context, projectID string, u *string) (
 }
 
 // RenamedEvent is qits-projects' event for a rename.
-const RenamedEvent = "RepositoryRenamed"
+const RenamedEvent = events.RepositoryRenamed
 
 // DeletedEvent is qits-projects' event for a repository delete (qits-3727).
-const DeletedEvent = "RepositoryDeleted"
+const DeletedEvent = events.RepositoryDeleted
 
 // renamedPayload is qits-projects' RepositoryRenamed, field for field; the
 // project is its slug when this host knows one.
@@ -456,7 +456,7 @@ func (a *api) announceRename(ctx context.Context, rep repositories.Repository, p
 	e := eventstream.Event{Name: RenamedEvent, OccurredAt: at, Payload: renamedPayload{
 		ProjectID: project, RepositoryID: rep.ID, OldName: previous, NewName: name, RenamedAt: events.JavaInstant(at),
 	}}
-	if _, err := a.d.Announcer.Bus.Publish(ctx, e); err != nil {
+	if _, err := events.Publish(ctx, a.d.Announcer.Bus, e); err != nil {
 		a.d.Log.Error("could not publish", "event", RenamedEvent, "repository", rep.ID, "error", err)
 	}
 }
@@ -689,7 +689,7 @@ func (a *api) announceDeleted(ctx context.Context, rep repositories.Repository) 
 	e := eventstream.Event{Name: DeletedEvent, OccurredAt: at, Payload: deletedPayload{
 		ProjectID: project, RepositoryID: rep.ID, Name: rep.Name, DeletedAt: events.JavaInstant(at),
 	}}
-	if _, err := a.d.Announcer.Bus.Publish(ctx, e); err != nil {
+	if _, err := events.Publish(ctx, a.d.Announcer.Bus, e); err != nil {
 		a.d.Log.Error("could not publish", "event", DeletedEvent, "repository", rep.ID, "error", err)
 	}
 }
