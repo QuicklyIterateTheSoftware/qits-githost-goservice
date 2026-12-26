@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -16,6 +17,12 @@ import (
 // calls fn with each one's content, in the order given. It stops at the
 // first error fn returns. A sha the repository does not hold is an error.
 func (r *Repo) EachBlob(ctx context.Context, shas []string, fn func(sha string, data []byte) error) error {
+	return r.EachBlobUpTo(ctx, math.MaxInt64, shas, fn)
+}
+
+// EachBlobUpTo is EachBlob that holds no object larger than max bytes: one
+// is an error.
+func (r *Repo) EachBlobUpTo(ctx context.Context, max int64, shas []string, fn func(sha string, data []byte) error) error {
 	if len(shas) == 0 {
 		return nil
 	}
@@ -47,7 +54,7 @@ func (r *Repo) EachBlob(ctx context.Context, shas []string, fn func(sha string, 
 		_ = w.Flush()
 		_ = stdin.Close()
 	}()
-	readErr := readBatch(bufio.NewReader(stdout), shas, fn)
+	readErr := readBatch(bufio.NewReader(stdout), max, shas, fn)
 	if readErr != nil {
 		readErr = ended(ctx, readErr)
 		cancel()
@@ -63,7 +70,7 @@ func (r *Repo) EachBlob(ctx context.Context, shas []string, fn func(sha string, 
 
 // readBatch reads `git cat-file --batch` answers: a header line
 // "<sha> <type> <size>", the content and one newline.
-func readBatch(out *bufio.Reader, shas []string, fn func(string, []byte) error) error {
+func readBatch(out *bufio.Reader, max int64, shas []string, fn func(string, []byte) error) error {
 	for _, sha := range shas {
 		header, err := out.ReadString('\n')
 		if err != nil {
@@ -79,6 +86,9 @@ func readBatch(out *bufio.Reader, shas []string, fn func(string, []byte) error) 
 		size, err := strconv.ParseInt(f[2], 10, 64)
 		if err != nil || size < 0 {
 			return fmt.Errorf("git cat-file --batch: bad size in %q", header)
+		}
+		if size > max {
+			return fmt.Errorf("git cat-file --batch: %s is %d bytes, more than %d", sha, size, max)
 		}
 		data := make([]byte, size)
 		if _, err := io.ReadFull(out, data); err != nil {

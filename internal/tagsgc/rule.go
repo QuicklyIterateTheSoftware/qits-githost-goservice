@@ -5,6 +5,7 @@
 package tagsgc
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strconv"
@@ -88,6 +89,9 @@ type Facts struct {
 	Now                        time.Time
 	MinAge                     time.Duration
 	KeepNewest                 int
+	// AnyAge judges without YOUNG: age keeps nothing, nor what a young tag's
+	// tree pins.
+	AnyAge bool
 }
 
 // Verdicts are one repository's: the kept tags with why, and the deleted.
@@ -130,6 +134,7 @@ func keepReason(t HostTag, newest bool, f Facts) string {
 		return Gitlink
 	case f.InFlight[t.Name]:
 		return InFlight
+	case f.AnyAge:
 	case t.Created.IsZero() || t.Created.After(f.Now.Add(-f.MinAge)):
 		return Young
 	}
@@ -188,6 +193,8 @@ type Plan struct {
 	Verdicts map[string]Verdicts
 	Facts    Facts
 	Error    string
+	// Err is what could not be read, when Sweep is false.
+	Err error
 }
 
 // MakePlan judges every repository together (TagKeepRule.plan): a tag a
@@ -220,7 +227,7 @@ func MakePlan(reads []Read, base Facts, gitlinks GitlinkReader) Plan {
 				if !ok {
 					var err error
 					if got, err = gitlinks(r.ID, t.Commit); err != nil {
-						return Plan{Facts: f, Error: r.Name + ": could not read the gitlinks of " + t.Name +
+						return Plan{Facts: f, Err: fmt.Errorf("%s: could not read the gitlinks of %s: %w", r.Name, t.Name, err), Error: r.Name + ": could not read the gitlinks of " + t.Name +
 							", so nothing was swept anywhere — its gitlinks may be what keeps a release elsewhere: " + oneLine(err.Error())}
 					}
 					seen[key] = got

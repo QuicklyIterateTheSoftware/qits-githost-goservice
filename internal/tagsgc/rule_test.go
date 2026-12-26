@@ -171,3 +171,46 @@ func TestConfirmedDeletions(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// AnyAge: a young tag, or one of unknown age, is judged as an old one, and
+// what its tree pins is not followed.
+func TestAnyAgeKeepsNothingYoung(t *testing.T) {
+	f := facts()
+	f.KeepNewest, f.AnyAge = 0, true
+	f.Pinned["2026.101.1"] = true
+	young := HostTag{Name: "2026.104.1", Commit: "c4", Created: now.Add(-time.Hour)}
+	reads := []Read{
+		{ID: "a", Tags: []HostTag{old("2026.101.1", "c1"), young, {Name: "2026.105.1", Commit: "c5"}}},
+		{ID: "b", Tags: []HostTag{old("2026.102.1", "pinned by the young")}},
+	}
+	links := func(_, commit string) (map[string]bool, error) {
+		if commit == "c4" {
+			return map[string]bool{"pinned by the young": true}, nil
+		}
+		return nil, nil
+	}
+	p := MakePlan(reads, f, links)
+	if !p.Sweep || !reflect.DeepEqual(p.Verdicts["a"].Kept, map[string]string{"2026.101.1": PinnedVersion}) || len(p.Verdicts["b"].Kept) != 0 {
+		t.Fatalf("%+v", p)
+	}
+	f.AnyAge = false
+	if p := MakePlan(reads, f, links); p.Verdicts["a"].Kept["2026.104.1"] != Young || p.Verdicts["a"].Kept["2026.105.1"] != Young || p.Verdicts["b"].Kept["2026.102.1"] != Gitlink {
+		t.Fatalf("%+v", p)
+	}
+}
+
+func TestTreeEntry(t *testing.T) {
+	sha := strings.Repeat("\x01", 20)
+	tree := "100644 .baselines.md\x00" + sha + "40000 .baselines\x00" + strings.Repeat("\xab", 20) + "40000 a\x00" + sha
+	if mode, got, err := treeEntry([]byte(tree), ".baselines"); mode != "40000" || got != strings.Repeat("ab", 20) || err != nil {
+		t.Fatal(mode, got, err)
+	}
+	if mode, _, err := treeEntry([]byte(tree), "b"); mode != "" || err != nil {
+		t.Fatal(mode, err)
+	}
+	for _, bad := range []string{"40000 b", "40000b\x00" + sha, "40000 b\x00" + sha[1:]} {
+		if _, _, err := treeEntry([]byte(bad), ".baselines"); err == nil {
+			t.Errorf("%q", bad)
+		}
+	}
+}

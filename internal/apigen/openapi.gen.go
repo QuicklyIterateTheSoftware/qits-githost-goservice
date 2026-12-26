@@ -970,6 +970,22 @@ type CollectTagsRequest struct {
 	Pins   TagCollectionPinSources `json:"pins"`
 }
 
+// BaselinePinsRequest is the document's schema.
+type BaselinePinsRequest struct {
+	Pins TagCollectionPinSources `json:"pins"`
+}
+
+// BaselinePins is the document's schema.
+type BaselinePins struct {
+	// When the reading began
+	GeneratedAt time.Time `json:"generatedAt"`
+	// How many branches and kept tags were read, over all repositories; those without baselines
+	// count too
+	Refs int32 `json:"refs"`
+	// SHA-256 in lower-case hex, sorted, each once
+	Blobs []string `json:"blobs"`
+}
+
 // TagCollectionPinSources: Each the whole answer of its source, an object or an array; every
 // release version anywhere in it is pinned.
 type TagCollectionPinSources = json.RawMessage
@@ -4128,6 +4144,56 @@ func CollectTags401() CollectTagsAnswer { return CollectTagsAnswer{apicall.Empty
 // CollectTags403 answers 403. Not Allowed
 func CollectTags403() CollectTagsAnswer { return CollectTagsAnswer{apicall.Empty(403)} }
 
+// OpListBaselinePins is the operation listBaselinePins.
+var OpListBaselinePins = apicall.Operation{ID: "listBaselinePins", Pattern: "POST /githost/api/gc/baseline-pins"}
+
+// ListBaselinePinsCall is a call of listBaselinePins.
+type ListBaselinePinsCall struct{ isListBaselinePinsCall apicall.Call }
+
+// Body is the call's body, of at most limit bytes.
+func (c ListBaselinePinsCall) Body(limit int64) (BaselinePinsRequest, error) {
+	return apicall.Body[BaselinePinsRequest](c.isListBaselinePinsCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c ListBaselinePinsCall) ContentType() string { return c.isListBaselinePinsCall.ContentType() }
+
+// ListBaselinePinsAnswer is an answer of listBaselinePins. Only the functions below make one.
+type ListBaselinePinsAnswer struct{ isListBaselinePinsAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ListBaselinePinsAnswer) With(name, value string) ListBaselinePinsAnswer {
+	return ListBaselinePinsAnswer{a.isListBaselinePinsAnswer.With(name, value)}
+}
+
+// ListBaselinePins200 answers 200. Every baseline to keep
+func ListBaselinePins200(body BaselinePins) ListBaselinePinsAnswer {
+	return ListBaselinePinsAnswer{apicall.JSON(200, body)}
+}
+
+// ListBaselinePins400 answers 400. The body is not JSON (bad-request), or a pin source is
+// missing or not an object or array (bad-pins)
+func ListBaselinePins400(body PrimitiveError) ListBaselinePinsAnswer {
+	return ListBaselinePinsAnswer{apicall.JSON(400, body)}
+}
+
+// ListBaselinePins413 answers 413. The body is larger than 4 MiB (too-large)
+func ListBaselinePins413(body PrimitiveError) ListBaselinePinsAnswer {
+	return ListBaselinePinsAnswer{apicall.JSON(413, body)}
+}
+
+// ListBaselinePins500 answers 500. Something could not be read, and detail names it
+// (baselines-unreadable), or the repositories could not be listed (database)
+func ListBaselinePins500(body PrimitiveError) ListBaselinePinsAnswer {
+	return ListBaselinePinsAnswer{apicall.JSON(500, body)}
+}
+
+// ListBaselinePins401 answers 401. Not Authorized
+func ListBaselinePins401() ListBaselinePinsAnswer { return ListBaselinePinsAnswer{apicall.Empty(401)} }
+
+// ListBaselinePins403 answers 403. Not Allowed
+func ListBaselinePins403() ListBaselinePinsAnswer { return ListBaselinePinsAnswer{apicall.Empty(403)} }
+
 // OpListRepositoryRecords is the operation listRepositoryRecords.
 var OpListRepositoryRecords = apicall.Operation{ID: "listRepositoryRecords", Pattern: "GET /githost/api/repository-records"}
 
@@ -4853,6 +4919,9 @@ type GcResourceEndpoints interface {
 	// CollectTags answers POST /githost/api/gc/tags.
 	// Decommission release tags no pin, gitlink or release in flight keeps
 	CollectTags(ctx context.Context, call CollectTagsCall) (CollectTagsAnswer, error)
+	// ListBaselinePins answers POST /githost/api/gc/baseline-pins.
+	// List the test baselines a kept release or a branch names
+	ListBaselinePins(ctx context.Context, call ListBaselinePinsCall) (ListBaselinePinsAnswer, error)
 }
 
 // RegisterGcResource registers them on mux, each behind gate. fail is the body of a 500.
@@ -4861,5 +4930,9 @@ func RegisterGcResource(mux apicall.Mux, h GcResourceEndpoints, gate apicall.Gat
 	mux.Handle(OpCollectTags.Pattern, gate(OpCollectTags, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.CollectTags(ctx, CollectTagsCall{c})
 		return a.isCollectTagsAnswer, err
+	}, options...)))
+	mux.Handle(OpListBaselinePins.Pattern, gate(OpListBaselinePins, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ListBaselinePins(ctx, ListBaselinePinsCall{c})
+		return a.isListBaselinePinsAnswer, err
 	}, options...)))
 }

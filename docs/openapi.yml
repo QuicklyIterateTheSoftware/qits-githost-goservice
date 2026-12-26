@@ -1056,6 +1056,30 @@ components:
           description: "false deletes; anything else only judges"
         pins:
           $ref: "#/components/schemas/TagCollectionPinSources"
+    BaselinePinsRequest:
+      type: object
+      required: [pins]
+      properties:
+        pins:
+          $ref: "#/components/schemas/TagCollectionPinSources"
+    BaselinePins:
+      type: object
+      required: [generatedAt, refs, blobs]
+      properties:
+        generatedAt:
+          type: string
+          format: date-time
+          description: When the reading began
+        refs:
+          type: integer
+          format: int32
+          description: "How many branches and kept tags were read, over all repositories; those without baselines count too"
+        blobs:
+          type: array
+          description: "SHA-256 in lower-case hex, sorted, each once"
+          items:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
     TagCollectionPinSources:
       type: object
       # Searched for versions as it comes.
@@ -4581,6 +4605,58 @@ paths:
                 $ref: "#/components/schemas/PrimitiveError"
         "500":
           description: The repositories could not be listed (database)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Gc Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:system
+  /githost/api/gc/baseline-pins:
+    post:
+      summary: List the test baselines a kept release or a branch names
+      description: "The SHA-256 of every baseline that a .baselines/**/*.ref file names in\
+        \ the tree of a kept ref: every branch, every tag that is no release tag, and every\
+        \ release tag that collectTags keeps for a reason other than its age. qits-artifacts\
+        \ keeps these and collects the rest. The body's pins are those of collectTags. It\
+        \ changes nothing. A repository, ref, tree or .ref file that cannot be read is an\
+        \ error, never a shorter list."
+      operationId: listBaselinePins
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BaselinePinsRequest"
+        required: true
+      responses:
+        "200":
+          description: Every baseline to keep
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BaselinePins"
+        "400":
+          description: "The body is not JSON (bad-request), or a pin source is missing or not an object or array (bad-pins)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "413":
+          description: The body is larger than 4 MiB (too-large)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "500":
+          description: "Something could not be read, and detail names it (baselines-unreadable), or the repositories could not be listed (database)"
           content:
             application/json:
               schema:

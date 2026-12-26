@@ -308,6 +308,12 @@ func (r *Repo) Run(ctx context.Context, stdin io.Reader, args ...string) ([]byte
 
 // RunEnv is Run with extra environment.
 func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args ...string) ([]byte, error) {
+	out, _, err := r.run(ctx, env, stdin, args...)
+	return out, err
+}
+
+// run is RunEnv that also returns what git said on stderr.
+func (r *Repo) run(ctx context.Context, env []string, stdin io.Reader, args ...string) (out []byte, said string, err error) {
 	cmd := exec.CommandContext(ctx, r.git, append([]string{"--git-dir=" + r.Dir}, args...)...)
 	cmd.Dir = r.Dir
 	cmd.Env = append(BaseEnv(), env...)
@@ -315,15 +321,16 @@ func (r *Repo) RunEnv(ctx context.Context, env []string, stdin io.Reader, args .
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			return stdout.Bytes(), &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String(), Err: ctx.Err()}
+			err = &Error{Repo: r.ID, Args: args, Code: exit.ExitCode(), Stderr: stderr.String(), Err: ctx.Err()}
+		} else {
+			err = ended(ctx, err)
 		}
-		return stdout.Bytes(), ended(ctx, err)
 	}
-	return stdout.Bytes(), nil
+	return stdout.Bytes(), stderr.String(), err
 }
 
 // UpdateRef runs git update-ref with args. A caller who leaves before it does
@@ -495,14 +502,34 @@ func canOpen(path string) error {
 // directory would read as an empty list: the output only counts when the
 // repository is Readable, whatever it lists.
 func (r *Repo) ForEachRef(ctx context.Context, args ...string) ([]byte, error) {
-	out, err := r.Run(ctx, nil, append([]string{"for-each-ref"}, args...)...)
+	out, _, err := r.forEachRef(ctx, args)
+	return out, err
+}
+
+// ForEveryRef is ForEachRef for a caller who must not miss a ref: one git
+// calls broken, which ForEachRef leaves out, is an error.
+func (r *Repo) ForEveryRef(ctx context.Context, args ...string) ([]byte, error) {
+	out, said, err := r.forEachRef(ctx, args)
 	if err != nil {
 		return nil, err
 	}
-	if err := r.Readable(); err != nil {
-		return nil, err
+	for _, line := range strings.Split(strings.TrimSpace(said), "\n") {
+		if line != "" && !notThere.MatchString(line) {
+			return nil, fmt.Errorf("repository %s: git for-each-ref: %s", r.ID, line)
+		}
 	}
 	return out, nil
+}
+
+func (r *Repo) forEachRef(ctx context.Context, args []string) (out []byte, said string, err error) {
+	out, said, err = r.run(ctx, nil, nil, append([]string{"for-each-ref"}, args...)...)
+	if err == nil {
+		err = r.Readable()
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return out, said, nil
 }
 
 // RefSHA is the object a full ref points at, or "" when there is no such ref.

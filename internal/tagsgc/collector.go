@@ -73,55 +73,21 @@ type row struct {
 // on the twin. A repository that cannot be read sweeps nothing anywhere.
 // Its error is a database that could not list the repositories.
 func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun bool) (Report, error) {
-	all, err := c.Rows.List(ctx)
+	j, err := c.judge(ctx, pinned, false)
 	if err != nil {
 		return Report{}, err
 	}
 	var kept KeptTags
-	rep := Report{DryRun: dryRun, Deleted: []DeletedTag{}, Errors: []string{}, Repositories: 0, Examined: 0, Kept: kept}
-	var rows []row
-	var reads []Read
-	inFlight := map[string]bool{}
-	for _, r := range all {
-		x := row{repo: r, name: r.ID, branch: "main"}
-		if r.Name != nil && *r.Name != "" {
-			x.name = *r.Name
-		}
-		if r.BackupURL != nil {
-			x.twin = strings.TrimSpace(*r.BackupURL)
-		}
-		if r.MainBranch != nil && strings.TrimSpace(*r.MainBranch) != "" {
-			x.branch = strings.TrimSpace(*r.MainBranch)
-		}
-		read, flying, err := c.read(ctx, &x)
-		if err != nil {
-			rep.Errors = append(rep.Errors, x.name+": could not read its tags or gitlinks, so nothing was swept anywhere — its"+
-				" gitlinks may be what keeps a release elsewhere: "+oneLine(err.Error()))
-			continue
-		}
-		for k := range flying {
-			inFlight[k] = true
-		}
-		rows = append(rows, x)
-		reads = append(reads, read)
+	rep := Report{DryRun: dryRun, Deleted: []DeletedTag{}, Errors: []string{}, Repositories: int32(len(j.reads)), Examined: 0, Kept: kept}
+	for _, u := range j.unread {
+		rep.Errors = append(rep.Errors, u.name+": could not read its tags or gitlinks, so nothing was swept anywhere — its"+
+			" gitlinks may be what keeps a release elsewhere: "+oneLine(u.err.Error()))
 	}
-	rep.Repositories = int32(len(reads))
 	if len(rep.Errors) > 0 {
 		c.Log.Warn("tag collection swept nothing: a repository could not be read", "errors", rep.Errors)
 		return rep, nil
 	}
-	now := time.Now
-	if c.Now != nil {
-		now = c.Now
-	}
-	base := Facts{Pinned: pinned, InFlight: inFlight, Now: now(), MinAge: c.MinAge, KeepNewest: c.KeepNewest}
-	byID := map[string]row{}
-	for _, x := range rows {
-		byID[x.repo.ID] = x
-	}
-	plan := MakePlan(reads, base, func(id, commit string) (map[string]bool, error) {
-		return gitlinks(ctx, byID[id].bare, commit)
-	})
+	rows, reads, plan := j.rows, j.reads, j.plan
 	if !plan.Sweep {
 		rep.Errors = append(rep.Errors, plan.Error)
 		c.Log.Warn("tag collection swept nothing: a repository's gitlinks could not be read", "errors", rep.Errors)
@@ -152,6 +118,74 @@ func (c *Collector) Collect(ctx context.Context, pinned map[string]bool, dryRun 
 	}
 	c.Log.Info("tag collection"+mode, "repositories", rep.Repositories, "examined", rep.Examined, "deleted", len(rep.Deleted), "errors", len(rep.Errors))
 	return rep, nil
+}
+
+// judgement is every repository as read, and the plan over all of them. There
+// is no plan when a repository is unread.
+type judgement struct {
+	rows   []row
+	reads  []Read
+	unread []unread
+	plan   Plan
+}
+
+// unread is a repository that could not be read, and why.
+type unread struct {
+	name string
+	err  error
+}
+
+// judge reads every repository and plans what keeps each release tag; anyAge
+// is Facts.AnyAge. Its error is a database that could not list the
+// repositories.
+func (c *Collector) judge(ctx context.Context, pinned map[string]bool, anyAge bool) (judgement, error) {
+	all, err := c.Rows.List(ctx)
+	if err != nil {
+		return judgement{}, err
+	}
+	var j judgement
+	inFlight := map[string]bool{}
+	for _, r := range all {
+		x := row{repo: r, name: r.ID, branch: "main"}
+		if r.Name != nil && *r.Name != "" {
+			x.name = *r.Name
+		}
+		if r.BackupURL != nil {
+			x.twin = strings.TrimSpace(*r.BackupURL)
+		}
+		if r.MainBranch != nil && strings.TrimSpace(*r.MainBranch) != "" {
+			x.branch = strings.TrimSpace(*r.MainBranch)
+		}
+		read, flying, err := c.read(ctx, &x)
+		if err != nil {
+			j.unread = append(j.unread, unread{x.name, err})
+			continue
+		}
+		for k := range flying {
+			inFlight[k] = true
+		}
+		j.rows = append(j.rows, x)
+		j.reads = append(j.reads, read)
+	}
+	if len(j.unread) > 0 {
+		return j, nil
+	}
+	base := Facts{Pinned: pinned, InFlight: inFlight, Now: c.now(), MinAge: c.MinAge, KeepNewest: c.KeepNewest, AnyAge: anyAge}
+	byID := map[string]row{}
+	for _, x := range j.rows {
+		byID[x.repo.ID] = x
+	}
+	j.plan = MakePlan(j.reads, base, func(id, commit string) (map[string]bool, error) {
+		return gitlinks(ctx, byID[id].bare, commit)
+	})
+	return j, nil
+}
+
+func (c *Collector) now() time.Time {
+	if c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 // read reads a repository's tags, the gitlinks its main pins and its

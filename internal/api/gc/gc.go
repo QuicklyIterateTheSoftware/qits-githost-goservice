@@ -1,7 +1,8 @@
 // Package gc is the githost as the collector of release tags nothing keeps
 // (qits-3386, epic qits-3368): qits-projects' POST /gc/tags, moved here.
 //
-//	POST /githost/api/gc/tags    judge every release tag; delete, unless a dry run, the ones nothing keeps
+//	POST /githost/api/gc/tags             judge every release tag; delete, unless a dry run, the ones nothing keeps
+//	POST /githost/api/gc/baseline-pins    the test baselines the kept releases and the branches name (qits-5380)
 //
 // Only tag refs are deleted, here and on the backup twins; the object store
 // is never collected (owner rule).
@@ -40,7 +41,7 @@ type api struct {
 	collector *tagsgc.Collector
 }
 
-// Register adds the route. The roles are qits-projects' route's
+// Register adds the routes. The roles are those of qits-projects' route
 // (qits:admin, qits:admin-agent, qits:system).
 func Register(mux app.Mux, d *app.Deps) {
 	a := &api{d: d, collector: &tagsgc.Collector{
@@ -48,28 +49,15 @@ func Register(mux app.Mux, d *app.Deps) {
 		Backups: d.Backups, Announcer: d.Announcer, KeepNewest: d.Config.TagGC.KeepNewest, MinAge: d.Config.TagGC.MinAge,
 		Log: d.Log,
 	}}
-	apigen.RegisterGcResource(mux, a, d.Gate(map[apicall.Operation][]string{apigen.OpCollectTags: {access.AdminRole, access.AdminAgentRole}}), d.Failed)
+	collectors := []string{access.AdminRole, access.AdminAgentRole}
+	apigen.RegisterGcResource(mux, a, d.Gate(map[apicall.Operation][]string{apigen.OpCollectTags: collectors, apigen.OpListBaselinePins: collectors}), d.Failed)
 }
 
 func (a *api) tags(ctx context.Context, call apigen.CollectTagsCall) (none apigen.CollectTagsAnswer, _ error) {
-	const form = "The body is not a JSON object with dryRun and pins."
 	req, err := call.Body(maxBody)
-	var tooLarge *http.MaxBytesError
-	switch {
-	case errors.As(err, &tooLarge):
-		return none, app.Refuse(http.StatusRequestEntityTooLarge, "too-large", "The body is larger than 4 MiB.")
-	case err != nil:
-		return none, app.BadRequest(form)
-	}
-	var pins map[string]json.RawMessage
-	if req.Pins != nil {
-		if err := json.Unmarshal(req.Pins, &pins); err != nil {
-			return none, app.BadRequest(form)
-		}
-	}
-	pinned, detail := pinnedVersions(pins)
-	if detail != "" {
-		return none, app.Refuse(http.StatusBadRequest, "bad-pins", detail)
+	pinned, err := asked(req.Pins, err, "The body is not a JSON object with dryRun and pins.")
+	if err != nil {
+		return none, err
 	}
 	dryRun := req.DryRun == nil || *req.DryRun
 	rep, err := a.collector.Collect(ctx, pinned, dryRun)
@@ -78,6 +66,48 @@ func (a *api) tags(ctx context.Context, call apigen.CollectTagsCall) (none apige
 		return none, app.Refuse(http.StatusInternalServerError, "database", "The repositories could not be listed.")
 	}
 	return apigen.CollectTags200(rep), nil
+}
+
+func (a *api) baselines(ctx context.Context, call apigen.ListBaselinePinsCall) (none apigen.ListBaselinePinsAnswer, _ error) {
+	req, err := call.Body(maxBody)
+	pinned, err := asked(req.Pins, err, "The body is not a JSON object with pins.")
+	if err != nil {
+		return none, err
+	}
+	pins, err := a.collector.Baselines(ctx, pinned)
+	var unread *tagsgc.UnreadError
+	switch {
+	case errors.As(err, &unread):
+		a.d.LogFailure(ctx, "baseline pins: not every reference could be read", err)
+		return none, app.Refuse(http.StatusInternalServerError, "baselines-unreadable", unread.Detail())
+	case err != nil:
+		a.d.LogFailure(ctx, "baseline pins: the repositories could not be listed", err)
+		return none, app.Refuse(http.StatusInternalServerError, "database", "The repositories could not be listed.")
+	}
+	return apigen.ListBaselinePins200(pins), nil
+}
+
+// asked are the release versions a body's pins name, or its refusal. err is
+// that of reading the body, form what the body should have been.
+func asked(raw json.RawMessage, err error, form string) (map[string]bool, error) {
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		return nil, app.Refuse(http.StatusRequestEntityTooLarge, "too-large", "The body is larger than 4 MiB.")
+	case err != nil:
+		return nil, app.BadRequest(form)
+	}
+	var pins map[string]json.RawMessage
+	if raw != nil {
+		if err := json.Unmarshal(raw, &pins); err != nil {
+			return nil, app.BadRequest(form)
+		}
+	}
+	pinned, detail := pinnedVersions(pins)
+	if detail != "" {
+		return nil, app.Refuse(http.StatusBadRequest, "bad-pins", detail)
+	}
+	return pinned, nil
 }
 
 // pinnedVersions are the release versions the pin sources name; the detail

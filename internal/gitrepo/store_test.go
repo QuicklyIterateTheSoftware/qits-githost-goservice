@@ -392,6 +392,9 @@ func TestEachBlob(t *testing.T) {
 	if err := repo.EachBlob(ctx, []string{strings.Repeat("2", 40)}, func(string, []byte) error { return nil }); err == nil || !strings.Contains(err.Error(), "missing") {
 		t.Fatalf("missing: %v", err)
 	}
+	if err := repo.EachBlobUpTo(ctx, 5, shas, func(string, []byte) error { return nil }); err == nil || !strings.Contains(err.Error(), "6 bytes, more than 5") {
+		t.Fatalf("too large: %v", err)
+	}
 	noGit := &Repo{ID: "r1", Dir: repo.Dir, git: filepath.Join(t.TempDir(), "none")}
 	if err := noGit.EachBlob(ctx, shas, func(string, []byte) error { return nil }); err == nil {
 		t.Fatal("no git")
@@ -409,13 +412,14 @@ func TestReadBatchRefusesWhatGitWouldNeverSay(t *testing.T) {
 		"abc blob\n":            "bad header",
 		"abc blob x\n":          "bad size",
 		"abc blob -1\n":         "bad size",
-		"abc blob 5\nab":        "reading abc",
+		"abc blob 3\nabc\n":     "more than 2",
+		"abc blob 2\na":         "reading abc",
 		"abc blob 2\nabX":       "no newline",
 		"abc blob 2\nab":        "no newline",
 		"abc missing\n":         "missing",
 		"abc blob 1\na\nnext\n": "",
 	} {
-		err := readBatch(bufio.NewReader(strings.NewReader(in)), []string{"abc"}, func(string, []byte) error { return nil })
+		err := readBatch(bufio.NewReader(strings.NewReader(in)), 2, []string{"abc"}, func(string, []byte) error { return nil })
 		if want == "" {
 			if err != nil {
 				t.Errorf("%q: %v", in, err)

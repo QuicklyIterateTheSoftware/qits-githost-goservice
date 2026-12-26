@@ -2,6 +2,7 @@ package gitrepo
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,6 +139,40 @@ func TestAFaultIsNeverAMiss(t *testing.T) {
 			t.Fatalf("%v %v", ok, err)
 		}
 	})
+}
+
+// ForEachRef leaves a broken ref out; ForEveryRef does not go on without it.
+// A symbolic ref to nothing names nothing, so neither minds it.
+func TestForEveryRefMissesNone(t *testing.T) {
+	ctx := context.Background()
+	_, repo, _ := seeded(t)
+	must(repo.Run(ctx, nil, "symbolic-ref", "refs/heads/dangling", "refs/heads/none"))
+	list := func(ctx context.Context) (string, error) {
+		out, err := repo.ForEveryRef(ctx, "--format=%(refname)", "refs/heads")
+		return string(out), err
+	}
+	if out, err := list(ctx); err != nil || out != "refs/heads/main\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+	bad := filepath.Join(repo.Dir, "refs", "heads", "bad")
+	if err := os.WriteFile(bad, []byte("garbage\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := repo.ForEachRef(ctx, "--format=%(refname)", "refs/heads"); err != nil || string(out) != "refs/heads/main\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+	if out, err := list(ctx); out != "" || err == nil || !strings.Contains(err.Error(), "repository r1") || !strings.Contains(err.Error(), "refs/heads/bad") {
+		t.Fatalf("broken: %q %v", out, err)
+	}
+	unreadable(t, bad, 0o644)
+	if out, err := list(ctx); out != "" || err == nil {
+		t.Fatalf("unreadable: %q %v", out, err)
+	}
+	gone, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := list(gone); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
 }
 
 func TestAGitErrorNamesItsRepository(t *testing.T) {

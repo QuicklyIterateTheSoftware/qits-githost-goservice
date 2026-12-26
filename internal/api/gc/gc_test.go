@@ -130,6 +130,79 @@ func TestCollectTags(t *testing.T) {
 	k.call(t, admin, `{"dryRun":false,"pins":`+pins+`}`, http.StatusInternalServerError, "database")
 }
 
+const baselinePins = "/githost/api/gc/baseline-pins"
+
+func (k *kit) baselines(t *testing.T, bearer, body string, want int, code string) (tagsgc.BaselinePins, string) {
+	t.Helper()
+	res, raw := k.env.Request(t, "POST", baselinePins, bearer, body)
+	var e struct{ Error, Detail string }
+	_ = json.Unmarshal([]byte(raw), &e)
+	if res.StatusCode != want || e.Error != code {
+		t.Fatalf("%d %q, want %d %q: %s", res.StatusCode, e.Error, want, code, raw)
+	}
+	var pins tagsgc.BaselinePins
+	_ = json.Unmarshal([]byte(raw), &pins)
+	return pins, e.Detail
+}
+
+// The list has what a pin or a branch keeps, takes collectTags' pins and
+// roles, and is an error, never shorter, when something cannot be read.
+func TestBaselinePins(t *testing.T) {
+	k := start(t)
+	log := k.env.KeepLog()
+	repo := testkit.Repo(t, k.env.Deps.Repos, repoID)
+	admin := k.env.Idp.Mint(t, []string{"qits:admin"}, nil)
+	body := `{"pins":` + pins + `}`
+	if res, raw := k.env.Request(t, "POST", baselinePins, admin, body); res.StatusCode != http.StatusOK ||
+		!strings.Contains(raw, `"refs":2`) || !strings.Contains(raw, `"blobs":[]`) || !strings.Contains(raw, `"generatedAt":"20`) {
+		t.Fatalf("%d %s", res.StatusCode, raw)
+	}
+	reference := func(ref, digit string) {
+		sha := testkit.Commit(t, repo, "", testkit.Text(map[string]string{".baselines/a.png.ref": "sha256:" + strings.Repeat(digit, 64) + " 1\n"}), nil, "feat(qits-1): a\n")
+		testkit.SetRef(t, repo, ref, sha)
+	}
+	// Not merged into main: in flight.
+	reference("refs/tags/2026.101.1", "b")
+	reference("refs/heads/main", "a")
+	if got, _ := k.baselines(t, admin, body, http.StatusOK, ""); strings.Join(got.Blobs, " ") != strings.Repeat("a", 64)+" "+strings.Repeat("b", 64) || got.Refs != 3 {
+		t.Fatalf("%+v", got)
+	}
+	// Merged, only a pin keeps it.
+	merged := testkit.Commit(t, repo, "", testkit.Text(map[string]string{".baselines/a.png.ref": "sha256:" + strings.Repeat("c", 64) + " 1\n"}), nil, "feat(qits-1): c\n")
+	next := testkit.Commit(t, repo, merged, testkit.Text(map[string]string{".baselines/a.png.ref": "sha256:" + strings.Repeat("a", 64) + " 1\n"}), nil, "feat(qits-1): d\n")
+	testkit.SetRef(t, repo, "refs/heads/main", next)
+	testkit.SetRef(t, repo, "refs/tags/2026.101.1", merged)
+	if got, _ := k.baselines(t, admin, body, http.StatusOK, ""); strings.Join(got.Blobs, " ") != strings.Repeat("a", 64) || got.Refs != 2 {
+		t.Fatalf("%+v", got)
+	}
+	pinned := strings.Replace(body, `"deployments":[]`, `"deployments":[{"version":"2026.101.1"}]`, 1)
+	for _, role := range []string{"qits:admin", "qits:admin-agent", "qits:system"} {
+		if got, _ := k.baselines(t, k.env.Idp.Mint(t, []string{role}, nil), pinned, http.StatusOK, ""); len(got.Blobs) != 2 || got.Refs != 3 {
+			t.Fatalf("%s: %+v", role, got)
+		}
+	}
+	for _, role := range []string{"qits:agent", "qits:desk", "qits:desk-admin"} {
+		k.baselines(t, k.env.Idp.Mint(t, []string{role}, nil), body, http.StatusForbidden, "")
+	}
+	k.baselines(t, admin, `[]`, http.StatusBadRequest, "bad-request")
+	k.baselines(t, admin, `{"pins":[]}`, http.StatusBadRequest, "bad-request")
+	k.baselines(t, admin, `{}`, http.StatusBadRequest, "bad-pins")
+	k.baselines(t, admin, strings.Replace(body, `"deployments":[]`, `"deployments":"x"`, 1), http.StatusBadRequest, "bad-pins")
+	k.baselines(t, admin, `{"pins":`+pins+`,"x":"`+strings.Repeat("x", 4<<20)+`"}`, http.StatusRequestEntityTooLarge, "too-large")
+
+	testkit.SetRef(t, repo, "refs/heads/side", testkit.Commit(t, repo, "", testkit.Text(map[string]string{".baselines/bad.ref": "no\n"}), nil, "feat(qits-1): e\n"))
+	log.Take()
+	_, detail := k.baselines(t, admin, body, http.StatusInternalServerError, "baselines-unreadable")
+	if !strings.Contains(detail, "qits-ci-service: could not read refs/heads/side:.baselines/bad.ref") {
+		t.Fatal(detail)
+	}
+	if said := log.Take(); !strings.Contains(said, "level=ERROR") || !strings.Contains(said, "bad.ref") {
+		t.Fatal(said)
+	}
+	k.db.broken.Store(true)
+	k.baselines(t, admin, body, http.StatusInternalServerError, "database")
+}
+
 // ciDaemon is retired (qits-3878): absent or null it is empty; an older
 // caller's {} still answers, and a version in it is still pinned.
 func TestRetiredCIDaemon(t *testing.T) {

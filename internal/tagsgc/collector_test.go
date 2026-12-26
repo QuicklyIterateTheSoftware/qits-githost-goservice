@@ -83,6 +83,8 @@ type fx struct {
 //	core      2026.200.1 (nothing keeps it), 2026.201.1 (lib's L3 pins it),
 //	          2026.208.1 and 2026.209.1 (the newest two)
 //
+// Each commit of lib and core has one baseline reference, digest(its name).
+//
 // lib's twin holds lib's tags, 2026.901.1 (twin only, nothing keeps it) and
 // 2026.902.1 (twin only, pinned).
 func setup(t *testing.T) *fx {
@@ -110,7 +112,7 @@ func setup(t *testing.T) *fx {
 	f.core = f.bare(t, coreID)
 	c := ""
 	for _, n := range []string{"C0", "C1", "C8", "C9"} {
-		c = testkit.Commit(t, f.core, c, testkit.Text(map[string]string{"core.txt": n + "\n"}), nil, "feat(qits-1): "+n+"\n")
+		c = testkit.Commit(t, f.core, c, testkit.Text(map[string]string{"core.txt": n + "\n", shot: ref(n)}), nil, "feat(qits-1): "+n+"\n")
 		f.sha[n] = c
 	}
 	testkit.SetRef(t, f.core, "refs/heads/main", c)
@@ -125,10 +127,10 @@ func setup(t *testing.T) *fx {
 		if n == "L3" {
 			links = map[string]string{"core": f.sha["C1"]}
 		}
-		l = testkit.Commit(t, f.lib, l, testkit.Text(map[string]string{"lib.txt": n + "\n"}), links, "feat(qits-1): "+n+"\n")
+		l = testkit.Commit(t, f.lib, l, testkit.Text(map[string]string{"lib.txt": n + "\n", shot: ref(n)}), links, "feat(qits-1): "+n+"\n")
 		f.sha[n] = l
 	}
-	f.sha["L4"] = testkit.Commit(t, f.lib, f.sha["L3"], testkit.Text(map[string]string{"side.txt": "L4\n"}), nil, "feat(qits-1): L4\n")
+	f.sha["L4"] = testkit.Commit(t, f.lib, f.sha["L3"], testkit.Text(map[string]string{"side.txt": "L4\n", shot: ref("L4")}), nil, "feat(qits-1): L4\n")
 	testkit.SetRef(t, f.lib, "refs/heads/main", l)
 	for tag, n := range map[string]string{"2026.101.1": "L1", "2026.102.1": "L2", "2026.103.1": "L3", "2026.104.1": "L4",
 		"2026.106.1": "L6", "2026.107.1": "L7", "v1.0.0": "L1"} {

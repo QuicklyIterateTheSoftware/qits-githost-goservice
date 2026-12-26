@@ -3145,6 +3145,40 @@
       ]
     },
     {
+      "name": "a repository with test baselines",
+      "slug": "a-repository-with-test-baselines",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repositoryId": "00000000-0000-4000-8000-000000000002"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "listBaselinePins",
+          "method": "POST",
+          "path": "/githost/api/gc/baseline-pins",
+          "body": {
+            "pins": {
+              "deployments": [],
+              "dependencies": [],
+              "workspaceLaunches": [],
+              "projectLaunches": []
+            }
+          },
+          "status": 200,
+          "file": "a-repository-with-test-baselines/listBaselinePins.json",
+          "frozen": {
+            "ids": [],
+            "instants": [
+              "$.generatedAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a repository with the release tag",
       "slug": "a-repository-with-the-release-tag",
       "params": {

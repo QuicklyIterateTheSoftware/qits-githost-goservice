@@ -611,6 +611,31 @@ func (s *states) byID() map[string]func() params {
 			}
 			return params{"projectId": project, "repositoryId": id}
 		},
+		// The baselines to keep (qits-5380): seven release tags on main and an
+		// open branch, each with one reference. Releases 6 and 7 name the same
+		// baseline, and nothing keeps releases 1 and 2.
+		"a repository with test baselines": func() params {
+			project, id := uuid(), uuid()
+			s.create(id)
+			r := testkit.Repo(s.t, s.env.Deps.Repos, id)
+			commit := func(parent, baseline string) string {
+				return testkit.Commit(s.t, r, parent, testkit.Text(map[string]string{
+					".baselines/src/app/__screenshots__/page.png.ref": "sha256:" + strings.Repeat(baseline, 32) + " 10039\n",
+				}), nil, "feat(contract-1): baseline "+baseline+"\n")
+			}
+			c := ""
+			for i, baseline := range []string{"01", "02", "03", "04", "05", "06", "06"} {
+				c = commit(c, baseline)
+				testkit.SetRef(s.t, r, fmt.Sprintf("refs/tags/2026.10%d.120000", i+1), c)
+			}
+			testkit.SetRef(s.t, r, "refs/heads/main", c)
+			testkit.SetRef(s.t, r, "refs/heads/external/contract-2", commit(c, "0b"))
+			if _, err := s.rows().Upsert(context.Background(), id, repositories.Input{ProjectID: project, ProjectSlug: "contract",
+				Name: ptr(repoName), MainBranch: ptr("main"), Archetype: ptr("SERVICE"), Names: []string{repoName}, NamesRevision: 1}); err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"projectId": project, "repositoryId": id}
+		},
 		"a repository row exists": func() params {
 			project, id := uuid(), uuid()
 			s.row(id, project, true)

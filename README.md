@@ -28,6 +28,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | Archive and unarchive through a release request (below). |
 | `POST /githost/api/projects/<project>/repositories/restore` | Restore a deleted repository from its backup twin into the archive (below). |
 | `POST /githost/api/gc/tags` | The collection of release tags nothing keeps (below). |
+| `POST /githost/api/gc/baseline-pins` | The test baselines the kept releases and the branches name (below). |
 | `GET /githost/q/health/ready`, `…/live`, `…/started` | Health. Ready checks both databases and the volume; started answers once both databases are migrated and the crash recovery has run. |
 | `/bootstrap-git/<id>/…` | The cold boot's ingress; off unless `QITS_BOOTSTRAP_INGRESS_GIT_ENABLED=true`. |
 
@@ -208,6 +209,7 @@ call each of them.
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Edits `repository.archived` in `.config/qits/repository.yml` as text (refused with 422 `ARCHIVE_EDIT_REFUSED` when anything else would change), commits it on `archive/<name>` or `unarchive/<name>` and asks for that branch's release: 202 `requested`, or 200 `unchanged` when main already says so. **Until qits-3388 this host cannot ask for release requests: an edit answers 503 `release-requests-unavailable` and writes nothing** (`unchanged` still answers). |
 | `POST /githost/api/projects/<project>/repositories/restore` | the same | `{"name", "url"?, "component"?, "archetype"?}`: brings a deleted repository back from its backup twin straight into the archive (qits-4315). The twin is `url` (checked as adopt checks one: on the wrapper's forge, plain) or `../<name>.git` folded against the wrapper's backup url, then its `archived_<name>` sibling (a twin an archive already renamed). Every branch and tag is fetched into a new bare with a fresh id, through the backup's own plumbing (`forge.Git`: the stored forge credential, or the project's egress route) and as an import: no receive hook, no commit-subject check, no `SCMPublish*`. Main is the twin's HEAD branch. The twin is renamed to `archived_<name>` (the archive's renamer; skipped when it already is), then the row is written archived as `archived_<name>` in one transaction and `RepositoryArchived` goes out; no wrapper entry, no release request. A failure before the row removes the bare again. 201 `{repository, projectId}`; 200 with the row already at `archived_<name>`. Refused with nothing written: a name that is not a plain repository name or starts with `archived_` (400 `bad-request`), a reserved name (400 `reserved-name`), a url off the wrapper's forge (400 `backup-url-refused`), a name a repository of the project still answers to (409 `still-present`: archive it instead), backups off (409 `backups-disabled`), no wrapper backup url to derive from (409 `no-backup-url`), no twin answering with a branch (404 `no-twin`, naming the urls tried). A failed fetch or rename is 502 (`twin-fetch-failed`, `backup-twin-rename-failed`). |
 | `POST /githost/api/gc/tags` | `qits:admin`, `qits:admin-agent` | `{"dryRun"?, "pins"}`: judges every repository's release tags and deletes the ones nothing keeps (below). `dryRun` is true unless the body says false. |
+| `POST /githost/api/gc/baseline-pins` | the same | `{"pins"}`, as for `gc/tags`: answers `{"generatedAt", "refs", "blobs"}`, the SHA-256 of every test baseline to keep (below). Changes nothing. |
 
 **The sign-in websocket** (`internal/api/backups/signin.go`, `internal/signin`; qits-projects'
 `RemoteLoginTerminalSocket`, which is outside its OpenAPI document too). This is the contract the CLI
@@ -296,6 +298,22 @@ pinned, pinned as a gitlink or in flight. A repository or gitlink that cannot be
 nothing anywhere. Host deletes are `update-ref -d` at the judged object, announced as
 `SCMDeleteTag`; twin deletes are pushes leased to the judged object, 100 tags a push, under the
 repository's backup lock. Only tag refs go: **the object store is never collected.**
+
+**Baseline pins** (`internal/tagsgc/baselines.go`, qits-5380) tell qits-artifacts which test
+baselines to keep. `blobs` is the SHA-256 of each baseline a `.baselines/**/*.ref` file (one line,
+`sha256:<64 hex> <bytes>`; `.baselines` at the root only) names in the tree of a kept ref, sorted,
+each once. `refs` counts the kept refs, over all repositories. These are kept:
+
+- every branch;
+- every release tag the tag collection keeps as `NEWEST`, `PINNED_VERSION`, `GITLINK` or
+  `IN_FLIGHT`. `YOUNG` does not count: age alone keeps no baseline, nor does a young tag's gitlink;
+- every other tag, and every tag of a repository on disk without a row: the tag rule never deletes them.
+
+A deletion hangs on this list, so it is whole or an error: a repository, ref, tree or `.ref` file
+that cannot be read or parsed answers 500 `baselines-unreadable`, and `detail` names it. The refs
+are listed after the tags are judged, twice, so a merge or release made meanwhile leaves no gap. A
+`.baselines` directory or reference that many refs share is read once; 950 refs with 50,000
+different references take about two seconds.
 
 ## History reads
 
