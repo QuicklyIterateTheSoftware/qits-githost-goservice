@@ -160,7 +160,7 @@ func (a *api) decider(ctx context.Context) (string, error) {
 	if id.HasRole(access.MachineRole) {
 		return id.Name(), nil
 	}
-	if id.DeskOf() == "" || !a.d.IsPlatformDesk(ctx, id) {
+	if !id.IsDeskToken() || !a.d.IsPlatformDesk(ctx, id) {
 		return "", app.Refuse(http.StatusForbidden, "forbidden", "Only a person or the platform's delivery desk may make this decision, verified here:"+
 			" a person's qits CLI holding qits:admin, or the desk's own delivery token. Service clients, agents, CI, workstation"+
 			" tokens and another project's desk do not count.")

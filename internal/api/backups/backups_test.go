@@ -283,6 +283,38 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 	}
 }
 
+// The delivery desk without a project claim decides in every project, whether
+// or not one has the slug qits (qits-5426).
+func TestTheDeskWithoutAProjectDecidesAReset(t *testing.T) {
+	k := start(t)
+	if _, err := k.env.Deps.DB.Exec(context.Background(), "update project set slug = 'names'"); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"reason":"the forge seeded a README"}`
+	full := []string{"qits:desk", "qits:agent"}
+	mint := func(claims map[string]any, roles ...string) string {
+		claims["sub"] = "desk-of-all"
+		return k.env.Idp.Mint(t, roles, claims)
+	}
+	for what, bearer := range map[string]string{
+		"another project's desk": mint(map[string]any{"context_kind": "desk-delivery", "project": "another"}, full...),
+		"a claim of every one":   mint(map[string]any{"context_kind": "desk-delivery", "project": "*"}, full...),
+		"an empty list":          mint(map[string]any{"context_kind": "desk-delivery", "project": []string{}}, full...),
+		"another kind":           mint(map[string]any{"context_kind": "desk-session"}, full...),
+		"no kind":                mint(map[string]any{}, full...),
+		"desk-admin alone":       mint(map[string]any{"context_kind": "desk-delivery"}, "qits:desk-admin", "qits:agent"),
+		"a foreign client":       mint(map[string]any{"context_kind": "desk-delivery"}, "qits:desk", "qits:agent", "clients/dev-qits-ci"),
+	} {
+		t.Log(what)
+		k.refused(t, "POST", base+"/backup-reset", bearer, body, 403, "forbidden")
+	}
+	var r backup.Reset
+	raw := k.call(t, "POST", base+"/backup-reset", mint(map[string]any{"context_kind": "desk-delivery"}, full...), body, 200)
+	if err := json.Unmarshal([]byte(raw), &r); err != nil || r.DecidedBy != "desk-of-all" {
+		t.Fatalf("%+v %v", r, err)
+	}
+}
+
 func TestResetRefusals(t *testing.T) {
 	k := start(t)
 	k.refused(t, "POST", base+"/backup-reset", k.person, "", 400, "bad-request")

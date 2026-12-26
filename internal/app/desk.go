@@ -14,11 +14,15 @@ import (
 const PlatformProject = "qits"
 
 // IsPlatformDesk reports the platform's delivery desk: a desk (access.IsDesk)
-// whose project claim is the id of PlatformProject. "*" is no desk's claim.
-// When that id cannot be read, no desk is the platform's.
+// whose project claim is the id of PlatformProject, or a delivery desk's token
+// without a project claim (qits-5426). "*" is no desk's claim. When that id
+// cannot be read, no desk with a project claim is the platform's.
 func (d *Deps) IsPlatformDesk(ctx context.Context, id *access.Identity) bool {
 	if !id.IsDesk() {
 		return false
+	}
+	if !id.NamesProject() {
+		return id.IsDeliveryContext()
 	}
 	platform, err := d.Queries().ProjectIDBySlug(ctx, PlatformProject)
 	if err != nil {

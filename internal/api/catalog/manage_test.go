@@ -438,4 +438,7 @@ func TestThePlatformsDeskManagesEveryProject(t *testing.T) {
 	k.call(t, "PATCH", repoBase+ciID, k.env.Idp.Mint(t, []string{"qits:agent"}, map[string]any{"project": "platform"}), `{"name":"x"}`, 403)
 	k.call(t, "PATCH", repoBase+ciID, k.desk, `{"name":"names-a-service"}`, http.StatusOK)
 	k.call(t, "PATCH", repoBase+ciID, k.env.Idp.Mint(t, roles, map[string]any{"project": "platform"}), `{"name":"names-b-service"}`, http.StatusOK)
+	// A delivery desk's token without a project claim is the platform's too (qits-5426).
+	k.refused(t, "PATCH", repoBase+ciID, k.env.Idp.Mint(t, roles, map[string]any{"context_kind": "desk-session"}), `{"name":"x"}`, 403, "forbidden")
+	k.call(t, "PATCH", repoBase+ciID, k.env.Idp.Mint(t, roles, map[string]any{"context_kind": "desk-delivery"}), `{"name":"names-c-service"}`, http.StatusOK)
 }

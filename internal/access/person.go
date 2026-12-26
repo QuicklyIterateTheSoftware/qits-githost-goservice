@@ -39,21 +39,25 @@ func (i *Identity) Person() (string, bool) {
 	return i.Name(), i.Name() != ""
 }
 
-// DeskOf is the project a delivery desk's own token acts for, as
-// qits-projects' ApproverCheck.desk decides: context_kind desk-delivery, a
-// subject, qits:agent and qits:desk, no client group but its own, and a
-// project claim. It answers "" when the bearer is no desk's.
-func (i *Identity) DeskOf() string {
-	if i == nil || claim(i.Payload, ContextKindClaim) != DeskContextKind || strings.TrimSpace(i.Subject()) == "" ||
-		!i.HasRole(AgentRole) || !i.HasRole(DeskRole) {
-		return ""
+// IsDeliveryContext reports the context_kind of a delivery desk's token.
+func (i *Identity) IsDeliveryContext() bool {
+	return i != nil && claim(i.Payload, ContextKindClaim) == DeskContextKind
+}
+
+// IsDeskToken reports a delivery desk's own token, as qits-projects'
+// ApproverCheck.desk decides: context_kind desk-delivery, a subject,
+// qits:agent and qits:desk, and no client group but its own. It does not say
+// whose desk it is: app.IsPlatformDesk tells the platform's.
+func (i *Identity) IsDeskToken() bool {
+	if !i.IsDeliveryContext() || strings.TrimSpace(i.Subject()) == "" || !i.HasRole(AgentRole) || !i.HasRole(DeskRole) {
+		return false
 	}
 	for _, g := range i.Claims.Groups {
 		if strings.HasPrefix(g, ClientRolePrefix) && g != ClientRolePrefix+i.Subject() {
-			return ""
+			return false
 		}
 	}
-	return strings.TrimSpace(claim(i.Payload, ProjectClaim))
+	return true
 }
 
 // Name is the token's principal name, as MicroProfile JWT reads it: upn,

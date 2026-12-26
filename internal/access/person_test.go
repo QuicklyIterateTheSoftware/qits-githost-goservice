@@ -45,14 +45,14 @@ func TestPerson(t *testing.T) {
 		}
 	}
 	var none *access.Identity
-	if _, ok := none.Person(); ok || none.Name() != "" || none.DeskOf() != "" {
+	if _, ok := none.Person(); ok || none.Name() != "" || none.IsDeskToken() || none.IsDeliveryContext() || none.NamesProject() {
 		t.Fatal("no identity")
 	}
 }
 
-// Whose desk a token is, pinned as qits-projects' ApproverCheck.desk decides
+// What is a delivery desk's own token, pinned as qits-projects' ApproverCheck.desk decides
 // (service/src/main/java/eu/wohlben/qits/projects/security/ApproverCheck.java:120).
-func TestDeskOf(t *testing.T) {
+func TestIsDeskToken(t *testing.T) {
 	a, idp := authenticator(t)
 	identify := func(roles []string, claims map[string]any) *access.Identity {
 		t.Helper()
@@ -63,8 +63,14 @@ func TestDeskOf(t *testing.T) {
 		return id
 	}
 	desk := map[string]any{"context_kind": "desk-delivery", "project": " p1 "}
-	if p := identify([]string{"qits:agent", "qits:desk", "clients/test-subject"}, desk).DeskOf(); p != "p1" {
-		t.Fatalf("the desk of p1: %q", p)
+	for what, claims := range map[string]map[string]any{
+		"the desk of p1":           desk,
+		"a desk of every project":  {"context_kind": "desk-delivery", "project": "*"},
+		"a desk without a project": {"context_kind": "desk-delivery"},
+	} {
+		if !identify([]string{"qits:agent", "qits:desk", "clients/test-subject"}, claims).IsDeskToken() {
+			t.Errorf("%s has no desk's token", what)
+		}
 	}
 	for what, c := range map[string]struct {
 		roles  []string
@@ -74,11 +80,39 @@ func TestDeskOf(t *testing.T) {
 		"no qits:desk":     {[]string{"qits:agent"}, desk},
 		"no qits:agent":    {[]string{"qits:desk"}, desk},
 		"a foreign client": {[]string{"qits:agent", "qits:desk", "clients/dev-qits-ci"}, desk},
-		"no project":       {[]string{"qits:agent", "qits:desk"}, map[string]any{"context_kind": "desk-delivery"}},
+		"no kind":          {[]string{"qits:agent", "qits:desk"}, map[string]any{"project": "p1"}},
+		"desk-admin alone": {[]string{"qits:agent", "qits:desk-admin"}, desk},
 		"no subject":       {[]string{"qits:agent", "qits:desk"}, map[string]any{"context_kind": "desk-delivery", "project": "p1", "sub": ""}},
 	} {
-		if p := identify(c.roles, c.claims).DeskOf(); p != "" {
-			t.Errorf("%s is the desk of %q", what, p)
+		if identify(c.roles, c.claims).IsDeskToken() {
+			t.Errorf("%s is a desk's token", what)
+		}
+	}
+}
+
+// An absent, null or blank project claim names no project; any other value is a claim.
+func TestNamesProject(t *testing.T) {
+	a, idp := authenticator(t)
+	for what, c := range map[string]struct {
+		claims map[string]any
+		names  bool
+	}{
+		"absent":        {nil, false},
+		"null":          {map[string]any{"project": nil}, false},
+		"empty":         {map[string]any{"project": ""}, false},
+		"blank":         {map[string]any{"project": " "}, false},
+		"an id":         {map[string]any{"project": "p1"}, true},
+		"every project": {map[string]any{"project": "*"}, true},
+		"a list":        {map[string]any{"project": []string{"p1"}}, true},
+		"an empty list": {map[string]any{"project": []string{}}, true},
+		"a number":      {map[string]any{"project": 0}, true},
+	} {
+		id, err := a.Identify(request("Bearer " + idp.Mint(t, []string{"qits:desk"}, c.claims)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id.NamesProject() != c.names {
+			t.Errorf("%s: %v", what, id.NamesProject())
 		}
 	}
 }

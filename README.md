@@ -159,7 +159,9 @@ adopt, the reconcile) the backup twin check is asked; its refusal is the same SK
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403), except the platform's one delivery desk: that of the project
 with the slug `qits` acts in every project (qits-5058, `app.IsPlatformDesk`). While the project with
-that slug cannot be read, it is held to its own like any other. The wrapper repository itself cannot be renamed or deleted.
+that slug cannot be read, it is held to its own like any other. A desk whose token has no `project`
+claim and the `context_kind` `desk-delivery` is the platform's too, whether or not that project can
+be read (qits-5426). The wrapper repository itself cannot be renamed or deleted.
 
 **No rename while a release request is open** (qits-5161, `archive.RenameCheck`). The old name's address
 answers 404 at once, and the steps of a release hold that name. So before anything is written the githost asks

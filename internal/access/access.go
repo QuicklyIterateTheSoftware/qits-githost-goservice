@@ -35,8 +35,8 @@ var (
 	AdminRole      = "qits:admin"
 	AdminAgentRole = "qits:admin-agent"
 	DeskAdminRole  = "qits:desk-admin"
-	// DeskRole is a project's delivery desk, bound to its token's project
-	// claim (IsDesk, CoversProject).
+	// DeskRole is a delivery desk, bound to its token's project claim
+	// (IsDesk, CoversProject) unless it is the platform's.
 	DeskRole = "qits:desk"
 )
 
@@ -72,6 +72,21 @@ const ProjectClaim = "project"
 // only, the platform's in every one (app.DeskMayActIn).
 func (i *Identity) IsDesk() bool {
 	return i.HasRole(DeskRole) && !i.HasAny([]string{AdminRole, AdminAgentRole, MachineRole})
+}
+
+// NamesProject reports whether the token has a project claim. An absent, null
+// or blank one is none; a value that is no string is one, an empty list too.
+func (i *Identity) NamesProject() bool {
+	if i == nil {
+		return false
+	}
+	switch v := i.Payload[ProjectClaim].(type) {
+	case nil:
+		return false
+	case string:
+		return strings.TrimSpace(v) != ""
+	}
+	return true
 }
 
 // CoversProject reports whether the token's project claim covers project.
