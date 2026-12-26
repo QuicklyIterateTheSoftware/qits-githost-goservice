@@ -126,6 +126,7 @@ func (s *states) byName(all map[string]func() params) map[string]func() params {
 		"a repository with a side branch, asked for by its name":                 "a repository with a side branch",
 		"a repository with a branch off main, asked for by its name":             "a repository with a branch off main",
 		"a repository with a branch to fold, asked for by its name":              "a repository with a branch to fold",
+		"a repository with a branch to give up, asked for by its name":           "a repository with a branch to give up",
 		"a repository with the release tag, asked for by its name":               "a repository with the release tag",
 		"a repository whose main contains a commit, asked for by its name":       "a repository whose main contains a commit",
 		"a repository with a pact file history, asked for by its name":           "a repository with a pact file history",
@@ -303,6 +304,12 @@ func (s *states) byID() map[string]func() params {
 			n := s.named(contentFiles, true)
 			testkit.SetRef(s.t, testkit.Repo(s.t, s.env.Deps.Repos, n.id), "refs/heads/"+sideBranch, n.commit)
 			return n.with(params{"branch": sideBranch})
+		},
+		// The caller read the branch at sha, and gives it up with keep=true (qits-5025).
+		"a repository with a branch to give up": func() params {
+			n := s.named(contentFiles, true)
+			testkit.SetRef(s.t, testkit.Repo(s.t, s.env.Deps.Repos, n.id), "refs/heads/"+sideBranch, n.commit)
+			return n.with(params{"branch": sideBranch, "sha": n.commit})
 		},
 		"a repository without the given branch": func() params {
 			return s.named(contentFiles, true).with(params{"branch": sideBranch})

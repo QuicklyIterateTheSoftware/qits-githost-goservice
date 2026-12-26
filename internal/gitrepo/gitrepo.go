@@ -345,6 +345,24 @@ func (r *Repo) UpdateRef(ctx context.Context, args ...string) error {
 	return err
 }
 
+// MoveBranchTo deletes ref branch and has ref kept hold its commit sha, in one
+// ref transaction: both happen or neither. there says that kept holds sha
+// already. The branch must be at sha, and kept must be as there says, or
+// nothing changes. git writes kept before it deletes the branch, so a crash
+// between the two leaves both. A caller who leaves is treated as by UpdateRef.
+func (r *Repo) MoveBranchTo(ctx context.Context, branch, kept, sha string, there bool, reflog string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	keep := "create " + kept + "\x00" + sha + "\x00"
+	if there {
+		keep = "verify " + kept + "\x00" + sha + "\x00"
+	}
+	_, err := r.Run(context.WithoutCancel(ctx), strings.NewReader(keep+"delete "+branch+"\x00"+sha+"\x00"),
+		"update-ref", "-m", reflog, "--stdin", "-z")
+	return err
+}
+
 // ended is err with the context error in it when ctx has ended: a git that was
 // killed for it says only "signal: killed".
 func ended(ctx context.Context, err error) error {

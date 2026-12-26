@@ -28,6 +28,10 @@ const (
 	ContextKindClaim            = "context_kind"
 	CIRunContextKind            = "ci-run"
 
+	// ReservedPrefix is the githost's own refs: the commits kept of deleted
+	// branches (qits-5025). No push moves one, whatever the credential.
+	ReservedPrefix = "refs/qits/"
+
 	InvalidPatternRefusal    = "an external workstation credential without a valid git_ref_pattern claim may push nothing"
 	UnreadableGitRefsRefusal = "this credential's git_refs claim is not a list of refs, so it may push nothing"
 	NoIdentityRefusal        = "this push has no verified identity, so it may push nothing"
@@ -229,12 +233,27 @@ type Refusal struct {
 
 // RejectOutsideScope refuses the whole push when any ref is outside the
 // scope: every ref gets a reason. It returns nil when the scope covers the
-// push. The desk-admin and maintenance checks come first, as in Java.
+// push. The desk-admin check comes first, then the reserved refs, then the
+// maintenance branches.
 func RejectOutsideScope(commands []Command, s Scope) []Refusal {
 	if s.Rule == RuleDeskAdmin {
 		return all(commands, func(Command) string { return DeskAdminRefusal })
 	}
 	firstRefused := ""
+	for _, c := range commands {
+		if Reserved(c.Ref) {
+			firstRefused = c.Ref
+			break
+		}
+	}
+	if firstRefused != "" {
+		return all(commands, func(c Command) string {
+			if Reserved(c.Ref) {
+				return ReservedRefusal(c.Ref)
+			}
+			return "refused with the whole push, because " + ReservedRefusal(firstRefused)
+		})
+	}
 	for _, c := range commands {
 		if !s.AdmitsMaintenance(c.Ref) {
 			firstRefused = c.Ref
@@ -271,6 +290,18 @@ func RejectOutsideScope(commands []Command, s Scope) []Refusal {
 		}
 		return c.Ref + " is outside the push scope: " + allowance
 	})
+}
+
+// Reserved reports whether ref is one of the githost's own, or takes the place
+// of their directory.
+func Reserved(ref string) bool {
+	return strings.HasPrefix(ref+"/", ReservedPrefix)
+}
+
+// ReservedRefusal is why ref under refs/qits/ is refused.
+func ReservedRefusal(ref string) string {
+	return ref + " is the git host's own: it keeps the commits of deleted branches under " + ReservedPrefix +
+		", and no credential may push, update or delete one"
 }
 
 // MaintenanceRefusal is why ref under refs/heads/maintenance/ is refused.

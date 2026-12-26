@@ -14,6 +14,7 @@ import (
 	"net/http/cgi"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -120,7 +121,7 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 		return nil, nil
 	}
 
-	env := b.env(user)
+	env := b.env(user, hidesReserved(r, op))
 	state := ""
 	keep := false
 	if op == ReceivePack {
@@ -209,6 +210,23 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 	return moved, nil
 }
 
+// hidesReserved reports whether git leaves the host's own refs (qits-5025) out
+// of what it advertises. Protocols v0 and v1 and every push list all refs
+// before the client says what it wants, so there they are left out: they only
+// ever grow in number. In protocol v2 the client names the prefixes it asks
+// for, and a clone or fetch asks for branches and tags; there they stay, so
+// that a kept commit is fetched by its ref. Of a push only the advertisement
+// is concerned: moving such a ref is for the hooks to refuse and to log.
+func hidesReserved(r *http.Request, op string) bool {
+	if op == ReceivePack {
+		return false
+	}
+	if op == InfoRefs && r.URL.Query().Get("service") == ReceivePack {
+		return true
+	}
+	return !slices.Contains(strings.Split(r.Header.Get("Git-Protocol"), ":"), "version=2")
+}
+
 // The most refs a refusal's line names, and the longest reason it gives.
 const (
 	loggedRefs   = 5
@@ -281,7 +299,7 @@ func writeSynced(path string, data []byte) error {
 	return f.Close()
 }
 
-func (b *Backend) env(user string) []string {
+func (b *Backend) env(user string, hideReserved bool) []string {
 	config := [][2]string{
 		{"core.hooksPath", b.HooksDir},
 		{"http.receivepack", "true"},
@@ -304,6 +322,9 @@ func (b *Backend) env(user string) []string {
 		// stored, instead of counting and compressing every object.
 		{"pack.useBitmaps", "true"},
 		{"pack.allowPackReuse", cmp.Or(b.PackReuse, "true")},
+	}
+	if hideReserved {
+		config = append(config, [2]string{"transfer.hideRefs", strings.TrimSuffix(refrules.ReservedPrefix, "/")})
 	}
 	env := []string{
 		"GIT_PROJECT_ROOT=" + b.ReposDir,

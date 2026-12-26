@@ -3056,6 +3056,11 @@ paths:
   /githost/api/repositories/{repoId}/branches/{name}:
     delete:
       summary: Delete a branch
+      description: "Deletes the branch and announces it as SCMDeleteBranch, with the\
+        \ commit it was at. With keep=true the commit is kept in the same step as refs/qits/given-up/<branch>/<commit>:\
+        \ no garbage collection takes it, no branch list shows it, no push can move it. To take the\
+        \ branch back, fetch that ref and push it as the branch. Asked again with the same expectedSha,\
+        \ after the branch is gone and its commit is kept, the answer is 204 again, with no second event."
       operationId: deleteBranch
       parameters:
       - name: name
@@ -3069,8 +3074,14 @@ paths:
       - $ref: "#/components/parameters/projectOfRepository"
       - name: expectedSha
         in: query
+        description: "The commit the branch must be at, in full; needed with keep=true"
         schema:
           type: string
+      - name: keep
+        in: query
+        description: "Whether to keep the branch's commit under refs/qits/given-up/; false when left out"
+        schema:
+          type: boolean
       - name: projectId
         in: query
         description: "The repository's project as the event names it, by its slug"
@@ -3089,7 +3100,7 @@ paths:
         "403":
           description: Not Allowed
         "400":
-          description: "A parameter that is not of its form"
+          description: "A parameter that is not of its form, keep=true without expectedSha, or a name too long to keep (bad-request)"
           content:
             application/json:
               schema:
@@ -3101,7 +3112,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
-          description: "The default branch (protected-branch), or the branch is not at expectedSha (ref-moved)"
+          description: "The default branch (protected-branch), the branch is not at expectedSha (ref-moved), or another kept ref\
+            \ stands where this one would (kept-ref-taken). Nothing was deleted"
           content:
             application/json:
               schema:

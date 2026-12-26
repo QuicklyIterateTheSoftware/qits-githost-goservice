@@ -6,7 +6,8 @@
 //	POST   /githost/api/repositories/{repoId}/tags             create an annotated tag, never twice
 //	POST   /githost/api/repositories/{repoId}/commits          write files as one commit on a branch
 //	GET    /githost/api/repositories/{repoId}/branches/{name}  where a branch stands
-//	DELETE /githost/api/repositories/{repoId}/branches/{name}  delete a branch, never the default one
+//	DELETE /githost/api/repositories/{repoId}/branches/{name}  delete a branch, never the default one;
+//	                                                           keep=true keeps its commit under refs/qits/given-up/
 //	GET    /githost/api/repositories/{repoId}/contains         whether one commit is in another
 //
 // They are for machines only (qits:system); the branch read also admits
@@ -22,6 +23,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
@@ -543,7 +545,8 @@ func (h *handler) branch(ctx context.Context, call apigen.GetBranchCall) (none a
 // deleteBranch deletes a branch ref. The default branch is refused always,
 // not under the push seatbelt's switch: no caller of a primitive has a
 // reason to delete it. expectedSha, when given, must be where the branch
-// still points.
+// still points. keep=true needs it, and keeps the commit under keptRef in the
+// same step; asked again once that has happened, the answer is the same.
 func (h *handler) deleteBranch(ctx context.Context, call apigen.DeleteBranchCall) (none apigen.DeleteBranchAnswer, _ error) {
 	if !gitrepo.ValidID(call.RepoID()) {
 		return none, app.BadRequest("repoId must match " + gitrepo.IDPattern)
@@ -551,6 +554,14 @@ func (h *handler) deleteBranch(ctx context.Context, call apigen.DeleteBranchCall
 	expected, hasExpected := call.ExpectedSha(), call.HasExpectedSha()
 	if hasExpected && !shaRE.MatchString(expected) {
 		return none, app.BadRequest("expectedSha must be a full 40-hex commit sha")
+	}
+	given, err := call.Keep()
+	if err != nil {
+		return none, app.BadRequest("keep must be true or false")
+	}
+	keep := given != nil && *given
+	if keep && !hasExpected {
+		return none, app.BadRequest("keep=true needs expectedSha, the commit to keep")
 	}
 	ref := branchRef(call.Name())
 	if ref == "" {
@@ -573,14 +584,36 @@ func (h *handler) deleteBranch(ctx context.Context, call apigen.DeleteBranchCall
 	if err != nil {
 		return none, app.Fault("branch delete", err)
 	}
+	held := "" // what the kept ref holds
+	if keep {
+		if held, err = exactRef(ctx, repo, keptRef(ref, expected)); err != nil {
+			return none, app.Fault("branch delete", err)
+		}
+	}
+	if sha == "" && keep && held == expected {
+		return apigen.DeleteBranch204(), nil // done and announced before; the answer was lost
+	}
 	if sha == "" {
 		return none, app.Refuse(http.StatusNotFound, "no-such-branch", ref)
 	}
 	if hasExpected && sha != expected {
 		return none, app.Refuse(http.StatusConflict, "ref-moved", ref+" is at "+sha+", not "+expected)
 	}
-	if err := repo.UpdateRef(ctx, "-m", "qits-githost: delete "+ref, "-d", ref, sha); err != nil {
+	if keep {
+		err = h.keepAndDelete(ctx, repo, ref, sha, held)
+	} else {
+		err = repo.UpdateRef(ctx, "-m", "qits-githost: delete "+ref, "-d", ref, sha)
+	}
+	if err != nil {
+		if refused := (*app.Refusal)(nil); errors.As(err, &refused) {
+			return none, err
+		}
 		if current, rerr := exactRef(ctx, repo, ref); rerr == nil && current != sha {
+			if current == "" && keep {
+				if held, rerr = exactRef(ctx, repo, keptRef(ref, sha)); rerr == nil && held == sha {
+					return apigen.DeleteBranch204(), nil // the same call beside this one did it
+				}
+			}
 			return none, app.Refuse(http.StatusConflict, "ref-moved", ref+": LOCK_FAILURE")
 		}
 		return none, app.Fault("branch delete", err)
@@ -588,6 +621,50 @@ func (h *handler) deleteBranch(ctx context.Context, call apigen.DeleteBranchCall
 	h.d.Announcer.Announce(ctx, repo, address(repo.ID, call.ProjectID(), call.RepoName()),
 		[]refrules.Command{{Old: sha, New: gitrepo.ZeroSHA, Ref: ref}})
 	return apigen.DeleteBranch204(), nil
+}
+
+// givenUpPrefix is where the commits of branches deleted with keep=true stay.
+const givenUpPrefix = refrules.ReservedPrefix + "given-up/"
+
+// keptRef is the ref that keeps commit sha of the deleted branch ref:
+// refs/qits/given-up/<branch>/<sha>. The commit is part of the name, so a
+// branch given up, taken back and given up again keeps every commit.
+func keptRef(ref, sha string) string {
+	return givenUpPrefix + strings.TrimPrefix(ref, "refs/heads/") + "/" + sha
+}
+
+// keepAndDelete deletes branch ref at sha and keeps sha under keptRef, which
+// holds held ("" for nothing), in one step.
+func (h *handler) keepAndDelete(ctx context.Context, repo *gitrepo.Repo, ref, sha, held string) error {
+	kept := keptRef(ref, sha)
+	if len(filepath.Join(repo.Dir, kept))+len(".lock") >= syscall.PathMax {
+		return app.BadRequest("the branch's name is too long to keep its commit under " + givenUpPrefix)
+	}
+	taken := func(by string) error {
+		return app.Refuse(http.StatusConflict, "kept-ref-taken", kept+" cannot be made: "+by+" is there. Nothing was deleted")
+	}
+	if held != "" && held != sha {
+		return taken("the ref with the commit " + held)
+	}
+	err := repo.MoveBranchTo(ctx, ref, kept, sha, held != "", "qits-githost: give up "+ref)
+	if err == nil {
+		return nil
+	}
+	// A ref is a file and its name's parts are directories. Two kept refs meet
+	// there when one branch's name is another's with a commit id behind it.
+	for dir := filepath.Dir(kept); len(dir) > len(givenUpPrefix); dir = filepath.Dir(dir) {
+		if !shaRE.MatchString(filepath.Base(dir)) {
+			continue // no kept ref ends so
+		}
+		if other, rerr := exactRef(ctx, repo, dir); rerr == nil && other != "" {
+			return taken(dir)
+		}
+	}
+	below, rerr := repo.ForEachRef(ctx, "--count=1", "--format=%(refname)", "--", kept+"/")
+	if name := strings.TrimSpace(string(below)); rerr == nil && name != "" {
+		return taken(name)
+	}
+	return err
 }
 
 // --- contains --------------------------------------------------------------

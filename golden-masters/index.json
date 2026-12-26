@@ -2036,6 +2036,115 @@
       ]
     },
     {
+      "name": "a repository with a branch to give up",
+      "slug": "a-repository-with-a-branch-to-give-up",
+      "params": {
+        "branch": "maintenance/contract",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteBranch",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{repositoryId}/branches/{branch}",
+          "query": {
+            "expectedSha": "{sha}",
+            "keep": "true",
+            "projectId": "{projectId}",
+            "repoName": "{repoName}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "SCMDeleteBranch"
+          ],
+          "events": [
+            {
+              "name": "SCMDeleteBranch",
+              "file": "a-repository-with-a-branch-to-give-up/deleteBranch.SCMDeleteBranch.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.projectId",
+                  "$.sha"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a repository with a branch to give up, asked for by its name",
+      "slug": "a-repository-with-a-branch-to-give-up-asked-for-by-its-name",
+      "params": {
+        "branch": "maintenance/contract",
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "repoName": "contract-service",
+        "repositoryId": "00000000-0000-4000-8000-000000000002",
+        "sha": "0000000000000000000000000000000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "deleteBranch",
+          "method": "DELETE",
+          "path": "/githost/api/repositories/{repoName}/branches/{branch}",
+          "query": {
+            "expectedSha": "{sha}",
+            "keep": "true",
+            "project": "{projectSlug}",
+            "projectId": "{projectSlug}",
+            "repoName": "{repoName}"
+          },
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          },
+          "publishes": [
+            "SCMDeleteBranch"
+          ],
+          "events": [
+            {
+              "name": "SCMDeleteBranch",
+              "file": "a-repository-with-a-branch-to-give-up-asked-for-by-its-name/deleteBranch.SCMDeleteBranch.json",
+              "frozen": {
+                "ids": [
+                  "$.repoId"
+                ],
+                "instants": [
+                  "$.receivedAt"
+                ],
+                "strings": [
+                  "$.sha"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
       "name": "a repository with a branch to fold",
       "slug": "a-repository-with-a-branch-to-fold",
       "params": {

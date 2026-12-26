@@ -190,6 +190,32 @@ func TestMaintenanceBranches(t *testing.T) {
 	}
 }
 
+// refs/qits/ is the githost's own (qits-5025): no credential moves a ref there.
+func TestNobodyPushesAReservedRef(t *testing.T) {
+	kept := ReservedPrefix + "given-up/a/" + sha1
+	wide := Scope{Rule: RuleGitRefs, Holder: "x", Refs: []string{"refs/*", "refs/heads/*"}}
+	for name, s := range map[string]Scope{
+		"service": ScopeOf(cred([]string{SystemRole}, nil)),
+		"agent":   ScopeOf(cred([]string{"qits:agent"}, map[string]any{GitRefsClaim: refs("refs/heads/*", kept)})),
+		"person":  ScopeOf(cred(nil, map[string]any{CredentialTypeClaim: "cli"})),
+		"desk":    ScopeOf(cred([]string{DeskAdminRole}, nil)),
+		"wide":    wide,
+	} {
+		for _, c := range []Command{update(kept), {Old: zero, New: sha1, Ref: kept}, {Old: sha1, New: zero, Ref: kept}, update("refs/qits"), update("refs/qits/x")} {
+			if RejectOutsideScope([]Command{c}, s) == nil {
+				t.Errorf("%s may %s %s", name, c.Kind(), c.Ref)
+			}
+		}
+	}
+	got := RejectOutsideScope([]Command{update("refs/heads/a"), update(kept)}, ScopeOf(cred([]string{SystemRole}, nil)))
+	if len(got) != 2 || !strings.HasPrefix(got[0].Reason, "refused with the whole push, because "+kept) || got[1].Reason != ReservedRefusal(kept) {
+		t.Fatalf("%+v", got)
+	}
+	if Reserved("refs/qits-probe/twin") || Reserved("refs/heads/refs/qits/x") {
+		t.Fatal("a ref beside refs/qits/ is reserved")
+	}
+}
+
 func TestAMixedPushIsRefusedWhole(t *testing.T) {
 	s := ScopeOf(cred([]string{"qits:agent"}, map[string]any{GitRefsClaim: refs("refs/heads/a")}))
 	got := RejectOutsideScope([]Command{update("refs/heads/a"), update("refs/heads/main")}, s)

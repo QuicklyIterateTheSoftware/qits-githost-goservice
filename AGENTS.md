@@ -28,6 +28,8 @@ and `sqlc vet` and commit the generated code; CI fails on stale code.
 - **Every ref move is announced**, whichever door moved it (push or REST primitive).
   Move it with `gitrepo.Repo.UpdateRef`: from there on the caller who leaves stops neither the move
   nor its event (qits-4822).
+- **`refs/qits/` is this host's own** (qits-5025): kept commits of given-up branches. Nothing
+  announces a ref there, no push moves one, and nothing deletes one.
 - **A caller who leaves is no ERROR, and cuts no clean-up short** (qits-4800). Log why a request
   failed with `app.Deps.Fail` or `LogFailure`; what puts right a half-done request runs on
   `app.Cleanup`.

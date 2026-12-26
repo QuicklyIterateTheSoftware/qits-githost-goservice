@@ -2461,7 +2461,8 @@ func (c DeleteBranchCall) Project() string { return c.isDeleteBranchCall.Text("q
 // HasProject reports whether the call has the parameter project, be it empty.
 func (c DeleteBranchCall) HasProject() bool { return c.isDeleteBranchCall.Given("query", "project") }
 
-// ExpectedSha is the query parameter expectedSha.
+// ExpectedSha is the query parameter expectedSha. The commit the branch must be at, in full;
+// needed with keep=true
 func (c DeleteBranchCall) ExpectedSha() string {
 	return c.isDeleteBranchCall.Text("query", "expectedSha")
 }
@@ -2469,6 +2470,12 @@ func (c DeleteBranchCall) ExpectedSha() string {
 // HasExpectedSha reports whether the call has the parameter expectedSha, be it empty.
 func (c DeleteBranchCall) HasExpectedSha() bool {
 	return c.isDeleteBranchCall.Given("query", "expectedSha")
+}
+
+// Keep is the query parameter keep. Whether to keep the branch's commit under
+// refs/qits/given-up/; false when left out
+func (c DeleteBranchCall) Keep() (*bool, error) {
+	return apicall.Optional(c.isDeleteBranchCall, "query", "keep", apicall.Bool)
 }
 
 // ProjectID is the query parameter projectId. The repository's project as the event names it,
@@ -2503,7 +2510,8 @@ func DeleteBranch401() DeleteBranchAnswer { return DeleteBranchAnswer{apicall.Em
 // DeleteBranch403 answers 403. Not Allowed
 func DeleteBranch403() DeleteBranchAnswer { return DeleteBranchAnswer{apicall.Empty(403)} }
 
-// DeleteBranch400 answers 400. A parameter that is not of its form
+// DeleteBranch400 answers 400. A parameter that is not of its form, keep=true without
+// expectedSha, or a name too long to keep (bad-request)
 func DeleteBranch400(body PrimitiveError) DeleteBranchAnswer {
 	return DeleteBranchAnswer{apicall.JSON(400, body)}
 }
@@ -2514,8 +2522,9 @@ func DeleteBranch404(body PrimitiveError) DeleteBranchAnswer {
 	return DeleteBranchAnswer{apicall.JSON(404, body)}
 }
 
-// DeleteBranch409 answers 409. The default branch (protected-branch), or the branch is not at
-// expectedSha (ref-moved)
+// DeleteBranch409 answers 409. The default branch (protected-branch), the branch is not at
+// expectedSha (ref-moved), or another kept ref stands where this one would (kept-ref-taken).
+// Nothing was deleted
 func DeleteBranch409(body PrimitiveError) DeleteBranchAnswer {
 	return DeleteBranchAnswer{apicall.JSON(409, body)}
 }

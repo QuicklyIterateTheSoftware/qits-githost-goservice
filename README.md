@@ -144,7 +144,7 @@ Bodies are capped at 64 KiB.
 | `PATCH /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | `{"name"}`: the repository answers to the new name alone; the entry and its gitlink move to the new path in one commit; publishes `RepositoryRenamed` with qits-projects' payload. Refused while a release request of the repository is open (below); its own name again changes nothing. |
 | `PUT /githost/api/repositories/<id>/main-branch` | the same | `{"branch"}`: the branch must exist (400 `unknown-branch`). |
 | `DELETE /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent` | Deletes the row, its names and its bare and publishes `RepositoryDeleted` (`projectId` the slug, `repositoryId`, `name` when it has one, `deletedAt`). Only for a repository nobody needs to read again: an archived one, or one with no history (no ref, or no bare). One that is not archived and holds any ref is refused first, with nothing written (409 `archive-first`, qits-4315): retire it with `qits repositories archive`, which keeps it readable as `archived_<name>`. One the wrapper still declares is refused (409 `still-declared`) unless `?removeFromWrapper=true`, which first takes its entry and gitlink out in one commit. The project teardown (`DELETE …/<project>/repositories`) is not bound by the history rule. |
-| `DELETE /githost/api/repositories/<id>/branches?branch=` | `qits:admin`, `qits:admin-agent` | A person deletes a branch (qits-projects' `deleteBranch`). Refuses, in this order: a component its project's wrapper does not declare (400 `bad-request`; a wrapper that declares nothing or cannot be read lets it through, as qits-projects), a name that is not a branch name (400 `bad-request`), a branch a workspace forks from (400 `has-child-workspaces`; 503 `workspaces-unavailable` while this host cannot ask qits-workspaces, so today every call ends here), no bare (404), the main branch, HEAD's or the row's (400 `protected-branch`), a branch that does not exist (404 `no-such-branch`). The ref is removed as a compare-and-swap (409 `ref-moved`) and `SCMDeleteBranch` is published. Answers `{"success": true}`. The machine primitive `DELETE …/branches/<name>` stays as it is. |
+| `DELETE /githost/api/repositories/<id>/branches?branch=` | `qits:admin`, `qits:admin-agent` | A person deletes a branch (qits-projects' `deleteBranch`). Refuses, in this order: a component its project's wrapper does not declare (400 `bad-request`; a wrapper that declares nothing or cannot be read lets it through, as qits-projects), a name that is not a branch name (400 `bad-request`), a branch a workspace forks from (400 `has-child-workspaces`; 503 `workspaces-unavailable` while this host cannot ask qits-workspaces, so today every call ends here), no bare (404), the main branch, HEAD's or the row's (400 `protected-branch`), a branch that does not exist (404 `no-such-branch`). The ref is removed as a compare-and-swap (409 `ref-moved`) and `SCMDeleteBranch` is published. Answers `{"success": true}`. The machine primitive `DELETE …/branches/<name>` is another door ("Giving up a branch"). |
 
 **The backup url** of a repository is where its content is pushed, so it fails closed. A
 `.gitmodules` entry's url, or adopt's `url`, is relative (`../<name>.git`), folded against the
@@ -411,6 +411,8 @@ refused with 503 `workspaces-unavailable`.
   `qits:system` client. Only that ref is refused; the rest of the push lands.
 - **Every new commit's message has an accepted form** (`internal/refrules/messages.go`, the shared
   vectors in `internal/refrules/testdata`). A repository with no ref adopts its history unchecked.
+- **`refs/qits/` is this host's own** (qits-5025): no push creates, moves or deletes a ref there,
+  whatever the credential, `qits:system` included. Such a push is refused whole.
 
 ### How the rules run
 
@@ -431,6 +433,31 @@ push's scratch directory, and the handler logs it when git has ended. What canno
 only missing in the log: the push stays refused. For a commit message the line gives the number of
 commits and the first one's id, never its text. A workspace's daemon tries a refused push again, at most
 every 10 minutes in the end, and each try has its line.
+
+## Giving up a branch (qits-5025)
+
+`DELETE /githost/api/repositories/<repository>/branches/<branch>?expectedSha=<commit>&keep=true`
+(`qits:system`) deletes a branch and keeps its last commit as
+`refs/qits/given-up/<branch>/<commit>`, both in one ref transaction. Without `keep` the door only
+deletes.
+
+- **Answers.** 204: deleted and kept, `SCMDeleteBranch` is published with the commit. 204 also,
+  without a second event, when the branch is gone and that commit is kept already: a caller who lost
+  the answer asks again. 400 `bad-request`: no `expectedSha`, or a parameter not of its form. 404
+  `no-such-repository` or `no-such-branch`. 409, with nothing deleted: `protected-branch` (the default
+  branch), `ref-moved` (the branch is not at `expectedSha`), `kept-ref-taken` (another kept ref stands
+  where this one would, which takes a branch named like another with a commit id behind it).
+- **Taking it back** needs only the right to read the repository and to push the branch:
+  `git fetch origin refs/qits/given-up/<branch>/<commit>`, then
+  `git push origin FETCH_HEAD:refs/heads/<branch>`. The kept ref stays.
+- **It lasts** as long as the repository's directory here: a repack keeps what any ref reaches, and
+  nothing deletes a kept ref. A rename and an archive leave the directory alone. The GitHub backup
+  holds only main and the tags, so a restore from it brings no kept commit back.
+- **Who sees it.** No branch list. In git's protocol v2 a client asks for the refs it wants, and a
+  clone or fetch asks for branches and tags; only a `git ls-remote` without `--heads` or `--tags` and a
+  mirror (`refs/*`) are told the kept refs. Protocols v0 and v1, and every push, are sent all refs
+  before they ask, so there the kept ones are left out (`transfer.hideRefs`): over v0 fetch the
+  commit by its id.
 
 ## Direct ingress (qits-3260)
 
