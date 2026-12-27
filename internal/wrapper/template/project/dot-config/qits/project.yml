@@ -13,11 +13,8 @@
 # collapsing a project's environments is not something a misspelling should be able to do.
 supports_environments: true
 
-# The project's front desk (its agent container running the project.work session).
-# ON_DEMAND (the default, and what an absent key means): up while the desk panel is open,
-# plus the idle window. ALWAYS_ON: kept up permanently, and the session starts by itself.
-# front_desk:
-#   lifecycle: ON_DEMAND
+# There is no front desk to declare here: the platform has one desk and one UI builder for all
+# projects, those of the project qits, and `front_desk` in another project's file starts nothing.
 
 # Where the names under this project's subdomain come from: a list of sources, each the application
 # that answers the names and the absolute path of its answer. When two sources give the same name,
