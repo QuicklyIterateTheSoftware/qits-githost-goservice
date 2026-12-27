@@ -123,3 +123,28 @@ func TestADeletionWithoutAnOldCommitDoesNotPassTheSeatbelt(t *testing.T) {
 		t.Fatalf("main is at %q: %v", got, err)
 	}
 }
+
+// git takes a no-break space in the name of a ref; no rule may lose such a ref.
+func TestANoBreakSpaceHidesNoRef(t *testing.T) {
+	f := start(t, nil)
+	f.provision(t)
+	f.seed(t)
+	agent := f.Idp.Mint(t, []string{"qits:agent"}, map[string]any{"context_kind": "workspace",
+		"git_refs": []string{"refs/heads/ticket/qits-1", "refs/heads/ticket/qits-1-*"}})
+	repo := testkit.Repo(t, f.Deps.Repos, repoID)
+	dir := t.TempDir()
+	f.MustGit(t, "", agent, "clone", "-q", f.url("contract-service"), dir)
+	f.MustGit(t, dir, agent, "commit", "-q", "--allow-empty", "-m", "feat(qits-1): x")
+	for _, ref := range []string{"refs/heads/other\u00a0x", "refs/qits/given-up/a\u00a0b", "refs/tags/2026.1.1\u00a0"} {
+		out, err := f.Git(t, dir, agent, "push", "origin", "HEAD:"+ref)
+		if sha, _ := repo.RefSHA(t.Context(), ref); err == nil || sha != "" {
+			t.Errorf("%q is at %q: %s", ref, sha, out)
+		}
+	}
+	const own = "refs/heads/ticket/qits-1-a\u00a0b"
+	f.MustGit(t, dir, agent, "push", "-q", "origin", "HEAD:"+own)
+	f.rawDelete(t, agent, strings.Repeat("0", 40), own)
+	if sha, _ := repo.RefSHA(t.Context(), own); sha == "" {
+		t.Error("the agent deleted the branch")
+	}
+}

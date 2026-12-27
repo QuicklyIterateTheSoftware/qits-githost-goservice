@@ -412,6 +412,8 @@ refused with 503 `workspaces-unavailable`.
   branches of a list, an ad-hoc agent's `external/<name>`, belong to no item and cannot be given up:
   the agent may delete those. A platform service client and a person are not concerned. **A force push
   is not checked**: it can still take a branch's commits away without keeping them.
+- **A ref the hook cannot read refuses the push**: git allows characters such as a no-break space in the
+  name of a ref, and a line that the hook skipped would pass every rule.
 - **The default branch's seatbelt** (`QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, default true, or
   a row in `repository_protection`) refuses updating or deleting HEAD's branch, unless
   `-o qits.release` and a fast-forward, or `-o qits.token=<QITS_REPOSITORIES_GIT_PUSH_TOKEN>` from a

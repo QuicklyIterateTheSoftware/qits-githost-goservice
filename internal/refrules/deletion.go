@@ -53,7 +53,7 @@ func (s Scope) deletionRefusal(ref, repository string) string {
 		command += " --branch " + branch
 	}
 	return "an agent does not delete the branch of a ticket or an epic with a push. Give it up instead, and its last commit is kept: `" +
-		command + ` --reason "<why>"` + "`"
+		command + ` --reason "<why>"` + "`. In another project's repository than the item's, have a person delete it"
 }
 
 // itemOf is the id of the item ref belongs to, by the longest entry that

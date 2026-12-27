@@ -193,18 +193,22 @@ func Main(name string, args []string, stdin io.Reader, stderr io.Writer) int {
 	return code
 }
 
-func readCommands(r io.Reader) ([]refrules.Command, error) {
-	var out []refrules.Command
+// readCommands reads git's "<old> <new> <ref>" lines and counts those that it
+// cannot read. Only the space of ASCII divides them: git allows a no-break
+// space and its kind in the name of a ref, and a line that got lost here would
+// pass every rule (qits-5460).
+func readCommands(r io.Reader) (out []refrules.Command, unread int, err error) {
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 64*1024), 1<<20)
 	for sc.Scan() {
-		f := strings.Fields(sc.Text())
-		if len(f) != 3 {
+		f := strings.SplitN(sc.Text(), " ", 3)
+		if len(f) != 3 || f[0] == "" || f[1] == "" || f[2] == "" {
+			unread++
 			continue
 		}
 		out = append(out, refrules.Command{Old: f[0], New: f[1], Ref: f[2]})
 	}
-	return out, sc.Err()
+	return out, unread, sc.Err()
 }
 
 func scope() refrules.Scope {
@@ -226,7 +230,10 @@ func pushOptions() []string {
 }
 
 func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
-	commands, err := readCommands(stdin)
+	commands, unread, err := readCommands(stdin)
+	if err == nil && unread > 0 {
+		err = fmt.Errorf("%d of the push's refs cannot be read", unread)
+	}
 	if err != nil {
 		return 1, err
 	}
@@ -444,7 +451,8 @@ func postReceive(stdin io.Reader) error {
 	return f.Close()
 }
 
-// Received reads the refs a push moved from its state directory.
+// Received reads the refs a push moved from its state directory. A line that a
+// crash cut off is left out.
 func Received(state string) ([]refrules.Command, error) {
 	f, err := os.Open(filepath.Join(state, ReceivedFile))
 	if errors.Is(err, os.ErrNotExist) {
@@ -454,5 +462,6 @@ func Received(state string) ([]refrules.Command, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return readCommands(f)
+	moves, _, err := readCommands(f)
+	return moves, err
 }

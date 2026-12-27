@@ -129,7 +129,7 @@ func TestPreReceiveRefusesARefOutsideTheScope(t *testing.T) {
 	c := commit("", "feat(qits-1): one")
 	person := refrules.ScopeOf(&refrules.Credential{Claims: map[string]any{refrules.CredentialTypeClaim: "cli"}})
 	state := push(t, person, "")
-	stdin := fmt.Sprintf("%s %s refs/heads/main\n%s %s refs/heads/main\nshort line\n", zero, c, zero, c)
+	stdin := fmt.Sprintf("%s %s refs/heads/main\n%s %s refs/heads/main\n", zero, c, zero, c)
 	code, out := run("pre-receive", stdin)
 	if code != 1 || strings.Count(out, "refs/heads/main: ") != 1 {
 		t.Fatalf("%d %q", code, out)

@@ -40,3 +40,22 @@ func TestTheUpdateHookRefusesWithoutAVerdict(t *testing.T) {
 		t.Fatalf("refused ref: %d %q", code, out)
 	}
 }
+
+// A line that is not read is refused, not skipped: no rule would see it.
+func TestThePreReceiveHookReadsEveryRef(t *testing.T) {
+	zero, sha := strings.Repeat("0", 40), strings.Repeat("a", 40)
+	for _, space := range []string{"\u00a0", "\u0085", "\u2003", "\u3000"} {
+		got, unread, err := readCommands(strings.NewReader(zero + " " + sha + " refs/heads/a" + space + "b\n" + sha + " " + zero + " refs/heads/c\n"))
+		if err != nil || unread != 0 || len(got) != 2 || got[0].Ref != "refs/heads/a"+space+"b" || got[1].Ref != "refs/heads/c" {
+			t.Errorf("%q: %+v, %d not read, %v", space, got, unread, err)
+		}
+	}
+	t.Setenv(EnvState, t.TempDir())
+	t.Setenv(EnvScope, `{"rule":"SERVICE_CLIENT"}`)
+	for _, line := range []string{zero + " " + sha, sha + "  refs/heads/a", "x"} {
+		var out strings.Builder
+		if code, err := preReceive(strings.NewReader(line+"\n"), &out); code == 0 || err == nil {
+			t.Errorf("%q passed: %q", line, out.String())
+		}
+	}
+}
