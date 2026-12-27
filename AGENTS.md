@@ -30,6 +30,9 @@ and `sqlc vet` and commit the generated code; CI fails on stale code.
   nor its event (qits-4822).
 - **`refs/qits/` is this host's own** (qits-5025): kept commits of given-up branches. Nothing
   announces a ref there, no push moves one, and nothing deletes one.
+- **An agent's push deletes no `ticket/…` or `epic/…` branch** (qits-5460,
+  `internal/refrules/deletion.go`): it gives the branch up. A command deletes when its new commit is
+  zeros, whatever it says the old one is.
 - **A caller who leaves is no ERROR, and cuts no clean-up short** (qits-4800). Log why a request
   failed with `app.Deps.Fail` or `LogFailure`; what puts right a half-done request runs on
   `app.Cleanup`.
