@@ -8,8 +8,8 @@
 // read nothing else.
 //
 //   - pre-receive refuses the whole push when a ref is outside the
-//     credential's scope, or when a new commit's message has no accepted
-//     form. The default branch's seatbelt refuses single refs, which a
+//     credential's scope, when an agent deletes the branch of a ticket or an
+//     epic, or when a new commit's message has no accepted form. The default branch's seatbelt refuses single refs, which a
 //     pre-receive hook cannot do, so it writes those refusals to the push's
 //     state directory instead and accepts the push.
 //   - update refuses each ref the pre-receive hook wrote down.
@@ -47,6 +47,9 @@ const (
 	EnvScope = "QITS_GITHOST_PUSH_SCOPE"
 	// EnvProtectedRef is the ref the seatbelt protects, empty for none.
 	EnvProtectedRef = "QITS_GITHOST_PROTECTED_REF"
+	// EnvRepository is the repository's name as the push used it, empty for
+	// none.
+	EnvRepository = "QITS_GITHOST_PUSH_REPOSITORY"
 	// EnvPushToken is the configured -o qits.token= value.
 	EnvPushToken = "QITS_GITHOST_PUSH_TOKEN"
 )
@@ -63,6 +66,7 @@ const (
 // The rules a Refusal names.
 const (
 	RuleScope         = "scope"
+	RuleDeletion      = "branch deletion"
 	RuleProtectedRef  = "protected ref"
 	RuleCommitMessage = "commit message"
 	// RuleNoVerdict and RuleHookFailed are this host's own trouble.
@@ -230,6 +234,11 @@ func preReceive(stdin io.Reader, stderr io.Writer) (int, error) {
 	if refused := refrules.RejectOutsideScope(commands, s); refused != nil {
 		writeRefusals(stderr, refused)
 		note(Refusal{Rule: RuleScope, Refs: refsOf(commands), Reason: refused[0].Reason})
+		return 1, nil
+	}
+	if refused := refrules.RejectItemBranchDeletion(commands, s, os.Getenv(EnvRepository)); refused != nil {
+		writeRefusals(stderr, refused)
+		note(Refusal{Rule: RuleDeletion, Refs: refsOf(commands), Reason: refused[0].Reason})
 		return 1, nil
 	}
 	protection := refrules.Protection{

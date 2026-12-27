@@ -405,6 +405,13 @@ refused with 503 `workspaces-unavailable`.
   token (only `refs/heads/external/*`), then a `qits:system` client (anything), else nothing.
   `qits:desk-admin` never pushes; `refs/heads/maintenance/automations/*` only for a bump run's exact
   entry. A push outside the scope is refused whole.
+- **An agent deletes no branch of a ticket or an epic by a push** (qits-5460): a credential with a
+  `git_refs` list may not delete `ticket/…` or `epic/…`, also not when main has all its commits. The
+  push is refused whole, and the refusal names `qits work branch give-up`, which asks for a reason,
+  looks for an open release request and keeps the last commit ("Giving up a branch" below). The other
+  branches of a list, an ad-hoc agent's `external/<name>`, belong to no item and cannot be given up:
+  the agent may delete those. A platform service client and a person are not concerned. **A force push
+  is not checked**: it can still take a branch's commits away without keeping them.
 - **The default branch's seatbelt** (`QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, default true, or
   a row in `repository_protection`) refuses updating or deleting HEAD's branch, unless
   `-o qits.release` and a fast-forward, or `-o qits.token=<QITS_REPOSITORIES_GIT_PUSH_TOKEN>` from a
@@ -420,15 +427,16 @@ The HTTP handler decides the scope and the protected ref before git starts, and 
 the environment. git receive-pack runs the hooks in `core.hooksPath`, which are two-line scripts that
 exec this same binary as `qits-githost-goservice hook <name>`:
 
-- `pre-receive` refuses a push outside the scope, or with a malformed commit message;
+- `pre-receive` refuses a push outside the scope, one by which an agent deletes the branch of a ticket
+  or an epic, or one with a malformed commit message;
 - `update` refuses each ref the seatbelt refused (a pre-receive hook can only refuse a whole push);
 - `post-receive` writes the refs that moved to the push's scratch directory.
 
 The token never reaches git: the handler strips `Authorization` before it starts http-backend.
 
 Every refused push is logged once (qits-5113): `push refused` with `repository`, `branch`, the
-credential's `subject` and the `rule`: `scope`, `protected ref` or `commit message` at INFO, `no
-verdict` or `hook failed` (this host's own trouble) at WARN. The hook that refuses writes it to the
+credential's `subject` and the `rule`: `scope`, `branch deletion`, `protected ref` or `commit message` at
+INFO, `no verdict` or `hook failed` (this host's own trouble) at WARN. The hook that refuses writes it to the
 push's scratch directory, and the handler logs it when git has ended. What cannot be written there is
 only missing in the log: the push stays refused. For a commit message the line gives the number of
 commits and the first one's id, never its text. A workspace's daemon tries a refused push again, at most

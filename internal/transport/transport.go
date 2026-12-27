@@ -66,7 +66,8 @@ type Push struct {
 	// be durable when it returns; an error keeps the state directory, so a
 	// later Recover announces the push again.
 	Announce func(Received) error
-	// Name is the repository's name in the log; empty is its id.
+	// Name is the repository's name in the log and in a refusal; empty is its
+	// id in the log.
 	Name string
 }
 
@@ -166,6 +167,7 @@ func (b *Backend) Serve(w http.ResponseWriter, r *http.Request, repo *gitrepo.Re
 			hooks.EnvScope+"="+string(scope),
 			hooks.EnvProtectedRef+"="+push.ProtectedRef,
 			hooks.EnvPushToken+"="+b.PushToken,
+			hooks.EnvRepository+"="+push.Name,
 		)
 	}
 

@@ -212,13 +212,14 @@ type Command struct {
 	Ref string
 }
 
-// Kind is CREATE, UPDATE or DELETE.
+// Kind is CREATE, UPDATE or DELETE. New decides first: git also deletes a
+// branch for a client that sends zeros for its old commit.
 func (c Command) Kind() string {
 	switch {
-	case c.Old == zero:
-		return "CREATE"
 	case c.New == zero:
 		return "DELETE"
+	case c.Old == zero:
+		return "CREATE"
 	}
 	return "UPDATE"
 }
