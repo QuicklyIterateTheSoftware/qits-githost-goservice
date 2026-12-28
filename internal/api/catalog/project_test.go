@@ -42,9 +42,12 @@ func TestTheWrapperOfANewProjectIsMade(t *testing.T) {
 	k := start(t, options{})
 	k.env.Bus.Take()
 	made := decode[repositories.Repository](t, k.call(t, "POST", wrapperOf(newProject), k.admin, `{"slug":"shop"}`, http.StatusCreated))
-	if *made.Name != "shop-shop" || *made.Archetype != "PROJECT" || *made.MainBranch != "main" || made.ProjectID != newProject ||
+	if *made.Name != "shop-shop" || *made.Archetype != "PROJECT" || *made.MainBranch != "main" ||
 		*made.ProjectSlug != "shop" || made.BackupURL != nil || !strings.HasSuffix(*made.CloneURL, "/git/shop/shop-shop") {
 		t.Fatalf("%+v", made)
+	}
+	if row, err := (&repositories.Rows{DB: k.env.Deps.DB}).Get(t.Context(), made.ID); err != nil || row.ProjectID != newProject {
+		t.Fatalf("the row is of project %q: %v", row.ProjectID, err)
 	}
 	if k.subject(t, made.ID) != wrapper.ProjectSeedMessage {
 		t.Fatal(k.subject(t, made.ID))

@@ -56,7 +56,7 @@
           "operationId": "resolveRepositoryRecordName",
           "method": "GET",
           "path": "/githost/api/projects/{project}/repositories/{repoName}",
-          "dto": "RepositoryRowResolved",
+          "dto": "RepositoryRowAnswer",
           "kind": "schema",
           "cardinality": "single"
         }

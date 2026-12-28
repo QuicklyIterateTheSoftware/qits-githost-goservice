@@ -206,7 +206,7 @@ func TestRestoreBringsADeletedRepositoryBackIntoTheArchive(t *testing.T) {
 
 	got := k.post(t, k.admin, `{"name":"qits-maintenance-service","component":"qits-maintenance","archetype":"service"}`, http.StatusCreated, "")
 	rep := got.Repository
-	if rep.ProjectID != project || rep.Name == nil || *rep.Name != "archived_qits-maintenance-service" || !rep.Archived ||
+	if rep.ProjectSlug == nil || *rep.ProjectSlug != "qits" || rep.Name == nil || *rep.Name != "archived_qits-maintenance-service" || !rep.Archived ||
 		rep.ArchivedAt == nil || rep.MainBranch == nil || *rep.MainBranch != "main" ||
 		rep.Component == nil || *rep.Component != "qits-maintenance" || rep.Archetype == nil || *rep.Archetype != "SERVICE" ||
 		rep.BackupURL == nil || *rep.BackupURL != forgeHost+"org/archived_qits-maintenance-service.git" || rep.ID == "" {
