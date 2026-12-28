@@ -725,5 +725,5 @@ func (h *handler) contains(ctx context.Context, call apigen.ContainsCommitCall) 
 	if err != nil {
 		return none, app.Fault("contains", err)
 	}
-	return apigen.ContainsCommit200(containsResponse{RepoID: repo.ID, Commit: a, In: b, Contains: yes}), nil
+	return apigen.ContainsCommit200(containsResponse{Commit: a, In: b, Contains: yes}), nil
 }

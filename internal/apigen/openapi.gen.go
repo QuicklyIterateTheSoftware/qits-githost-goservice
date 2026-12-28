@@ -283,7 +283,6 @@ type BranchTip struct {
 
 // Containment is the document's schema.
 type Containment struct {
-	RepoID   string `json:"repoId"`
 	Commit   string `json:"commit"`
 	In       string `json:"in"`
 	Contains bool   `json:"contains"`

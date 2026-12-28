@@ -669,7 +669,7 @@ func TestContainmentIsAnOrdinaryReadWithTwoOrdinaryAnswers(t *testing.T) {
 	}
 	equal(t, "main in a", contains(200, main, "feature/a")["contains"], true)
 	equal(t, "a in main", contains(200, a, "refs/heads/main")["contains"], false)
-	equal(t, "self", contains(200, "feature/a", "feature/a"), map[string]any{"repoId": repo, "commit": a, "in": a, "contains": true})
+	equal(t, "self", contains(200, "feature/a", "feature/a"), map[string]any{"commit": a, "in": a, "contains": true})
 	equal(t, "missing", contains(404, "0000000000000000000000000000000000000001", "refs/heads/main")["error"], "no-such-commit")
 	equal(t, "detail", contains(404, "refs/heads/main", "feature/nope"), map[string]any{"error": "no-such-commit", "detail": "feature/nope"})
 	equal(t, "no repository", f.expect(404, "GET", api+newID()+"/contains?commit=main&in=main", nil)["error"], "no-such-repository")

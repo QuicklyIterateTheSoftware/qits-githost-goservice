@@ -338,10 +338,8 @@ components:
           type: string
     Containment:
       type: object
-      required: [repoId, commit, in, contains]
+      required: [commit, in, contains]
       properties:
-        repoId:
-          type: string
         commit:
           type: string
         in:
