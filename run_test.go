@@ -389,42 +389,35 @@ func TestEveryRunsUntilTheContextEnds(t *testing.T) {
 // failure is exit code 1 and whose clean stop is 0.
 func TestStartDispatches(t *testing.T) {
 	var stderr strings.Builder
-	if code := start([]string{"bin", "hook", "no-such-hook"}, strings.NewReader(""), &stderr); code != 1 || !strings.Contains(stderr.String(), "no-such-hook") {
+	if code := start([]string{"bin", "hook", "no-such-hook"}, strings.NewReader(""), &stderr, nil); code != 1 || !strings.Contains(stderr.String(), "no-such-hook") {
 		t.Fatalf("hook: %d %q", code, stderr.String())
 	}
 	environment(t)
 	t.Setenv("QITS_GITHOST_STORAGE_CLIENT", "")
-	if code := start([]string{"bin"}, nil, io.Discard); code != 1 {
+	if code := start([]string{"bin"}, nil, io.Discard, nil); code != 1 {
 		t.Fatalf("a refused start: %d", code)
 	}
 	environment(t)
-	free, _ := net.Listen("tcp", "127.0.0.1:0")
-	addr := free.Addr().String()
-	free.Close()
-	t.Setenv("QITS_HTTP_ADDR", addr)
-	listening := func() bool {
-		res, err := http.Get("http://" + addr + "/githost/q/health/live")
-		if err != nil {
-			return false
-		}
-		res.Body.Close()
-		return res.StatusCode == http.StatusOK
-	}
+	listening := make(chan string, 1)
 	done := make(chan int, 1)
-	go func() { done <- start([]string{"bin"}, nil, io.Discard) }()
-	// The service stops on SIGTERM once it serves.
-	for deadline := time.Now().Add(time.Minute); ; time.Sleep(50 * time.Millisecond) {
-		select {
-		case code := <-done:
-			t.Fatalf("stopped early: %d", code)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("never served")
-		}
-		if listening() {
-			break
-		}
+	go func() {
+		done <- start([]string{"bin"}, nil, io.Discard, func(plain, _ net.Addr) { listening <- plain.String() })
+	}()
+	var addr string
+	select {
+	case addr = <-listening:
+	case code := <-done:
+		t.Fatalf("stopped early: %d", code)
+	case <-time.After(time.Minute):
+		t.Fatal("never served")
+	}
+	res, err := http.Get("http://" + addr + "/githost/q/health/live")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("the health path answered %d, want 200", res.StatusCode)
 	}
 	syscall.Kill(os.Getpid(), syscall.SIGTERM)
 	select {

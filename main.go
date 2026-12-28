@@ -47,16 +47,17 @@ import (
 	"qits.wohlben.eu/qits-integrations-golib/tlsserve"
 )
 
-func main() { os.Exit(start(os.Args, os.Stdin, os.Stderr)) }
+func main() { os.Exit(start(os.Args, os.Stdin, os.Stderr, nil)) }
 
 // start runs the binary with args and returns its exit code: a git hook
 // when args name one, else the service until SIGINT or SIGTERM.
-func start(args []string, stdin io.Reader, stderr io.Writer) int {
+// listening, when set, is told the addresses the service is bound to.
+func start(args []string, stdin io.Reader, stderr io.Writer, listening func(plain, secure net.Addr)) int {
 	if len(args) > 2 && args[1] == "hook" {
 		return hooks.Main(args[2], args[3:], stdin, stderr)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	err := run(ctx, nil)
+	err := run(ctx, listening)
 	stop()
 	if err != nil {
 		// To stderr: the default logger only exports, and run's end shut its

@@ -127,7 +127,7 @@ func TestRunWithRowsAndEmptyStorage(t *testing.T) {
 		t.Fatal("run ended without an error")
 	}
 	var stderr bytes.Buffer
-	if code := start([]string{"qits-githost-goservice"}, nil, &stderr); code != 1 ||
+	if code := start([]string{"qits-githost-goservice"}, nil, &stderr, nil); code != 1 ||
 		!strings.Contains(stderr.String(), "none of the 2 repositories") || !strings.Contains(stderr.String(), root) {
 		t.Fatalf("exit %d: %s", code, stderr.String())
 	}
