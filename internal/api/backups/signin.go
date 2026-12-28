@@ -80,7 +80,7 @@ func note(text string) string { return "\r\n\x1b[33m" + text + "\x1b[0m\r\n" }
 // qits:admin-agent bearer: the session replaces the shared credential
 // every backup to that forge signs in with, so only a verified person (a
 // person's qits CLI token, which the landing app's qits-spa sign-in gets
-// too) or qits:system may open it.
+// too), an admin agent's own token (qits-5558) or qits:system may open it.
 //
 // A browser cannot set Authorization on a websocket: it offers the
 // subprotocols qits.bearer and then its bearer (qits-3502). The gate
@@ -100,9 +100,13 @@ func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, access.ScopeRefusal, http.StatusForbidden)
 		return
 	}
-	if _, ok := id.Person(); !ok && !id.HasRole(access.MachineRole) {
-		a.d.Answer(w, r, app.Refuse(http.StatusForbidden, "forbidden", "Only a person may sign in to a backup remote, verified here: a person's qits CLI"+
-			" holding qits:admin or qits:admin-agent. Service clients, agents, CI and workstation tokens do not count."))
+	opener, ok := id.Person()
+	if !ok {
+		opener, ok = id.AdminAgent()
+	}
+	if !ok && !id.HasRole(access.MachineRole) {
+		a.d.Answer(w, r, app.Refuse(http.StatusForbidden, "forbidden", "Only a person or an admin agent may sign in to a backup remote, verified here: a person's qits CLI"+
+			" holding qits:admin or qits:admin-agent, or an admin agent's own token. Service clients, other agents, CI and workstation tokens do not count."))
 		return
 	}
 	rep, err := a.row(r.Context(), r.PathValue("repoId"))
@@ -110,6 +114,10 @@ func (a *api) remoteLogin(w http.ResponseWriter, r *http.Request) {
 		a.d.Answer(w, r, err)
 		return
 	}
+	if !ok {
+		opener = id.Name()
+	}
+	a.d.Log.Info("the sign-in terminal is opened", "repository", rep.ID, "by", opener)
 	// originAdmitted already judged the Origin, more widely than the
 	// library's same-host default, which would refuse the landing app.
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{

@@ -254,6 +254,13 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 	if r.DecidedBy != "dev-qits-ci" {
 		t.Fatalf("%+v", r)
 	}
+	// An admin agent decides in every project, and is recorded by its id, no person's name (qits-5558).
+	adminAgent := k.env.Idp.Mint(t, []string{"qits:agent", "qits:admin-agent"},
+		map[string]any{"context_kind": "workspace-admin", "project": "another", "sub": "tok-1", "agent_id": "a-1"})
+	_ = json.Unmarshal([]byte(k.call(t, "POST", base+"/backup-reset", adminAgent, body, 200)), &r)
+	if r.DecidedBy != "agent:a-1" {
+		t.Fatalf("%+v", r)
+	}
 	// An admin's bearer that is no person's CLI token, another project's
 	// desk, and the roles qits-projects does not name, are refused.
 	k.refused(t, "POST", base+"/backup-reset", k.admin, body, 403, "forbidden")
@@ -277,7 +284,7 @@ func TestResetIsAPersonsOrTheDesksDecision(t *testing.T) {
 	}
 	k.call(t, "POST", base+"/backup-reset", k.agent, body, 403)
 	var list backups.Resets
-	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)), &list); err != nil || len(list.Resets) != 4 ||
+	if err := json.Unmarshal([]byte(k.call(t, "GET", base+"/backup-resets", k.agent, "", 200)), &list); err != nil || len(list.Resets) != 5 ||
 		list.Resets[0].DecidedBy != "desk-platform" {
 		t.Fatalf("%+v %v", list, err)
 	}
@@ -455,11 +462,22 @@ func TestRemoteLoginSignsIn(t *testing.T) {
 	}
 }
 
-// Only a person or the system may open it; a refusal of the session is
-// said in the terminal.
+// An admin agent opens the sign-in terminal as a person does (qits-5558).
+func TestRemoteLoginAdmitsAnAdminAgent(t *testing.T) {
+	k := start(t)
+	c, _, err := k.dial(t, k.env.Idp.Mint(t, []string{"qits:agent", "qits:admin-agent"}, map[string]any{"context_kind": "workspace-admin"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.until(t, "Signing in to "+k.twin)
+	_ = c.ws.CloseNow()
+}
+
+// Only a person, an admin agent or the system may open it; a refusal of the
+// session is said in the terminal.
 func TestRemoteLoginRefusals(t *testing.T) {
 	k := start(t)
-	for _, bearer := range []string{k.admin, k.agent, k.desk, k.deskAdmin, k.env.Idp.Mint(t, []string{"qits:admin-agent"},
+	for _, bearer := range []string{k.admin, k.agent, k.desk, k.deskAdmin, k.env.Idp.Mint(t, []string{"qits:agent"},
 		map[string]any{"credential_type": "cli", "context_kind": "agent-container"})} {
 		if _, res, err := k.dial(t, bearer); err == nil || res == nil || res.StatusCode != http.StatusForbidden {
 			t.Fatalf("admitted: %v", err)

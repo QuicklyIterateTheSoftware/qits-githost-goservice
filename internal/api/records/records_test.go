@@ -201,6 +201,11 @@ func TestTheShortSlug(t *testing.T) {
 		t.Fatalf("%+v", r)
 	}
 	k.call(t, "PUT", base+repoA+"/short-slug", k.system, slug("qcis"), http.StatusOK)
+	adminAgent := k.env.Idp.Mint(t, []string{"qits:agent", "qits:admin-agent"}, nil)
+	k.call(t, "PUT", base+repoA+"/short-slug", adminAgent, slug("qcis"), http.StatusOK)
+	for _, roles := range [][]string{{"qits:agent"}, {"qits:agent", "qits:desk", "qits:desk-admin"}} {
+		k.call(t, "PUT", base+repoA+"/short-slug", k.env.Idp.Mint(t, roles, nil), slug("qcis"), http.StatusForbidden)
+	}
 	k.call(t, "PUT", base+repoB+"/short-slug", k.system, slug("qcis"), http.StatusConflict)
 	for _, bad := range []string{slug("qc"), slug("qcisxyz"), slug("QCIS"), slug("qc1s"), `{}`, `{"shortSlug":null}`, ``} {
 		k.call(t, "PUT", base+repoB+"/short-slug", k.system, bad, http.StatusBadRequest)
@@ -219,7 +224,7 @@ func TestTheShortSlug(t *testing.T) {
 }
 
 // The reads take qits-projects' roles; the writes are qits:system's, the
-// short slug also qits:admin's.
+// short slug also qits:admin's and qits:admin-agent's.
 func TestWhoMayDoWhat(t *testing.T) {
 	k := start(t)
 	k.call(t, "PUT", base+repoA, k.system, rowA, http.StatusCreated)

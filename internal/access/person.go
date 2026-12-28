@@ -10,6 +10,10 @@ const (
 	CLICredential = "cli"
 	// DeskContextKind is the delivery desk's own token.
 	DeskContextKind = "desk-delivery"
+	// AdminAgentContextKind is an admin agent's own token (qits-5065).
+	AdminAgentContextKind = "workspace-admin"
+	// AgentIDClaim is an agent's id in its token.
+	AgentIDClaim = "agent_id"
 )
 
 // Person is the verified person a bearer belongs to, as qits-projects'
@@ -37,6 +41,22 @@ func (i *Identity) Person() (string, bool) {
 		return "", false
 	}
 	return i.Name(), i.Name() != ""
+}
+
+// AdminAgent is the admin agent a bearer belongs to: a token of the kind
+// workspace-admin holding qits:admin-agent. It is the equal of a person with
+// qits:admin (owner, 2026-12-27, qits-5558). It answers the name records give
+// it and true, else "" and false: agent:<its id>, as qits-idp names it, or
+// agent:<its subject> when its token states no id.
+func (i *Identity) AdminAgent() (string, bool) {
+	if i == nil || claim(i.Payload, ContextKindClaim) != AdminAgentContextKind || !i.HasRole(AdminAgentRole) {
+		return "", false
+	}
+	name := strings.TrimSpace(claim(i.Payload, AgentIDClaim))
+	if name == "" {
+		name = strings.TrimSpace(i.Subject())
+	}
+	return "agent:" + name, name != ""
 }
 
 // IsDeliveryContext reports the context_kind of a delivery desk's token.

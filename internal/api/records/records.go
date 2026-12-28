@@ -6,7 +6,7 @@
 //	GET    /githost/api/repository-records/{repoId}                  one row
 //	PUT    /githost/api/repository-records/{repoId}                  write a whole row (qits:system)
 //	DELETE /githost/api/repository-records/{repoId}                  delete a row (qits:system)
-//	PUT    /githost/api/repository-records/{repoId}/short-slug       set the short slug (qits:admin, qits:system)
+//	PUT    /githost/api/repository-records/{repoId}/short-slug       set the short slug (qits:admin, qits:admin-agent, qits:system)
 //	GET    /githost/api/projects/{project}/repositories              a project's rows
 //	GET    /githost/api/projects/{project}/repositories/{repoName}   the row a name addresses
 //
@@ -39,9 +39,6 @@ const (
 	maxBody = 1 << 20
 )
 
-// AdminRole may set a short slug besides qits:system.
-const AdminRole = "qits:admin"
-
 type api struct {
 	d    *app.Deps
 	rows *repositories.Rows
@@ -63,7 +60,7 @@ var roles = map[apicall.Operation][]string{
 	apigen.OpGetRepositoryRecord:          access.BrowseRoles,
 	apigen.OpPutRepositoryRecord:          {access.MachineRole},
 	apigen.OpDeleteRepositoryRecord:       {access.MachineRole},
-	apigen.OpSetRepositoryShortSlug:       {AdminRole, access.MachineRole},
+	apigen.OpSetRepositoryShortSlug:       {access.AdminRole, access.AdminAgentRole, access.MachineRole},
 	apigen.OpListProjectRepositoryRecords: access.BrowseRoles,
 	apigen.OpResolveRepositoryRecordName:  {access.MachineRole, access.AgentRole},
 }

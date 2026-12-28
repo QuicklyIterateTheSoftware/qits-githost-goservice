@@ -4226,8 +4226,8 @@ paths:
         \ with ours has its main force-updated under a lease on the sha read, tags without\
         \ force (UNRELATED_RESET). A twin ahead of ours or diverged from a common base is\
         \ refused and nothing is pushed. Only a person (a person's qits CLI token holding\
-        \ qits:admin or qits:admin-agent), the platform's delivery desk (recorded under\
-        \ its subject) or qits:system. Other bearers answer 403."
+        \ qits:admin or qits:admin-agent), an admin agent (its own token, recorded as\
+        \ agent:<its id>), the platform's delivery desk (recorded under its subject) or qits:system. Other bearers answer 403."
       operationId: backupResetRepository
       x-qits-action:
         version: 1
@@ -4236,7 +4236,7 @@ paths:
         notes:
         - "The git host reads the twin's main and decides. A twin with no main, at ours or behind ours is fast-forwarded, with no force (kind FAST_FORWARD). A twin whose main shares no commit with ours has its main replaced by ours (kind UNRELATED_RESET); only main is ever forced. A twin that is ahead of ours or diverged from a common base holds work the platform does not have: it is refused (HTTP 409, naming both shas) and nothing is pushed."
         - "The reset is recorded with who decided it and --reason."
-        - "Only a person (qits:admin, signed in as a person) or the platform's delivery desk may reset a twin. Agents, CI and another project's desk are refused (HTTP 403)."
+        - "Only a person (qits:admin, signed in as a person), an admin agent or the platform's delivery desk may reset a twin. Other agents, CI and another project's desk are refused (HTTP 403)."
         examples:
         - 'qits repositories backup reset --project qits --repository qits-ci-service --reason "Seed commit" -o json'
         - "qits repositories --project qits backup reset --repository qits-ci-service --reason \"The forge seeded the twin with a README commit.\""
@@ -4269,7 +4269,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PrimitiveError"
         "403":
-          description: "None of the roles, or (forbidden) neither a verified person, the platform's delivery desk nor qits:system. A person is a qits CLI token with qits:admin or qits:admin-agent. The desk's token holds qits:desk and qits:agent. qits:desk-admin alone is always refused."
+          description: "None of the roles, or (forbidden) neither a verified person, an admin agent, the platform's delivery desk nor qits:system. A person is a qits CLI token with qits:admin or qits:admin-agent. An admin agent's own token holds qits:admin-agent. The desk's token holds qits:desk and qits:agent. qits:desk-admin alone is always refused."
           content:
             application/json:
               schema:
@@ -4906,6 +4906,7 @@ paths:
       security:
       - SecurityScheme:
         - qits:admin
+        - qits:admin-agent
         - qits:system
 x-qits-action-groups:
   repositories:

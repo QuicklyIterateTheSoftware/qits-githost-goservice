@@ -116,3 +116,35 @@ func TestNamesProject(t *testing.T) {
 		}
 	}
 }
+
+// An admin agent is its own token alone (qits-5558), and is named by its id.
+func TestAdminAgent(t *testing.T) {
+	a, idp := authenticator(t)
+	identify := func(roles []string, claims map[string]any) *access.Identity {
+		t.Helper()
+		id, err := a.Identify(request("Bearer " + idp.Mint(t, roles, claims)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	roles := []string{"qits:agent", "qits:admin-agent"}
+	if name, ok := identify(roles, map[string]any{"context_kind": "workspace-admin", "agent_id": "a-1"}).AdminAgent(); !ok || name != "agent:a-1" {
+		t.Fatalf("%q %v", name, ok)
+	}
+	if name, ok := identify(roles, map[string]any{"context_kind": "workspace-admin"}).AdminAgent(); !ok || name != "agent:test-subject" {
+		t.Fatalf("without an id, named by its subject: %q %v", name, ok)
+	}
+	for what, id := range map[string]*access.Identity{
+		"an ordinary agent": identify([]string{"qits:agent"}, map[string]any{"context_kind": "workspace", "agent_id": "a-1"}),
+		"the kind alone":    identify([]string{"qits:agent"}, map[string]any{"context_kind": "workspace-admin"}),
+		"the role alone":    identify(roles, nil),
+		"a person":          identify([]string{"qits:admin"}, map[string]any{"credential_type": "cli"}),
+		"the desk":          identify([]string{"qits:agent", "qits:desk", "qits:desk-admin"}, map[string]any{"context_kind": "desk-delivery"}),
+		"nobody":            nil,
+	} {
+		if _, ok := id.AdminAgent(); ok {
+			t.Errorf("%s is an admin agent", what)
+		}
+	}
+}
