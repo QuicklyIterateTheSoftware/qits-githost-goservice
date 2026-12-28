@@ -3793,9 +3793,10 @@ func BackupResetRepository400(body PrimitiveError) BackupResetRepositoryAnswer {
 }
 
 // BackupResetRepository403 answers 403. None of the roles, or (forbidden) neither a verified
-// person, the platform's delivery desk nor qits:system. A person is a qits CLI token with
-// qits:admin or qits:admin-agent. The desk's token holds qits:desk and qits:agent.
-// qits:desk-admin alone is always refused.
+// person, an admin agent, the platform's delivery desk nor qits:system. A person is a qits
+// CLI token with qits:admin or qits:admin-agent. An admin agent's own token holds
+// qits:admin-agent. The desk's token holds qits:desk and qits:agent. qits:desk-admin alone is
+// always refused.
 func BackupResetRepository403(body PrimitiveError) BackupResetRepositoryAnswer {
 	return BackupResetRepositoryAnswer{apicall.JSON(403, body)}
 }
