@@ -69,7 +69,6 @@ var roles = map[apicall.Operation][]string{
 type (
 	projectListResponse = apigen.ProjectRepositoryList
 	oneResponse         = apigen.RepositoryRowAnswer
-	resolvedResponse    = apigen.RepositoryRowResolved
 	listResponse        = apigen.RepositoryRowList
 )
 
@@ -89,7 +88,7 @@ func (a *api) list(ctx context.Context, call apigen.ListRepositoryRecordsCall) (
 	for _, rep := range list {
 		byProject[rep.ProjectID] = append(byProject[rep.ProjectID], rep)
 	}
-	views := map[string]*apigen.WrapperView{}
+	views := map[string]*wrapper.View{}
 	for projectID, rows := range byProject {
 		views[projectID] = a.view(ctx, rows)
 	}
@@ -108,7 +107,7 @@ func (a *api) list(ctx context.Context, call apigen.ListRepositoryRecordsCall) (
 // project without a wrapper. A catalog that cannot be read is no reason to
 // fail a list: its rows are listed as declared, as qits-projects lists
 // them.
-func (a *api) view(ctx context.Context, rows []repositories.Repository) *apigen.WrapperView {
+func (a *api) view(ctx context.Context, rows []repositories.Repository) *wrapper.View {
 	wr := wrapper.WrapperOf(rows)
 	if wr == nil {
 		return nil
@@ -128,14 +127,15 @@ func (a *api) listProject(ctx context.Context, call apigen.ListProjectRepository
 	if err != nil {
 		return none, app.Fault("list a project's repository rows", err)
 	}
-	out := projectListResponse{Repositories: make([]apigen.RepositoryRow, 0, len(list)), Entries: []apigen.ProjectRepositoryListEntriesItem{}, Wrapper: a.view(ctx, list)}
+	view := a.view(ctx, list)
+	out := projectListResponse{Repositories: make([]apigen.RepositoryRow, 0, len(list)), Entries: []apigen.ProjectRepositoryListEntriesItem{}, Wrapper: view.Answer()}
 	for _, rep := range list {
 		row, err := rep.Row()
 		if err != nil {
 			return none, app.Fault("list a project's repository rows", err)
 		}
 		out.Repositories = append(out.Repositories, row)
-		out.Entries = append(out.Entries, apigen.ProjectRepositoryListEntriesItem{Repository: row, Declared: wrapper.Declares(out.Wrapper, rep.ID, rep.Archetype)})
+		out.Entries = append(out.Entries, apigen.ProjectRepositoryListEntriesItem{Repository: row, Declared: wrapper.Declares(view, rep.ID, rep.Archetype)})
 	}
 	return apigen.ListProjectRepositoryRecords200(out), nil
 }
@@ -183,7 +183,7 @@ func (a *api) byName(ctx context.Context, call apigen.ResolveRepositoryRecordNam
 	if err != nil {
 		return none, app.Fault("resolve a repository name", err)
 	}
-	return apigen.ResolveRepositoryRecordName200(resolvedResponse{RepositoryID: rep.ID, Repository: row}), nil
+	return apigen.ResolveRepositoryRecordName200(oneResponse{Repository: row}), nil
 }
 
 func (a *api) delete(ctx context.Context, call apigen.DeleteRepositoryRecordCall) (none apigen.DeleteRepositoryRecordAnswer, _ error) {

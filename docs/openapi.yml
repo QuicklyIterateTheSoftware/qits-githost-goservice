@@ -494,10 +494,8 @@ components:
           format: int64
     LocEntry:
       type: object
-      required: [repositoryId, repository, projectSlug, commitSha, status, languages]
+      required: [repository, projectSlug, commitSha, status, languages]
       properties:
-        repositoryId:
-          type: string
         repository:
           type:
           - string
@@ -700,17 +698,13 @@ components:
     SubmoduleRef:
       type: object
       description: "qits-projects' SubmoduleRefDto, as its release request labels a fold's gitlinks: the commit's .gitmodules names the submodule, the superproject's project resolves the name. detail is null when both sides are gitlinks of a repository of the project; otherwise it says why the change cannot be expanded: The fold does not declare this path as a submodule; The fold's manifest gives this submodule no name to resolve; This submodule is not a repository of this project; Added by this release; Removed by this release."
-      required: [repositoryId, repositoryName, name, oldSha, newSha, detail]
+      required: [repositoryName, name, oldSha, newSha, detail]
       properties:
-        repositoryId:
-          type:
-          - string
-          - "null"
         repositoryName:
           type:
           - string
           - "null"
-          description: "The repository's name, as its row has it. name can be another of its names, and is there too when no repository of this repository's project answers to it. null when repositoryId is"
+          description: "The repository's name, as its row has it. name can be another of its names, and is there too when no repository of this repository's project answers to it. null when it leads to no repository"
         name:
           type:
           - string
@@ -873,19 +867,15 @@ components:
     SubmoduleChanges:
       type: object
       description: "qits-projects' SubmoduleChangesDto. repositoryName, name and the shas are null where the chain stopped before them; detail is null only for a full, plain answer."
-      required: [path, repositoryId, repositoryName, name, oldSha, newSha, commits, files, truncated, detail]
+      required: [path, repositoryName, name, oldSha, newSha, commits, files, truncated, detail]
       properties:
         path:
           type: string
-        repositoryId:
-          type:
-          - string
-          - "null"
         repositoryName:
           type:
           - string
           - "null"
-          description: "The repository's name, as its row has it. name can be another of its names, and is there too when no repository of this repository's project answers to it. null when repositoryId is"
+          description: "The repository's name, as its row has it. name can be another of its names, and is there too when no repository of this repository's project answers to it. null when it leads to no repository"
         name:
           type:
           - string
@@ -1166,7 +1156,7 @@ components:
       type: object
       description: "A repository row: qits-projects' RepositoryDto, then what the githost\
         \ adds (qits-3383)."
-      required: [id, name, backupUrl, mainBranch, archetype, component, projectId, lastBackup,
+      required: [id, name, backupUrl, mainBranch, archetype, component, lastBackup,
         cloneUrl, projectSlug, shortSlug, archived, archivedAt, configWarning, names, namesRevision]
       properties:
         id:
@@ -1192,8 +1182,6 @@ components:
           type:
           - string
           - "null"
-        projectId:
-          type: string
         lastBackup:
           oneOf:
           - $ref: "#/components/schemas/RepositoryRowLastBackup"
@@ -1327,10 +1315,8 @@ components:
     WrapperView:
       type: object
       description: The wrapper's .gitmodules at its main branch
-      required: [repositoryId, repositoryName, branch, entries]
+      required: [repositoryName, branch, entries]
       properties:
-        repositoryId:
-          type: string
         repositoryName:
           type:
           - string
@@ -1342,7 +1328,7 @@ components:
           type: array
           items:
             type: object
-            required: [path, name, component, url, branch, repositoryId, repositoryName]
+            required: [path, name, component, url, branch, repositoryName]
             properties:
               path:
                 type: string
@@ -1363,11 +1349,6 @@ components:
                 type:
                 - string
                 - "null"
-              repositoryId:
-                type:
-                - string
-                - "null"
-                description: The repository the entry's name addresses; null when none
               repositoryName:
                 type:
                 - string
@@ -1580,14 +1561,6 @@ components:
       type: object
       required: [repository]
       properties:
-        repository:
-          $ref: "#/components/schemas/RepositoryRow"
-    RepositoryRowResolved:
-      type: object
-      required: [repositoryId, repository]
-      properties:
-        repositoryId:
-          type: string
         repository:
           $ref: "#/components/schemas/RepositoryRow"
     RepositoryRowWrite:
@@ -2699,7 +2672,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RepositoryRowResolved"
+                $ref: "#/components/schemas/RepositoryRowAnswer"
         "404":
           description: No such project, or no repository by that name
           content:

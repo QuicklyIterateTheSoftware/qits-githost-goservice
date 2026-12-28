@@ -138,7 +138,7 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 	}
 	entry := func(id string, sha *string, status apigen.LocStatus, languages []loc.LanguageLoc) locEntry {
 		row := rowOf[id]
-		return locEntry{RepositoryID: id, Repository: textPtr(row.Name), ProjectSlug: textPtr(row.ProjectSlug), CommitSha: sha, Status: status, Languages: languages}
+		return locEntry{Repository: textPtr(row.Name), ProjectSlug: textPtr(row.ProjectSlug), CommitSha: sha, Status: status, Languages: languages}
 	}
 
 	out := locListResponse{Entries: []locEntry{}}
@@ -176,7 +176,6 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 		}
 		out.Entries = append(out.Entries, entry(t.id, &sha, status, summary.Languages))
 	}
-	slices.SortFunc(out.Entries, func(x, y locEntry) int { return strings.Compare(x.RepositoryID, y.RepositoryID) })
 	return apigen.ListLoc200(out), nil
 }
 

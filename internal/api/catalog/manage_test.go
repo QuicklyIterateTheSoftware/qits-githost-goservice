@@ -50,7 +50,7 @@ func TestAdopt(t *testing.T) {
 	got := decode[adopted](t, k.call(t, "POST", "/githost/api/projects/"+slug+"/repositories/adopt", k.system,
 		`{"repositoryId":"a1","name":"qits-a-service","url":" https://forge.test/org/qits-a-service.git ","archetype":"SERVICE"}`, http.StatusOK))
 	r := got.Repository
-	if r.ProjectID != project || r.ID != "a1" || *r.Name != "qits-a-service" || *r.MainBranch != "main" ||
+	if *r.ProjectSlug != slug || r.ID != "a1" || *r.Name != "qits-a-service" || *r.MainBranch != "main" ||
 		*r.BackupURL != "https://forge.test/org/qits-a-service.git" || *r.Archetype != "SERVICE" || r.ShortSlug == nil {
 		t.Fatalf("%+v", got)
 	}

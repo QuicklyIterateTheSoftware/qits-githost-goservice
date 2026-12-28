@@ -377,7 +377,7 @@ func ValidBackupOutcome(o string) bool { return slices.Contains(BackupOutcomes, 
 // an error: it goes into the document first.
 func (r Repository) Row() (apigen.RepositoryRow, error) {
 	out := apigen.RepositoryRow{
-		ID: r.ID, Name: r.Name, BackupURL: r.BackupURL, MainBranch: r.MainBranch, Component: r.Component, ProjectID: r.ProjectID,
+		ID: r.ID, Name: r.Name, BackupURL: r.BackupURL, MainBranch: r.MainBranch, Component: r.Component,
 		CloneURL: r.CloneURL, ProjectSlug: r.ProjectSlug, ShortSlug: r.ShortSlug, Archived: r.Archived, ArchivedAt: instant(r.ArchivedAt),
 		ConfigWarning: r.ConfigWarning, Names: r.Names, NamesRevision: r.NamesRevision,
 		Archetype: nil, LastBackup: nil,
@@ -405,7 +405,7 @@ func (r Repository) Listed(declared bool) (apigen.RepositoryRowListRepositoriesI
 	row, err := r.Row()
 	return apigen.RepositoryRowListRepositoriesItem{
 		ID: row.ID, Name: row.Name, BackupURL: row.BackupURL, MainBranch: row.MainBranch, Archetype: row.Archetype, Component: row.Component,
-		ProjectID: row.ProjectID, LastBackup: row.LastBackup, CloneURL: row.CloneURL, ProjectSlug: row.ProjectSlug, ShortSlug: row.ShortSlug,
+		LastBackup: row.LastBackup, CloneURL: row.CloneURL, ProjectSlug: row.ProjectSlug, ShortSlug: row.ShortSlug,
 		Archived: row.Archived, ArchivedAt: row.ArchivedAt, ConfigWarning: row.ConfigWarning, Names: row.Names, NamesRevision: row.NamesRevision,
 		Declared: declared,
 	}, err

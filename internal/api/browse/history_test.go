@@ -401,7 +401,7 @@ func TestChangesAndDiffsReadACommitAgainstItsBase(t *testing.T) {
 		"moved.txt": {"path": "moved.txt", "oldPath": "old.txt", "changeType": "RENAMED", "oldMode": "100644", "newMode": "100644",
 			"oldSha": h.git(nil, nil, "rev-parse", root+":old.txt"), "newSha": h.git(nil, nil, "rev-parse", next+":moved.txt"), "submodule": nil},
 		"sub": {"path": "sub", "oldPath": nil, "changeType": "ADDED", "oldMode": nil, "newMode": "160000", "oldSha": nil, "newSha": pin,
-			"submodule": map[string]any{"repositoryId": nil, "repositoryName": nil, "name": nil, "oldSha": nil, "newSha": pin,
+			"submodule": map[string]any{"repositoryName": nil, "name": nil, "oldSha": nil, "newSha": pin,
 				"detail": "The fold does not declare this path as a submodule"}},
 	}
 	if !reflect.DeepEqual(byPath, want) {
@@ -594,7 +594,7 @@ func TestASubmoduleChangeExpandsIntoTheSubmodule(t *testing.T) {
 	base := api + w.super.repo.ID + "/commits/"
 
 	body := f.getJSON(t, base+w.w2+"/submodule?path="+subPath, 200)
-	if body["path"] != subPath || body["repositoryId"] != w.sub.repo.ID || body["name"] != "qits-ci-service" ||
+	if body["path"] != subPath || body["repositoryName"] != "qits-ci-service" || body["name"] != "qits-ci-service" ||
 		body["oldSha"] != w.s1 || body["newSha"] != w.s2 || body["detail"] != nil || body["truncated"] != false {
 		t.Fatalf("expanded: %v", body)
 	}
@@ -636,7 +636,7 @@ func TestTheChangesLabelEachGitlink(t *testing.T) {
 		return nil
 	}
 	if got := label(w.w2, subPath); !reflect.DeepEqual(got, map[string]any{
-		"repositoryId": w.sub.repo.ID, "repositoryName": "qits-ci-service", "name": "qits-ci-service", "oldSha": w.s1, "newSha": w.s2, "detail": nil}) {
+		"repositoryName": "qits-ci-service", "name": "qits-ci-service", "oldSha": w.s1, "newSha": w.s2, "detail": nil}) {
 		t.Fatalf("moved: %v", got)
 	}
 	if got := label(w.w2, "README.md"); got != nil {
@@ -646,7 +646,7 @@ func TestTheChangesLabelEachGitlink(t *testing.T) {
 		t.Fatalf("added: %v", got)
 	}
 	removed := h.commit([]string{w.w2}, map[string][]byte{subPath: text("now a file\n")}, nil, "feat(qits-1): drop")
-	if got := label(removed, subPath); got["detail"] != "Removed by this release" || got["repositoryId"] != w.sub.repo.ID {
+	if got := label(removed, subPath); got["detail"] != "Removed by this release" || got["repositoryName"] != "qits-ci-service" {
 		t.Fatalf("removed: %v", got)
 	}
 	other := "components/other/x"
@@ -656,7 +656,7 @@ func TestTheChangesLabelEachGitlink(t *testing.T) {
 	}
 	foreign := h.commit([]string{w.w2}, map[string][]byte{".gitmodules": text(gitmodules + "[submodule \"x\"]\n\tpath = " + other + "\n\turl = ../elsewhere.git\n")},
 		map[string]string{other: w.s1}, "feat(qits-1): foreign")
-	if got := label(foreign, other); got["detail"] != "This submodule is not a repository of this project" || got["name"] != "elsewhere" || got["repositoryId"] != nil {
+	if got := label(foreign, other); got["detail"] != "This submodule is not a repository of this project" || got["name"] != "elsewhere" || got["repositoryName"] != nil {
 		t.Fatalf("foreign: %v", got)
 	}
 	blank := "components/ "
@@ -695,26 +695,27 @@ func TestASubmoduleIsNamedAsItsRowIs(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(what string, id, name any) {
+	check := func(what string, name any) {
 		t.Helper()
 		base := api + w.super.repo.ID + "/commits/" + w.w2
 		one := f.getJSON(t, base+"/submodule?path="+subPath, 200)
-		if one["repositoryId"] != id || one["repositoryName"] != name || one["name"] != "qits-ci-service" {
+		// The repository of that name in the other project is not on disk, so it could not be read.
+		if one["repositoryName"] != name || one["name"] != "qits-ci-service" || (one["detail"] == nil) != (name != nil) {
 			t.Errorf("%s: the submodule %v", what, one)
 		}
 		for _, file := range list(f.getJSON(t, base+"/changes", 200)["files"]) {
-			if s, _ := file["submodule"].(map[string]any); s != nil && (s["repositoryId"] != id || s["repositoryName"] != name || s["name"] != "qits-ci-service") {
+			if s, _ := file["submodule"].(map[string]any); s != nil && (s["repositoryName"] != name || s["name"] != "qits-ci-service" || (s["detail"] == nil) != (name != nil)) {
 				t.Errorf("%s: the label %v", what, s)
 			}
 		}
 	}
 	other := newID()
 	row(other, newID(), "qits-ci-service", 1, "qits-ci-service")
-	check("without a row", w.sub.repo.ID, "qits-ci-service")
+	check("without a row", "qits-ci-service")
 	row(w.sub.repo.ID, *held.ProjectID, "qits-ci-goservice", 2, "qits-ci-goservice", "qits-ci-service")
-	check("a second name", w.sub.repo.ID, "qits-ci-goservice")
+	check("a second name", "qits-ci-goservice")
 	row(w.sub.repo.ID, *held.ProjectID, "qits-ci-goservice", 3, "qits-ci-goservice")
-	check("renamed", nil, nil)
+	check("renamed", nil)
 }
 
 func TestASubmoduleChainThatStopsSaysWhy(t *testing.T) {
@@ -755,8 +756,8 @@ func TestASubmoduleChainThatStopsSaysWhy(t *testing.T) {
 			if body["detail"] != c.detail {
 				t.Fatalf("detail %q, want %q (%v)", body["detail"], c.detail, body)
 			}
-			if (body["repositoryId"] != nil) != c.repository {
-				t.Fatalf("repositoryId %v", body["repositoryId"])
+			if (body["repositoryName"] != nil) != c.repository {
+				t.Fatalf("repositoryName %v", body["repositoryName"])
 			}
 			diff := f.getJSON(t, api+h.repo.ID+"/commits/"+c.commit+"/submodule/diff"+q+"&file=README.md", 200)
 			sideways := c.name == "a pin moved sideways" || c.name == "a pin moved back"
@@ -870,7 +871,7 @@ func TestAnUnreadableSubmoduleIsASentence(t *testing.T) {
 	broken := f.commitOf(t, w.sub.repo.ID, strings.Repeat("3", 40))
 	moved := w.super.commit([]string{w.w2}, nil, map[string]string{subPath: broken}, "feat(qits-1): broken")
 	body := f.getJSON(t, api+w.super.repo.ID+"/commits/"+moved+"/submodule?path="+subPath, 200)
-	if body["detail"] != "Could not read qits-ci-service" || body["repositoryId"] != w.sub.repo.ID {
+	if body["detail"] != "Could not read qits-ci-service" || body["repositoryName"] != "qits-ci-service" {
 		t.Fatalf("a broken pin: %v", body)
 	}
 	diff := f.getJSON(t, api+w.super.repo.ID+"/commits/"+moved+"/submodule/diff?path="+subPath+"&file=README.md", 200)
@@ -882,7 +883,7 @@ func TestAnUnreadableSubmoduleIsASentence(t *testing.T) {
 		t.Fatal(err)
 	}
 	body = f.getJSON(t, q, 200)
-	if body["detail"] != "Could not read qits-ci-service" || body["repositoryId"] != w.sub.repo.ID || body["oldSha"] != w.s1 {
+	if body["detail"] != "Could not read qits-ci-service" || body["repositoryName"] != "qits-ci-service" || body["oldSha"] != w.s1 {
 		t.Fatalf("a submodule gone from disk: %v", body)
 	}
 }

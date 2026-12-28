@@ -456,7 +456,6 @@ type LanguageLoc struct {
 
 // LocEntry is the document's schema.
 type LocEntry struct {
-	RepositoryID string `json:"repositoryId"`
 	// The repository's name, unique only within its project; null when it has none
 	Repository *string `json:"repository"`
 	// The slug of the repository's project; null when this host knows none
@@ -658,10 +657,9 @@ type CommitFileChange struct {
 // a submodule; The fold's manifest gives this submodule no name to resolve; This submodule is
 // not a repository of this project; Added by this release; Removed by this release.
 type SubmoduleRef struct {
-	RepositoryID *string `json:"repositoryId"`
 	// The repository's name, as its row has it. name can be another of its names, and is there
-	// too when no repository of this repository's project answers to it. null when repositoryId
-	// is
+	// too when no repository of this repository's project answers to it. null when it leads to no
+	// repository
 	RepositoryName *string `json:"repositoryName"`
 	// The name the commit's .gitmodules gives the submodule
 	Name   *string `json:"name"`
@@ -796,11 +794,10 @@ type CommitSubjects struct {
 // SubmoduleChanges: qits-projects' SubmoduleChangesDto. repositoryName, name and the shas are
 // null where the chain stopped before them; detail is null only for a full, plain answer.
 type SubmoduleChanges struct {
-	Path         string  `json:"path"`
-	RepositoryID *string `json:"repositoryId"`
+	Path string `json:"path"`
 	// The repository's name, as its row has it. name can be another of its names, and is there
-	// too when no repository of this repository's project answers to it. null when repositoryId
-	// is
+	// too when no repository of this repository's project answers to it. null when it leads to no
+	// repository
 	RepositoryName *string `json:"repositoryName"`
 	// The name the commit's .gitmodules gives the submodule
 	Name      *string            `json:"name"`
@@ -1100,7 +1097,6 @@ type RepositoryRow struct {
 	MainBranch *string                  `json:"mainBranch"`
 	Archetype  *RepositoryArchetype     `json:"archetype"`
 	Component  *string                  `json:"component"`
-	ProjectID  string                   `json:"projectId"`
 	LastBackup *RepositoryRowLastBackup `json:"lastBackup"`
 	// <git host>/git/<project slug>/<name>; null without a public origin, a project slug or a
 	// name
@@ -1186,7 +1182,6 @@ type RepositoryRowListRepositoriesItem struct {
 	MainBranch *string                  `json:"mainBranch"`
 	Archetype  *RepositoryArchetype     `json:"archetype"`
 	Component  *string                  `json:"component"`
-	ProjectID  string                   `json:"projectId"`
 	LastBackup *RepositoryRowLastBackup `json:"lastBackup"`
 	// <git host>/git/<project slug>/<name>; null without a public origin, a project slug or a
 	// name
@@ -1240,8 +1235,6 @@ type WrapperViewEntriesItem struct {
 	Component *string `json:"component"`
 	URL       *string `json:"url"`
 	Branch    *string `json:"branch"`
-	// The repository the entry's name addresses; null when none
-	RepositoryID *string `json:"repositoryId"`
 	// The name of the repository the entry's name addresses, as its row has it: name can be
 	// another of its names. null when none
 	RepositoryName *string `json:"repositoryName"`
@@ -1249,7 +1242,6 @@ type WrapperViewEntriesItem struct {
 
 // WrapperView: The wrapper's .gitmodules at its main branch
 type WrapperView struct {
-	RepositoryID string `json:"repositoryId"`
 	// The wrapper repository's name, as its row has it; null when it has none
 	RepositoryName *string                  `json:"repositoryName"`
 	Branch         string                   `json:"branch"`
@@ -1426,12 +1418,6 @@ type ProjectRepositoryDeleted struct {
 // RepositoryRowAnswer is the document's schema.
 type RepositoryRowAnswer struct {
 	Repository RepositoryRow `json:"repository"`
-}
-
-// RepositoryRowResolved is the document's schema.
-type RepositoryRowResolved struct {
-	RepositoryID string        `json:"repositoryId"`
-	Repository   RepositoryRow `json:"repository"`
 }
 
 // RepositoryRowWrite: A whole row. Absent and null fields are written as null; the short slug
@@ -2057,7 +2043,7 @@ func (a ResolveRepositoryRecordNameAnswer) With(name, value string) ResolveRepos
 }
 
 // ResolveRepositoryRecordName200 answers 200. OK
-func ResolveRepositoryRecordName200(body RepositoryRowResolved) ResolveRepositoryRecordNameAnswer {
+func ResolveRepositoryRecordName200(body RepositoryRowAnswer) ResolveRepositoryRecordNameAnswer {
 	return ResolveRepositoryRecordNameAnswer{apicall.JSON(200, body)}
 }
 

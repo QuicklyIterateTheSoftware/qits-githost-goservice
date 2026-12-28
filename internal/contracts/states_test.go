@@ -197,7 +197,7 @@ func (s *states) byID() map[string]func() params {
 			id := uuid()
 			s.count(id, s.seed(id))
 			s.row(id, uuid(), true)
-			return params{"repositoryId": id}
+			return params{"repositoryId": id, "projectSlug": projectSlug}
 		},
 		"a repository not counted yet": func() params {
 			id := uuid()
@@ -211,6 +211,14 @@ func (s *states) byID() map[string]func() params {
 		},
 		"no repository with the given id": func() params {
 			return params{"repositoryId": uuid(), "rev": "main", "path": ".config/qits/release.yml"}
+		},
+		// The project has a repository of another name. A new installation makes a repository
+		// when the lookup by its name answers no-such-repository (qits-4955).
+		"no repository with the given name": func() params {
+			id, project := uuid(), uuid()
+			s.create(id)
+			s.rowOf(id, project, projectSlug, repoName)
+			return params{"projectId": project, "projectSlug": projectSlug, "repoName": "contract-absent-service"}
 		},
 		"no project with the given id": func() params {
 			return params{"projectId": uuid()}

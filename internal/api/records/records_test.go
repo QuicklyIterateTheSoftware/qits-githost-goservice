@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/records"
@@ -76,7 +77,7 @@ func TestARowReadsBackEveryWay(t *testing.T) {
 	k := start(t)
 	r := one(t, k.call(t, "PUT", base+repoA, k.system, rowA, http.StatusCreated))
 	if r.ID != repoA || *r.Name != "qits-ci-service" || *r.MainBranch != "main" || *r.Archetype != "SERVICE" ||
-		*r.Component != "qits-ci" || r.ProjectID != project || *r.ProjectSlug != "qits" || r.ShortSlug != nil ||
+		*r.Component != "qits-ci" || *r.ProjectSlug != "qits" || r.ShortSlug != nil ||
 		r.Archived || r.BackupURL != nil || r.ConfigWarning != nil || r.NamesRevision != 1 ||
 		!slices.Equal(r.Names, []string{"ci", "qits-ci-service"}) ||
 		*r.CloneURL != testkit.PublicURL+"/git/qits/qits-ci-service" {
@@ -106,13 +107,16 @@ func TestARowReadsBackEveryWay(t *testing.T) {
 	}
 	for _, n := range []string{"qits-ci-service", "ci", "ci.git"} {
 		raw := k.call(t, "GET", "/githost/api/projects/qits/repositories/"+n, k.system, "", http.StatusOK)
-		var v struct{ RepositoryID string }
-		_ = json.Unmarshal([]byte(raw), &v)
-		if v.RepositoryID != repoA || one(t, raw).ID != repoA {
+		if one(t, raw).ID != repoA {
 			t.Fatalf("by name %s: %s", n, raw)
 		}
 	}
-	k.call(t, "GET", "/githost/api/projects/qits/repositories/nothing", k.agent, "", http.StatusNotFound)
+	// A new installation makes a repository when it reads this very code (qits-4955).
+	for _, unknown := range []string{"qits/repositories/nothing", project + "/repositories/nothing", "nobody/repositories/qits-ci-service"} {
+		if raw := k.call(t, "GET", "/githost/api/projects/"+unknown, k.system, "", http.StatusNotFound); !strings.Contains(raw, `"error":"no-such-repository"`) {
+			t.Fatalf("%s: %s", unknown, raw)
+		}
+	}
 	k.call(t, "GET", base+repoB+"0", k.agent, "", http.StatusNotFound)
 
 	// An archived repository named archived_<name> resolves cleanly by name.
@@ -122,10 +126,8 @@ func TestARowReadsBackEveryWay(t *testing.T) {
 		http.StatusOK)
 	for _, n := range []string{archivedName, archivedName + ".git"} {
 		raw := k.call(t, "GET", "/githost/api/projects/qits/repositories/"+n, k.system, "", http.StatusOK)
-		var v struct{ RepositoryID string }
-		_ = json.Unmarshal([]byte(raw), &v)
 		got := one(t, raw)
-		if v.RepositoryID != repoB || got.ID != repoB || !got.Archived || *got.Name != archivedName {
+		if got.ID != repoB || !got.Archived || *got.Name != archivedName {
 			t.Fatalf("archived by name %s: %s", n, raw)
 		}
 	}

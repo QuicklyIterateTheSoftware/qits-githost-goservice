@@ -433,12 +433,13 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 	if err != nil {
 		return err
 	}
-	resolved := map[string]string{}
+	resolved := map[string]string{} // the name each repository was found by
+	idOf := map[*submoduleRef]string{}
 	for i, f := range files {
 		if !touchesGitlink(f) {
 			continue
 		}
-		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha, RepositoryID: nil, RepositoryName: nil, Name: nil, Detail: nil}
+		ref := &submoduleRef{OldSha: f.OldSha, NewSha: f.NewSha, RepositoryName: nil, Name: nil, Detail: nil}
 		section, ok := declared[f.Path]
 		name := ""
 		if ok {
@@ -464,8 +465,7 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 			case hidden:
 				ref.Detail = ptr(outOfScopeDetail)
 			case found:
-				ref.RepositoryID = &id
-				resolved[id] = name
+				idOf[ref], resolved[id] = id, name
 				ref.Detail = expandability(f)
 			default:
 				ref.Detail = ptr("This submodule is not a repository of this project")
@@ -477,10 +477,8 @@ func (a *api) labelGitlinks(ctx context.Context, c *change, files []fileChange) 
 	if err != nil {
 		return err
 	}
-	for _, f := range files {
-		if f.Submodule != nil && f.Submodule.RepositoryID != nil {
-			f.Submodule.RepositoryName = ptr(shown[*f.Submodule.RepositoryID])
-		}
+	for ref, id := range idOf {
+		ref.RepositoryName = ptr(shown[id])
 	}
 	return nil
 }

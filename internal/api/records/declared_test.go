@@ -124,14 +124,14 @@ func TestTheListAndTheRowsGoByName(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	check := func(what string, id, name *string) {
+	check := func(what string, name *string) {
 		t.Helper()
 		var v struct {
 			Wrapper struct {
-				RepositoryID, RepositoryName string
-				Entries                      []struct {
-					Name                         string
-					RepositoryID, RepositoryName *string
+				RepositoryName string
+				Entries        []struct {
+					Name           string
+					RepositoryName *string
 				}
 			}
 		}
@@ -140,8 +140,8 @@ func TestTheListAndTheRowsGoByName(t *testing.T) {
 		}
 		same := func(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b }
 		w := v.Wrapper
-		if w.RepositoryID != wrapperQ || w.RepositoryName != "qits-qits" || len(w.Entries) != 1 || w.Entries[0].Name != "qits-ci-service" ||
-			!same(w.Entries[0].RepositoryID, id) || !same(w.Entries[0].RepositoryName, name) {
+		if w.RepositoryName != "qits-qits" || len(w.Entries) != 1 || w.Entries[0].Name != "qits-ci-service" ||
+			!same(w.Entries[0].RepositoryName, name) {
 			t.Fatalf("%s: %+v", what, w)
 		}
 	}
@@ -151,17 +151,17 @@ func TestTheListAndTheRowsGoByName(t *testing.T) {
 			t.Fatalf("%s is %s, not %s", ref, got.ID, want)
 		}
 	}
-	check("its name", ptr(ci), ptr("qits-ci-service"))
+	check("its name", ptr("qits-ci-service"))
 	read("qits-ci-service?project=qits", ci)
 	read("qits-ci-service?project=other", otherCI)
 	k.call(t, "GET", base+"qits-ci-service", k.agent, "", http.StatusConflict)
 
 	rename(2, "qits-ci-goservice", "qits-ci-service")
-	check("another of its names", ptr(ci), ptr("qits-ci-goservice"))
+	check("another of its names", ptr("qits-ci-goservice"))
 	read("qits-ci-goservice", ci)
 
 	rename(3, "qits-ci-goservice")
-	check("a name it no longer has", nil, nil)
+	check("a name it no longer has", nil)
 	read("qits-ci-service", otherCI)
 	k.call(t, "GET", base+"qits-ci-service?project=qits", k.agent, "", http.StatusNotFound)
 

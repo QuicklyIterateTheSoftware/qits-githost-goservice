@@ -23,7 +23,7 @@ func TestTheAgentConfigRepositoryIsMadeOnce(t *testing.T) {
 	k.env.Bus.Take()
 	made := decode[repositories.Repository](t, k.call(t, "POST", agentConfig, k.agent, "", http.StatusCreated))
 	if made.Name == nil || *made.Name != repositories.AgentConfigName || made.Archetype == nil || *made.Archetype != apigen.RepositoryArchetypeAgentConfig.String() ||
-		made.MainBranch == nil || *made.MainBranch != "main" || made.BackupURL != nil || made.ProjectID != project {
+		made.MainBranch == nil || *made.MainBranch != "main" || made.BackupURL != nil || *made.ProjectSlug != slug {
 		t.Fatalf("%+v", made)
 	}
 	if k.subject(t, made.ID) != wrapper.AgentConfigSeedMessage {

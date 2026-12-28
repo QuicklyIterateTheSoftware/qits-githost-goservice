@@ -39,7 +39,6 @@ type (
 type submoduleTarget struct {
 	path           string
 	sibling        *gitrepo.Repo
-	repositoryID   *string
 	repositoryName *string // as its row has it
 	name           *string // as .gitmodules has it
 	oldSha, newSha *string
@@ -47,7 +46,7 @@ type submoduleTarget struct {
 }
 
 func (s submoduleTarget) answer() submoduleChangesResponse {
-	out := submoduleChangesResponse{Path: s.path, RepositoryID: s.repositoryID, RepositoryName: s.repositoryName, Name: s.name,
+	out := submoduleChangesResponse{Path: s.path, RepositoryName: s.repositoryName, Name: s.name,
 		OldSha: s.oldSha, NewSha: s.newSha, Commits: []commitInfo{}, Files: []fileChange{},
 		Truncated: false, Detail: nil}
 	if s.detail != "" {
@@ -115,8 +114,8 @@ func (a *api) submoduleChanges(ctx context.Context, call apigen.GetSubmoduleChan
 		return nil
 	}
 	if err := read(); err != nil {
-		a.d.Log.Warn("could not read the submodule", "repository", *target.repositoryID, "error", err)
-		out = submoduleTarget{path: path, repositoryID: target.repositoryID, repositoryName: target.repositoryName, name: target.name,
+		a.d.Log.Warn("could not read the submodule", "repository", target.sibling.ID, "error", err)
+		out = submoduleTarget{path: path, repositoryName: target.repositoryName, name: target.name,
 			oldSha: target.oldSha, newSha: target.newSha, detail: "Could not read " + *target.name}.answer()
 	}
 	return apigen.GetSubmoduleChanges200(out), nil
@@ -147,7 +146,7 @@ func (a *api) submoduleDiff(ctx context.Context, call apigen.GetSubmoduleFileDif
 	}
 	out, err := fileDiff(ctx, target.sibling, *target.oldSha, *target.newSha, file, "")
 	if err != nil {
-		a.d.Log.Warn("could not read the submodule diff", "repository", *target.repositoryID, "error", err)
+		a.d.Log.Warn("could not read the submodule diff", "repository", target.sibling.ID, "error", err)
 		return apigen.GetSubmoduleFileDiff200(empty), nil
 	}
 	return apigen.GetSubmoduleFileDiff200(out), nil
@@ -223,7 +222,7 @@ func (a *api) submoduleTarget(ctx context.Context, c *change, path string) (subm
 	if err != nil {
 		return submoduleTarget{}, err
 	}
-	t.repositoryID, t.repositoryName = &id, ptr(shown[id])
+	t.repositoryName = ptr(shown[id])
 	t.sibling, err = a.d.Repos.Open(id)
 	if err != nil {
 		a.d.Log.Warn("could not read the submodule", "repository", id, "error", err)

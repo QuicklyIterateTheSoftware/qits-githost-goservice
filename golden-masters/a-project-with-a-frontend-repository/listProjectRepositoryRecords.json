@@ -7,7 +7,6 @@
       "mainBranch": "main",
       "archetype": "FRONTEND",
       "component": "contract",
-      "projectId": "00000000-0000-4000-8000-000000000001",
       "lastBackup": null,
       "cloneUrl": "https://githost.example.test/git/contract/contract-frontend",
       "projectSlug": "contract",
@@ -27,7 +26,6 @@
       "mainBranch": "main",
       "archetype": "PROJECT",
       "component": null,
-      "projectId": "00000000-0000-4000-8000-000000000001",
       "lastBackup": null,
       "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
       "projectSlug": "contract",
@@ -50,7 +48,6 @@
         "mainBranch": "main",
         "archetype": "FRONTEND",
         "component": "contract",
-        "projectId": "00000000-0000-4000-8000-000000000001",
         "lastBackup": null,
         "cloneUrl": "https://githost.example.test/git/contract/contract-frontend",
         "projectSlug": "contract",
@@ -73,7 +70,6 @@
         "mainBranch": "main",
         "archetype": "PROJECT",
         "component": null,
-        "projectId": "00000000-0000-4000-8000-000000000001",
         "lastBackup": null,
         "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
         "projectSlug": "contract",
@@ -90,7 +86,6 @@
     }
   ],
   "wrapper": {
-    "repositoryId": "00000000-0000-4000-8000-000000000003",
     "repositoryName": "contract-qits",
     "branch": "main",
     "entries": [
@@ -100,7 +95,6 @@
         "component": "contract",
         "url": "../contract-frontend.git",
         "branch": null,
-        "repositoryId": "00000000-0000-4000-8000-000000000002",
         "repositoryName": "contract-frontend"
       }
     ]

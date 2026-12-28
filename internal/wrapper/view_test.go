@@ -86,14 +86,14 @@ func TestBuildViewJoinsTheEntriesToTheirRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if v.RepositoryID != "w" || *v.RepositoryName != "qits-qits" || v.Branch != "trunk" || len(v.Entries) != 2 {
+	if *v.RepositoryName != "qits-qits" || v.Branch != "trunk" || len(v.Entries) != 2 {
 		t.Fatalf("%+v", v)
 	}
 	a, b := v.Entries[0], v.Entries[1]
-	if a.Name != "a" || *a.Component != "qits-a" || *a.URL != "../a.git" || *a.Branch != "main" || *a.RepositoryID != "id-a" || *a.RepositoryName != "renamed-a" {
+	if a.Name != "a" || *a.Component != "qits-a" || *a.URL != "../a.git" || *a.Branch != "main" || *a.RepositoryName != "renamed-a" {
 		t.Fatalf("a %+v", a)
 	}
-	if b.Name != "b" || b.Component != nil || b.URL != nil || b.Branch != nil || b.RepositoryID != nil || b.RepositoryName != nil {
+	if b.Name != "b" || b.Component != nil || b.URL != nil || b.Branch != nil || b.RepositoryName != nil {
 		t.Fatalf("b %+v", b)
 	}
 	// A repository without a row, or without a name there, goes by the name that found it.
@@ -116,7 +116,7 @@ func TestBuildViewJoinsTheEntriesToTheirRepositories(t *testing.T) {
 	if v, err := BuildView(ctx, s, row, nil, resolve); err != nil || v.Branch != "main" || len(v.Entries) != 0 {
 		t.Fatalf("no main: %+v %v", v, err)
 	}
-	if v, err := BuildView(ctx, s, repositories.Repository{ID: "gone"}, nil, resolve); err != nil || v.RepositoryID != "gone" || len(v.Entries) != 0 {
+	if v, err := BuildView(ctx, s, repositories.Repository{ID: "gone"}, nil, resolve); err != nil || len(v.Entries) != 0 || !Declares(v, "id-x", nil) {
 		t.Fatalf("no bare: %+v %v", v, err)
 	}
 	testkit.SetRef(t, r, "refs/heads/main", testkit.Commit(t, r, "", testkit.Text(map[string]string{GitmodulesPath: "[submodule a\n"}), nil, "chore(platform): broken\n"))

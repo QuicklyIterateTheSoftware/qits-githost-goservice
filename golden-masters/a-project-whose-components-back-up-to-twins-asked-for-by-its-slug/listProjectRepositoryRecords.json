@@ -7,7 +7,6 @@
       "mainBranch": "main",
       "archetype": "PROJECT",
       "component": null,
-      "projectId": "00000000-0000-4000-8000-000000000002",
       "lastBackup": null,
       "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
       "projectSlug": "contract",
@@ -27,7 +26,6 @@
       "mainBranch": "main",
       "archetype": "SERVICE",
       "component": "qits-ci",
-      "projectId": "00000000-0000-4000-8000-000000000002",
       "lastBackup": {
         "outcome": "SUCCEEDED",
         "at": "2026-01-01T00:00:00Z",
@@ -53,7 +51,6 @@
       "mainBranch": "main",
       "archetype": "SERVICE",
       "component": "qits-release",
-      "projectId": "00000000-0000-4000-8000-000000000002",
       "lastBackup": {
         "outcome": "UNREACHABLE",
         "at": "2026-01-01T00:00:00Z",
@@ -82,7 +79,6 @@
         "mainBranch": "main",
         "archetype": "PROJECT",
         "component": null,
-        "projectId": "00000000-0000-4000-8000-000000000002",
         "lastBackup": null,
         "cloneUrl": "https://githost.example.test/git/contract/contract-qits",
         "projectSlug": "contract",
@@ -105,7 +101,6 @@
         "mainBranch": "main",
         "archetype": "SERVICE",
         "component": "qits-ci",
-        "projectId": "00000000-0000-4000-8000-000000000002",
         "lastBackup": {
           "outcome": "SUCCEEDED",
           "at": "2026-01-01T00:00:00Z",
@@ -134,7 +129,6 @@
         "mainBranch": "main",
         "archetype": "SERVICE",
         "component": "qits-release",
-        "projectId": "00000000-0000-4000-8000-000000000002",
         "lastBackup": {
           "outcome": "UNREACHABLE",
           "at": "2026-01-01T00:00:00Z",
@@ -157,7 +151,6 @@
     }
   ],
   "wrapper": {
-    "repositoryId": "00000000-0000-4000-8000-000000000004",
     "repositoryName": "contract-qits",
     "branch": "main",
     "entries": [
@@ -167,7 +160,6 @@
         "component": "qits-ci",
         "url": "../qits-ci-service.git",
         "branch": null,
-        "repositoryId": "00000000-0000-4000-8000-000000000003",
         "repositoryName": "qits-ci-service"
       },
       {
@@ -176,7 +168,6 @@
         "component": "qits-release",
         "url": "../qits-release-service.git",
         "branch": null,
-        "repositoryId": "00000000-0000-4000-8000-000000000001",
         "repositoryName": "qits-release-service"
       }
     ]

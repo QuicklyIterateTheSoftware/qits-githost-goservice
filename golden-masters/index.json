@@ -20,9 +20,7 @@
           "status": 200,
           "file": "a-named-repository-counted-at-an-older-commit/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -49,9 +47,7 @@
           "status": 200,
           "file": "a-named-repository-not-counted-yet/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -78,9 +74,7 @@
           "status": 200,
           "file": "a-named-repository-with-no-commit/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "listFilteredTo": "$.entries"
@@ -499,8 +493,7 @@
           "file": "a-project-with-a-wrapper-repository/listRepositoryRecords.json",
           "frozen": {
             "ids": [
-              "$.repositories[*].id",
-              "$.repositories[*].projectId"
+              "$.repositories[*].id"
             ],
             "instants": [
               "$.repositories[*].lastBackup.at"
@@ -610,6 +603,23 @@
       "dependsOn": [],
       "operations": [
         {
+          "operationId": "adoptProjectRepository",
+          "method": "POST",
+          "path": "/githost/api/projects/{projectSlug}/repositories/adopt",
+          "body": {
+            "repositoryId": "{adoptRepositoryId}",
+            "name": "contract-adopted"
+          },
+          "status": 200,
+          "file": "a-project-with-a-wrapper-repository-asked-for-by-its-slug/adoptProjectRepository.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
           "operationId": "deleteProjectRepository",
           "method": "DELETE",
           "path": "/githost/api/repositories/{undeclaredRepoName}",
@@ -691,8 +701,7 @@
           "file": "a-project-with-repository-rows/getRepositoryRecord.json",
           "frozen": {
             "ids": [
-              "$.repository.id",
-              "$.repository.projectId"
+              "$.repository.id"
             ],
             "instants": [
               "$.repository.lastBackup.at"
@@ -709,8 +718,7 @@
           "file": "a-project-with-repository-rows/listProjectRepositoryRecords.json",
           "frozen": {
             "ids": [
-              "$.repositories[*].id",
-              "$.repositories[*].projectId"
+              "$.repositories[*].id"
             ],
             "instants": [
               "$.repositories[*].lastBackup.at"
@@ -727,8 +735,7 @@
           "file": "a-project-with-repository-rows/listRepositoryRecords.json",
           "frozen": {
             "ids": [
-              "$.repositories[*].id",
-              "$.repositories[*].projectId"
+              "$.repositories[*].id"
             ],
             "instants": [
               "$.repositories[*].lastBackup.at"
@@ -745,9 +752,7 @@
           "file": "a-project-with-repository-rows/resolveRepositoryRecordName.json",
           "frozen": {
             "ids": [
-              "$.repositoryId",
-              "$.repository.id",
-              "$.repository.projectId"
+              "$.repository.id"
             ],
             "instants": [
               "$.repository.lastBackup.at"
@@ -781,8 +786,7 @@
           "file": "a-project-with-repository-rows-asked-for-by-its-slug/getRepositoryRecord.json",
           "frozen": {
             "ids": [
-              "$.repository.id",
-              "$.repository.projectId"
+              "$.repository.id"
             ],
             "instants": [
               "$.repository.lastBackup.at"
@@ -799,8 +803,7 @@
           "file": "a-project-with-repository-rows-asked-for-by-its-slug/listProjectRepositoryRecords.json",
           "frozen": {
             "ids": [
-              "$.repositories[*].id",
-              "$.repositories[*].projectId"
+              "$.repositories[*].id"
             ],
             "instants": [
               "$.repositories[*].lastBackup.at"
@@ -856,15 +859,13 @@
           "status": 200,
           "file": "a-repository-counted-at-an-older-commit/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
               "$.entries[*].commitSha"
             ],
-            "listFilteredTo": "$.entries"
+            "listFilteredTo": null
           }
         }
       ]
@@ -1377,15 +1378,13 @@
           "status": 200,
           "file": "a-repository-not-counted-yet/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
               "$.entries[*].commitSha"
             ],
-            "listFilteredTo": "$.entries"
+            "listFilteredTo": null
           }
         }
       ]
@@ -1436,8 +1435,7 @@
           "file": "a-repository-row-exists/putRepositoryRecord.json",
           "frozen": {
             "ids": [
-              "$.repository.id",
-              "$.repository.projectId"
+              "$.repository.id"
             ],
             "instants": [],
             "strings": [],
@@ -1455,8 +1453,7 @@
           "file": "a-repository-row-exists/setRepositoryShortSlug.json",
           "frozen": {
             "ids": [
-              "$.repository.id",
-              "$.repository.projectId"
+              "$.repository.id"
             ],
             "instants": [],
             "strings": [],
@@ -2625,6 +2622,7 @@
       "name": "a repository with counted lines",
       "slug": "a-repository-with-counted-lines",
       "params": {
+        "projectSlug": "contract",
         "repositoryId": "00000000-0000-4000-8000-000000000002"
       },
       "dependsOn": [],
@@ -2652,9 +2650,7 @@
           "status": 200,
           "file": "a-repository-with-counted-lines/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -2705,9 +2701,7 @@
           "status": 200,
           "file": "a-repository-with-counted-lines-asked-for-by-its-name/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -3210,12 +3204,10 @@
           "status": 200,
           "file": "a-repository-with-no-commit/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
-            "listFilteredTo": "$.entries"
+            "listFilteredTo": null
           }
         }
       ]
@@ -3544,9 +3536,7 @@
           "status": 200,
           "file": "a-wrapper-repository-moving-a-submodule/getSubmoduleChanges.json",
           "frozen": {
-            "ids": [
-              "$.repositoryId"
-            ],
+            "ids": [],
             "instants": [
               "$.commits[*].date"
             ],
@@ -3615,9 +3605,7 @@
           "status": 200,
           "file": "a-wrapper-repository-moving-a-submodule/listCommitChanges.json",
           "frozen": {
-            "ids": [
-              "$.files[*].submodule.repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -3661,9 +3649,7 @@
           "status": 200,
           "file": "a-wrapper-repository-moving-a-submodule-asked-for-by-its-name/getSubmoduleChanges.json",
           "frozen": {
-            "ids": [
-              "$.repositoryId"
-            ],
+            "ids": [],
             "instants": [
               "$.commits[*].date"
             ],
@@ -3735,9 +3721,7 @@
           "status": 200,
           "file": "a-wrapper-repository-moving-a-submodule-asked-for-by-its-name/listCommitChanges.json",
           "frozen": {
-            "ids": [
-              "$.files[*].submodule.repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -4142,6 +4126,31 @@
       ]
     },
     {
+      "name": "no repository with the given name",
+      "slug": "no-repository-with-the-given-name",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "repoName": "contract-absent-service"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "resolveRepositoryRecordName",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectSlug}/repositories/{repoName}",
+          "status": 404,
+          "file": "no-repository-with-the-given-name/resolveRepositoryRecordName.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "two named repositories, one counted",
       "slug": "two-named-repositories-one-counted",
       "params": {
@@ -4158,9 +4167,7 @@
           "status": 200,
           "file": "two-named-repositories-one-counted/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -4188,9 +4195,7 @@
           "status": 200,
           "file": "two-named-repositories-one-counted-and-one-unreadable/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -4233,9 +4238,7 @@
           "status": 200,
           "file": "two-projects-with-a-repository-of-the-same-name/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
@@ -4252,8 +4255,7 @@
           "file": "two-projects-with-a-repository-of-the-same-name/listRepositoryRecords.json",
           "frozen": {
             "ids": [
-              "$.repositories[*].id",
-              "$.repositories[*].projectId"
+              "$.repositories[*].id"
             ],
             "instants": [
               "$.repositories[*].lastBackup.at"
@@ -4321,15 +4323,13 @@
           "status": 200,
           "file": "two-repositories-one-counted/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
               "$.entries[*].commitSha"
             ],
-            "listFilteredTo": "$.entries"
+            "listFilteredTo": null
           }
         }
       ]
@@ -4350,15 +4350,13 @@
           "status": 200,
           "file": "two-repositories-one-counted-and-one-unreadable/listLoc.json",
           "frozen": {
-            "ids": [
-              "$.entries[*].repositoryId"
-            ],
+            "ids": [],
             "instants": [],
             "strings": [],
             "shas": [
               "$.entries[*].commitSha"
             ],
-            "listFilteredTo": "$.entries"
+            "listFilteredTo": null
           }
         }
       ]

@@ -8,11 +8,24 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 )
 
-// The shapes of the API, as docs/openapi.yml has them.
-type (
-	View      = apigen.WrapperView
-	ViewEntry = apigen.WrapperViewEntriesItem
-)
+// ViewEntry is an entry's shape in the API, as docs/openapi.yml has it.
+type ViewEntry = apigen.WrapperViewEntriesItem
+
+// View is a wrapper's catalog: what the API answers of it, which names
+// repositories by name only, and the ids Declares goes by.
+type View struct {
+	apigen.WrapperView
+	wrapperID string
+	declared  map[string]bool // the ids the entries' names address
+}
+
+// Answer is the view as the API answers it; nil for none.
+func (v *View) Answer() *apigen.WrapperView {
+	if v == nil {
+		return nil
+	}
+	return &v.WrapperView
+}
 
 // Resolver answers the repository a name of the project resolves to.
 type Resolver func(ctx context.Context, name string) (id string, ok bool, err error)
@@ -42,7 +55,11 @@ func BranchOf(r repositories.Repository) string {
 // are the project's, which name the repositories; one without a row or a
 // name there goes by the entry's name, which it answers to.
 func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.Repository, rows []repositories.Repository, resolve Resolver) (*View, error) {
-	v := &View{RepositoryID: wrapper.ID, RepositoryName: wrapper.Name, Branch: BranchOf(wrapper), Entries: []ViewEntry{}}
+	empty := func() *View {
+		return &View{WrapperView: apigen.WrapperView{RepositoryName: wrapper.Name, Branch: BranchOf(wrapper), Entries: []ViewEntry{}},
+			wrapperID: wrapper.ID, declared: map[string]bool{}}
+	}
+	v := empty()
 	repo, err := repos.Open(wrapper.ID)
 	if err != nil || repo == nil {
 		return v, err
@@ -65,16 +82,17 @@ func BuildView(ctx context.Context, repos *gitrepo.Store, wrapper repositories.R
 			continue
 		}
 		seen[e.Path] = true
-		ve := ViewEntry{Path: e.Path, Name: Base(e.Path), URL: optional(e.URL), Branch: optional(e.Branch), Component: nil, RepositoryID: nil, RepositoryName: nil}
+		ve := ViewEntry{Path: e.Path, Name: Base(e.Path), URL: optional(e.URL), Branch: optional(e.Branch), Component: nil, RepositoryName: nil}
 		if p, ok := ParsePath(e.Path); ok {
 			ve.Component = &p.Component
 		}
 		id, ok, err := resolve(ctx, ve.Name)
 		if err != nil {
-			return &View{RepositoryID: v.RepositoryID, RepositoryName: v.RepositoryName, Branch: v.Branch, Entries: []ViewEntry{}}, err
+			return empty(), err
 		}
 		if ok {
-			ve.RepositoryID, ve.RepositoryName = &id, nameOf[id]
+			v.declared[id] = true
+			ve.RepositoryName = nameOf[id]
 			if ve.RepositoryName == nil {
 				ve.RepositoryName = &ve.Name
 			}
@@ -97,13 +115,8 @@ func optional(s string) *string {
 // or could not be read, an archetype that is no component of its project,
 // the wrapper itself), else whether an entry resolves to id.
 func Declares(v *View, id string, archetype *string) bool {
-	if v == nil || len(v.Entries) == 0 || !repositories.Member(archetype) || id == v.RepositoryID {
+	if v == nil || len(v.Entries) == 0 || !repositories.Member(archetype) || id == v.wrapperID {
 		return true
 	}
-	for _, e := range v.Entries {
-		if e.RepositoryID != nil && *e.RepositoryID == id {
-			return true
-		}
-	}
-	return false
+	return v.declared[id]
 }

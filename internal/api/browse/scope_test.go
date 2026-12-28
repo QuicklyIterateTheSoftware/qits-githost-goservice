@@ -45,7 +45,7 @@ func TestABoundTokenReadsNoSubmoduleThroughItsWrapper(t *testing.T) {
 			}
 			continue
 		}
-		if body["detail"] != outOfScope || body["repositoryId"] != nil || body["repositoryName"] != nil || len(list(body["commits"])) != 0 || len(list(body["files"])) != 0 {
+		if body["detail"] != outOfScope || body["repositoryName"] != nil || len(list(body["commits"])) != 0 || len(list(body["files"])) != 0 {
 			t.Errorf("%s: %v", path, body)
 		}
 	}
@@ -55,7 +55,7 @@ func TestABoundTokenReadsNoSubmoduleThroughItsWrapper(t *testing.T) {
 				continue
 			}
 			label := file["submodule"].(map[string]any)
-			if label["detail"] != outOfScope || label["repositoryId"] != nil || label["repositoryName"] != nil {
+			if label["detail"] != outOfScope || label["repositoryName"] != nil {
 				t.Errorf("%s label: %v", c.path, label)
 			}
 		}
@@ -76,7 +76,7 @@ func TestABoundTokenReadsNoSubmoduleThroughItsWrapper(t *testing.T) {
 
 	// Without the claim the same reads go through.
 	body := read(unbound, base+"/submodule?path="+subPath)
-	if body["repositoryId"] != w.sub.repo.ID || body["detail"] != nil || len(list(body["commits"])) != 1 {
+	if body["repositoryName"] != "qits-ci-service" || body["detail"] != nil || len(list(body["commits"])) != 1 {
 		t.Fatalf("unbound: %v", body)
 	}
 	if diff := read(unbound, base+"/submodule/diff?path="+subPath+"&file=README.md"); !strings.Contains(diff["diff"].(string), "+two") {
@@ -97,11 +97,11 @@ func TestABoundTokenReadsASubmoduleThatIsItsOwnRepository(t *testing.T) {
 	one := w.super.commit([]string{w.w2}, map[string][]byte{".gitmodules": text(self)}, map[string]string{"self": w.w1}, "feat(qits-1): self")
 	two := w.super.commit([]string{one}, nil, map[string]string{"self": w.w2}, "feat(qits-1): move self")
 	body := f.getJSON(t, api+w.super.repo.ID+"/commits/"+two+"/submodule?path=self", 200)
-	if body["repositoryId"] != w.super.repo.ID || body["detail"] != nil || len(list(body["commits"])) != 1 {
+	if body["repositoryName"] != "qits-qits" || body["detail"] != nil || len(list(body["commits"])) != 1 {
 		t.Fatalf("self: %v", body)
 	}
 	for _, file := range list(f.getJSON(t, api+w.super.repo.ID+"/commits/"+two+"/changes", 200)["files"]) {
-		if label := file["submodule"].(map[string]any); label["repositoryId"] != w.super.repo.ID {
+		if label := file["submodule"].(map[string]any); label["repositoryName"] != "qits-qits" {
 			t.Fatalf("self label: %v", label)
 		}
 	}

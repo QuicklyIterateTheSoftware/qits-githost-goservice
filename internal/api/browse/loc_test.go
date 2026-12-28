@@ -37,10 +37,10 @@ func storeKey(id, sha string) store.FindLocParams {
 
 type locList struct {
 	Entries []struct {
-		RepositoryID string  `json:"repositoryId"`
-		CommitSHA    *string `json:"commitSha"`
-		Status       string  `json:"status"`
-		Languages    []struct {
+		Repository *string `json:"repository"`
+		CommitSHA  *string `json:"commitSha"`
+		Status     string  `json:"status"`
+		Languages  []struct {
 			Language  string `json:"language"`
 			MainLines int64  `json:"mainLines"`
 		} `json:"languages"`
@@ -133,7 +133,7 @@ func TestTheLocList(t *testing.T) {
 
 	t.Run("a repository with no commit is empty", func(t *testing.T) {
 		res, body := f.get(t, "/githost/api/loc?repositoryId="+empty)
-		want := `{"entries":[{"repositoryId":"` + empty + `","repository":null,"projectSlug":null,"commitSha":null,"status":"EMPTY","languages":[]}]}` + "\n"
+		want := `{"entries":[{"repository":null,"projectSlug":null,"commitSha":null,"status":"EMPTY","languages":[]}]}` + "\n"
 		if res.StatusCode != 200 || body != want {
 			t.Fatalf("%d %s", res.StatusCode, body)
 		}
@@ -141,18 +141,14 @@ func TestTheLocList(t *testing.T) {
 
 	t.Run("unfiltered, every repository is listed sorted by id", func(t *testing.T) {
 		l := f.locList(t, "")
-		var ids []string
-		for _, e := range l.Entries {
-			ids = append(ids, e.RepositoryID)
-		}
-		if strings.Join(ids, ",") != strings.Join([]string{pending, older, empty}, ",") {
-			t.Fatalf("ids %v", ids)
+		if len(l.Entries) != 3 || *l.Entries[0].CommitSHA != tip || *l.Entries[1].CommitSHA != olderTip || l.Entries[2].CommitSHA != nil {
+			t.Fatalf("got %+v", l)
 		}
 	})
 
 	t.Run("a named repository this host does not hold is left out", func(t *testing.T) {
 		l := f.locList(t, "?repositoryId="+empty+"&repositoryId="+unknown)
-		if len(l.Entries) != 1 || l.Entries[0].RepositoryID != empty {
+		if len(l.Entries) != 1 || l.Entries[0].Status != "EMPTY" {
 			t.Fatalf("got %+v", l)
 		}
 	})
@@ -235,20 +231,20 @@ func TestTheLocListByName(t *testing.T) {
 	if _, _, err := f.Deps.Names.Apply(t.Context(), bare, qits, "qits", []string{"new-app"}, 1); err != nil {
 		t.Fatal(err)
 	}
-	entry := func(id, name, project string) string {
-		return `{"repositoryId":"` + id + `","repository":` + name + `,"projectSlug":` + project + `,"commitSha":null,"status":"EMPTY","languages":[]}`
+	entry := func(name, project string) string {
+		return `{"repository":` + name + `,"projectSlug":` + project + `,"commitSha":null,"status":"EMPTY","languages":[]}`
 	}
-	ofApp, ofFar, ofLib := entry(app, `"app"`, `"qits"`), entry(far, `"app"`, `"other"`), entry(lib, `"archived_lib"`, `"qits"`)
-	ofBare, ofOld := entry(bare, "null", "null"), entry(old, "null", "null")
+	ofApp, ofFar, ofLib := entry(`"app"`, `"qits"`), entry(`"app"`, `"other"`), entry(`"archived_lib"`, `"qits"`)
+	nameless := entry("null", "null")
 	for _, c := range []struct{ query, want string }{
-		{"", ofApp + "," + ofFar + "," + ofLib + "," + ofBare + "," + ofOld},
+		{"", ofApp + "," + ofFar + "," + ofLib + "," + nameless + "," + nameless},
 		{"?repositoryId=app&project=qits", ofApp},
 		{"?repositoryId=app&project=" + other, ofFar},
 		{"?repositoryId=archived_lib&repositoryId=" + far, ofFar + "," + ofLib},
-		{"?project=qits", ofApp + "," + ofLib + "," + ofBare},
+		{"?project=qits", ofApp + "," + ofLib + "," + nameless},
 		{"?repositoryId=" + app + "&project=other", ""},
 		{"?repositoryId=nobody", ""},
-		{"?repositoryId=" + old, ofOld},
+		{"?repositoryId=" + old, nameless},
 	} {
 		if res, body := f.get(t, "/githost/api/loc"+c.query); res.StatusCode != 200 || body != `{"entries":[`+c.want+"]}\n" {
 			t.Errorf("%s: %d %s", c.query, res.StatusCode, body)

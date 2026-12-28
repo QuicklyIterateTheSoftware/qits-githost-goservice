@@ -243,7 +243,7 @@ func TestTheLocListReadsStrictly(t *testing.T) {
 	insert(a, tipA, `{"commitSha":"`+tipA+`"}`)
 	insert(b, tipB, `{"commitSha":"`+tipB+`","languages":[]}`)
 	l := f.locList(t, "")
-	if len(l.Entries) != 2 || l.Entries[0].RepositoryID != a || l.Entries[1].RepositoryID != b {
+	if len(l.Entries) != 2 || *l.Entries[0].CommitSHA != tipA || *l.Entries[1].CommitSHA != tipB {
 		t.Fatalf("entries: %+v", l.Entries)
 	}
 	for _, e := range l.Entries {

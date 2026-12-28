@@ -1,7 +1,6 @@
 {
   "entries": [
     {
-      "repositoryId": "00000000-0000-4000-8000-000000000002",
       "repository": "qits-ci-service",
       "projectSlug": "contract",
       "commitSha": "0000000000000000000000000000000000000001",
@@ -34,7 +33,6 @@
       ]
     },
     {
-      "repositoryId": "00000000-0000-4000-8000-000000000003",
       "repository": "contract-old-service",
       "projectSlug": "contract",
       "commitSha": null,

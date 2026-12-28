@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/api/catalog"
+	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
 	"qits.wohlben.eu/qits-githost-goservice/internal/config"
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
@@ -33,7 +34,7 @@ func TestCreateSeedsMountsAndListsTheRepository(t *testing.T) {
 	r := got.Repository
 	if got.WrapperPath != "components/qits-release/qits-release-service" || *r.Name != "qits-release-service" ||
 		*r.ShortSlug != "qrels" || *r.Archetype != "SERVICE" || *r.Component != "qits-release" || *r.MainBranch != "main" ||
-		*r.BackupURL != "https://forge.test/org/qits-release-service.git" || r.ProjectID != project ||
+		*r.BackupURL != "https://forge.test/org/qits-release-service.git" || *r.ProjectSlug != slug ||
 		*r.CloneURL != "https://githost.example.test/git/qits/qits-release-service" {
 		t.Fatalf("%+v", got)
 	}
@@ -73,10 +74,10 @@ func TestCreateSeedsMountsAndListsTheRepository(t *testing.T) {
 			Repository repositories.Repository
 			Declared   bool
 		}
-		Wrapper *wrapper.View
+		Wrapper *apigen.WrapperView
 	}
 	l := decode[list](t, k.call(t, "GET", base, k.agent, "", http.StatusOK))
-	if len(l.Repositories) != 6 || len(l.Entries) != 6 || l.Wrapper == nil || len(l.Wrapper.Entries) != 5 || l.Wrapper.RepositoryID != wrapperID {
+	if len(l.Repositories) != 6 || len(l.Entries) != 6 || l.Wrapper == nil || len(l.Wrapper.Entries) != 5 || *l.Wrapper.RepositoryName != "qits-qits" {
 		t.Fatalf("%+v", l)
 	}
 	for _, e := range l.Entries {
