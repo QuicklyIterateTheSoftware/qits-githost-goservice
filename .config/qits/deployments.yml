@@ -66,3 +66,7 @@ memory: 384m
 # The service's own metadata database (the name index, protection overrides, line counts), the
 # eventstream outbox's database for the four push events, and its own idp service client.
 resources: postgresql:db, postgresql:eventstream:qits_githost_goservice_eventstream, idp:client
+
+# Set staleBranchesOnlyReport=true before lowering below 2026.1226.213819.
+rollback_floor: 2026.1226.213819
+rollback_floor_reason: stale branch cleanup requires staleBranchesOnlyReport=true before lowering; also never below qits-5391 (2026.1226.135322)
