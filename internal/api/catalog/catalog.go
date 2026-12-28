@@ -108,7 +108,7 @@ var (
 	admins   = []string{access.AdminRole, access.AdminAgentRole}
 	// deciders say where code is published: app.Deps.Decider narrows them.
 	deciders = []string{access.AdminRole, access.AdminAgentRole, access.DeskRole}
-	readers  = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole}
+	readers  = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole, access.AgentRole}
 )
 
 // roles are who may call the operations.

@@ -201,6 +201,27 @@ func TestOnlyThoseWhoDecideSetTheAddress(t *testing.T) {
 	}
 }
 
+// Everyone who may set or remove the address can look at it, and those who
+// only read can too.
+func TestWhoReadsTheAddress(t *testing.T) {
+	k := addressed(t)
+	mint := func(claims map[string]any, roles ...string) string { return k.env.Idp.Mint(t, roles, claims) }
+	for name, c := range map[string]struct {
+		bearer string
+		status int
+	}{
+		"a person":                     {k.person, 200},
+		"a plain agent":                {k.agent, 200},
+		"a desk admin":                 {k.deskAdmin, 200},
+		"an admin agent":               {mint(map[string]any{"context_kind": "workspace-admin", "agent_id": "a1"}, "qits:admin-agent"), 200},
+		"the desk, without qits:agent": {mint(map[string]any{"context_kind": "desk-delivery", "project": project, "sub": "desk"}, "qits:desk"), 200},
+		"a service of the ci":          {mint(nil, "qits:ci-run"), 403},
+		"nobody":                       {"", 401},
+	} {
+		t.Run(name, func(t *testing.T) { k.call(t, "GET", addressPath, c.bearer, "", c.status) })
+	}
+}
+
 func TestAnAddressThatIsRefusedChangesNothing(t *testing.T) {
 	k := addressed(t)
 	ask := func(address string) string { return `{"backupUrl":"` + address + `","reason":"a copy","confirm":true}` }
