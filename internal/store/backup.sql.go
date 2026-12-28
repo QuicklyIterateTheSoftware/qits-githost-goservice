@@ -11,6 +11,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const insertBackupAddress = `-- name: InsertBackupAddress :exec
+insert into repository_backup_address (id, project_id, repository_id, backup_url, previous_backup_url, decided_by, decided_at, reason)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+`
+
+type InsertBackupAddressParams struct {
+	ID                string
+	ProjectID         string
+	RepositoryID      string
+	BackupUrl         pgtype.Text
+	PreviousBackupUrl pgtype.Text
+	DecidedBy         string
+	DecidedAt         pgtype.Timestamptz
+	Reason            string
+}
+
+func (q *Queries) InsertBackupAddress(ctx context.Context, arg InsertBackupAddressParams) error {
+	_, err := q.db.Exec(ctx, insertBackupAddress,
+		arg.ID,
+		arg.ProjectID,
+		arg.RepositoryID,
+		arg.BackupUrl,
+		arg.PreviousBackupUrl,
+		arg.DecidedBy,
+		arg.DecidedAt,
+		arg.Reason,
+	)
+	return err
+}
+
 const insertBackupReset = `-- name: InsertBackupReset :exec
 insert into repository_backup_reset (id, repository_id, kind, twin_sha_before, pushed_sha, decided_by, decided_at, reason)
 values ($1, $2, $3, $4, $5, $6, $7, $8)
@@ -52,6 +82,54 @@ func (q *Queries) LastBackupSha(ctx context.Context, id string) (pgtype.Text, er
 	var last_backup_sha pgtype.Text
 	err := row.Scan(&last_backup_sha)
 	return last_backup_sha, err
+}
+
+const listBackupAddresses = `-- name: ListBackupAddresses :many
+select a.id, a.repository_id, r.name, a.backup_url, a.previous_backup_url, a.decided_by, a.decided_at, a.reason
+from repository_backup_address a left join repository r on r.id = a.repository_id
+where a.project_id = $1
+order by a.decided_at desc, r.name, a.id
+`
+
+type ListBackupAddressesRow struct {
+	ID                string
+	RepositoryID      string
+	Name              pgtype.Text
+	BackupUrl         pgtype.Text
+	PreviousBackupUrl pgtype.Text
+	DecidedBy         string
+	DecidedAt         pgtype.Timestamptz
+	Reason            string
+}
+
+// The decisions about a project's backup addresses, newest first.
+func (q *Queries) ListBackupAddresses(ctx context.Context, projectID string) ([]ListBackupAddressesRow, error) {
+	rows, err := q.db.Query(ctx, listBackupAddresses, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListBackupAddressesRow
+	for rows.Next() {
+		var i ListBackupAddressesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepositoryID,
+			&i.Name,
+			&i.BackupUrl,
+			&i.PreviousBackupUrl,
+			&i.DecidedBy,
+			&i.DecidedAt,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listBackupResets = `-- name: ListBackupResets :many
@@ -188,4 +266,25 @@ func (q *Queries) RepositoriesWithBackupTwin(ctx context.Context) ([]string, err
 		return nil, err
 	}
 	return items, nil
+}
+
+const setBackupAddress = `-- name: SetBackupAddress :execrows
+update repository set backup_url = $2, last_backup_at = null, last_backup_outcome = null, last_backup_detail = null,
+    last_backup_succeeded_at = null, last_backup_sha = null, last_backup_unsynced = null, updated_at = now()
+where id = $1
+`
+
+type SetBackupAddressParams struct {
+	ID        string
+	BackupUrl pgtype.Text
+}
+
+// Where a repository is backed up from now on. What is known of the backups to
+// the old address goes.
+func (q *Queries) SetBackupAddress(ctx context.Context, arg SetBackupAddressParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setBackupAddress, arg.ID, arg.BackupUrl)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

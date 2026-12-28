@@ -1372,6 +1372,176 @@ type ReconciledEntry struct {
 	Warning   *string                `json:"warning"`
 }
 
+// SetProjectBackupAddress is the document's schema.
+type SetProjectBackupAddress struct {
+	// Where the project's wrapper is copied to: https://<forge>/<organisation>/<repository>.git.
+	// The other repositories go next to it, each under the name its .gitmodules entry has
+	BackupURL string `json:"backupUrl"`
+	// Why, in a sentence. It is recorded with who decided it
+	Reason string `json:"reason"`
+	// Store the address and copy. Without it nothing is changed: the answer says what would be
+	// copied
+	Confirm *bool `json:"confirm,omitempty"`
+}
+
+// RemoveProjectBackupAddress is the document's schema.
+type RemoveProjectBackupAddress struct {
+	// Why, in a sentence. It is recorded with who decided it
+	Reason string `json:"reason"`
+	// Take the addresses away. Without it nothing is changed: the answer says which copies would
+	// stop
+	Confirm *bool `json:"confirm,omitempty"`
+}
+
+// ProjectBackupSignInKind: PROJECT_TOKEN: a route of the wrapper's .config/qits/egress.yml,
+// with the project's own token. SHARED: the sign-in for this forge that the git host keeps
+// for every project without such a route. NONE: neither
+type ProjectBackupSignInKind struct{ isProjectBackupSignInKind string }
+
+// The values of ProjectBackupSignInKind. There are no others: the zero ProjectBackupSignInKind is no value, and is not written.
+var (
+	ProjectBackupSignInKindProjectToken = ProjectBackupSignInKind{"PROJECT_TOKEN"}
+	ProjectBackupSignInKindShared       = ProjectBackupSignInKind{"SHARED"}
+	ProjectBackupSignInKindNone         = ProjectBackupSignInKind{"NONE"}
+)
+
+// ParseProjectBackupSignInKind is the ProjectBackupSignInKind that s names, or an *apicall.EnumError.
+func ParseProjectBackupSignInKind(s string) (ProjectBackupSignInKind, error) {
+	switch s {
+	case "PROJECT_TOKEN":
+		return ProjectBackupSignInKindProjectToken, nil
+	case "SHARED":
+		return ProjectBackupSignInKindShared, nil
+	case "NONE":
+		return ProjectBackupSignInKindNone, nil
+	}
+	return ProjectBackupSignInKind{}, &apicall.EnumError{Enum: "ProjectBackupSignInKind", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero ProjectBackupSignInKind.
+func (e ProjectBackupSignInKind) String() string { return e.isProjectBackupSignInKind }
+
+// IsZero reports whether e is no value.
+func (e ProjectBackupSignInKind) IsZero() bool { return e == ProjectBackupSignInKind{} }
+
+// MarshalText refuses the zero ProjectBackupSignInKind.
+func (e ProjectBackupSignInKind) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "ProjectBackupSignInKind"}
+	}
+	return []byte(e.isProjectBackupSignInKind), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *ProjectBackupSignInKind) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseProjectBackupSignInKind(string(text))
+	return err
+}
+
+// ProjectBackupSignIn: The sign-in the project's copies are pushed with. That one is there
+// does not say that the forge takes it.
+type ProjectBackupSignIn struct {
+	// PROJECT_TOKEN: a route of the wrapper's .config/qits/egress.yml, with the project's own
+	// token. SHARED: the sign-in for this forge that the git host keeps for every project without
+	// such a route. NONE: neither
+	Kind ProjectBackupSignInKind `json:"kind"`
+	// The name of the route, for PROJECT_TOKEN
+	Route *string `json:"route"`
+	// Which sign-in it is, and what to do when there is none
+	Detail string `json:"detail"`
+}
+
+// ProjectBackupAddressChange: One repository whose address a person, an admin agent or the
+// desk changed
+type ProjectBackupAddressChange struct {
+	// The repository's name; null when it is gone or has none
+	Repository *string `json:"repository"`
+	// Null when its copies ended
+	BackupURL         *string         `json:"backupUrl"`
+	PreviousBackupURL *string         `json:"previousBackupUrl"`
+	DecidedBy         string          `json:"decidedBy"`
+	DecidedAt         json.RawMessage `json:"decidedAt"`
+	Reason            string          `json:"reason"`
+}
+
+// ProjectBackupAddress is the document's schema.
+type ProjectBackupAddress struct {
+	// The name of the project's wrapper
+	Wrapper *string `json:"wrapper"`
+	// Where the wrapper is copied to; null when it is copied nowhere
+	BackupURL *string             `json:"backupUrl"`
+	SignIn    ProjectBackupSignIn `json:"signIn"`
+	// Who set or removed the address, newest first
+	Changes []ProjectBackupAddressChange `json:"changes"`
+}
+
+// ProjectBackupCopyOutcome: COPIED: it is copied to backupUrl. NOT_COPIED: it is not, detail
+// says why. STOPPED: its copies end
+type ProjectBackupCopyOutcome struct{ isProjectBackupCopyOutcome string }
+
+// The values of ProjectBackupCopyOutcome. There are no others: the zero ProjectBackupCopyOutcome is no value, and is not written.
+var (
+	ProjectBackupCopyOutcomeCopied    = ProjectBackupCopyOutcome{"COPIED"}
+	ProjectBackupCopyOutcomeNotCopied = ProjectBackupCopyOutcome{"NOT_COPIED"}
+	ProjectBackupCopyOutcomeStopped   = ProjectBackupCopyOutcome{"STOPPED"}
+)
+
+// ParseProjectBackupCopyOutcome is the ProjectBackupCopyOutcome that s names, or an *apicall.EnumError.
+func ParseProjectBackupCopyOutcome(s string) (ProjectBackupCopyOutcome, error) {
+	switch s {
+	case "COPIED":
+		return ProjectBackupCopyOutcomeCopied, nil
+	case "NOT_COPIED":
+		return ProjectBackupCopyOutcomeNotCopied, nil
+	case "STOPPED":
+		return ProjectBackupCopyOutcomeStopped, nil
+	}
+	return ProjectBackupCopyOutcome{}, &apicall.EnumError{Enum: "ProjectBackupCopyOutcome", Value: s}
+}
+
+// String is the value as the document writes it, "" for the zero ProjectBackupCopyOutcome.
+func (e ProjectBackupCopyOutcome) String() string { return e.isProjectBackupCopyOutcome }
+
+// IsZero reports whether e is no value.
+func (e ProjectBackupCopyOutcome) IsZero() bool { return e == ProjectBackupCopyOutcome{} }
+
+// MarshalText refuses the zero ProjectBackupCopyOutcome.
+func (e ProjectBackupCopyOutcome) MarshalText() ([]byte, error) {
+	if e.IsZero() {
+		return nil, &apicall.EnumError{Enum: "ProjectBackupCopyOutcome"}
+	}
+	return []byte(e.isProjectBackupCopyOutcome), nil
+}
+
+// UnmarshalText refuses a value the document lacks.
+func (e *ProjectBackupCopyOutcome) UnmarshalText(text []byte) (err error) {
+	*e, err = ParseProjectBackupCopyOutcome(string(text))
+	return err
+}
+
+// ProjectBackupCopy: What becomes of one repository of the project
+type ProjectBackupCopy struct {
+	Repository string `json:"repository"`
+	// COPIED: it is copied to backupUrl. NOT_COPIED: it is not, detail says why. STOPPED: its
+	// copies end
+	Outcome ProjectBackupCopyOutcome `json:"outcome"`
+	// Its address after the change
+	BackupURL         *string `json:"backupUrl"`
+	PreviousBackupURL *string `json:"previousBackupUrl"`
+	Detail            *string `json:"detail"`
+}
+
+// ProjectBackupAddressChanged is the document's schema.
+type ProjectBackupAddressChanged struct {
+	// True: nothing was changed, this is what confirm would do
+	Preview           bool                `json:"preview"`
+	BackupURL         *string             `json:"backupUrl"`
+	PreviousBackupURL *string             `json:"previousBackupUrl"`
+	SignIn            ProjectBackupSignIn `json:"signIn"`
+	// The repositories of the project, the wrapper first
+	Repositories []ProjectBackupCopy `json:"repositories"`
+}
+
 // RenameProjectRepository is the document's schema.
 type RenameProjectRepository struct {
 	Name string `json:"name"`
@@ -2014,6 +2184,187 @@ func ReconcileProjectRepositories401() ReconcileProjectRepositoriesAnswer {
 // platform's, outside its own project (forbidden)
 func ReconcileProjectRepositories403(body PrimitiveError) ReconcileProjectRepositoriesAnswer {
 	return ReconcileProjectRepositoriesAnswer{apicall.JSON(403, body)}
+}
+
+// OpGetProjectBackupAddress is the operation getProjectBackupAddress.
+var OpGetProjectBackupAddress = apicall.Operation{ID: "getProjectBackupAddress", Pattern: "GET /githost/api/projects/{project}/backup-address"}
+
+// GetProjectBackupAddressCall is a call of getProjectBackupAddress.
+type GetProjectBackupAddressCall struct{ isGetProjectBackupAddressCall apicall.Call }
+
+// Project is the path parameter project. The project: its slug, or its id
+func (c GetProjectBackupAddressCall) Project() string {
+	return c.isGetProjectBackupAddressCall.Text("path", "project")
+}
+
+// GetProjectBackupAddressAnswer is an answer of getProjectBackupAddress. Only the functions below make one.
+type GetProjectBackupAddressAnswer struct{ isGetProjectBackupAddressAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a GetProjectBackupAddressAnswer) With(name, value string) GetProjectBackupAddressAnswer {
+	return GetProjectBackupAddressAnswer{a.isGetProjectBackupAddressAnswer.With(name, value)}
+}
+
+// GetProjectBackupAddress200 answers 200. OK
+func GetProjectBackupAddress200(body ProjectBackupAddress) GetProjectBackupAddressAnswer {
+	return GetProjectBackupAddressAnswer{apicall.JSON(200, body)}
+}
+
+// GetProjectBackupAddress400 answers 400. The project has no wrapper repository on this host
+// (bad-request)
+func GetProjectBackupAddress400(body PrimitiveError) GetProjectBackupAddressAnswer {
+	return GetProjectBackupAddressAnswer{apicall.JSON(400, body)}
+}
+
+// GetProjectBackupAddress404 answers 404. No such project (no-such-project)
+func GetProjectBackupAddress404(body PrimitiveError) GetProjectBackupAddressAnswer {
+	return GetProjectBackupAddressAnswer{apicall.JSON(404, body)}
+}
+
+// GetProjectBackupAddress401 answers 401. Not Authorized
+func GetProjectBackupAddress401() GetProjectBackupAddressAnswer {
+	return GetProjectBackupAddressAnswer{apicall.Empty(401)}
+}
+
+// GetProjectBackupAddress403 answers 403. Not Allowed
+func GetProjectBackupAddress403() GetProjectBackupAddressAnswer {
+	return GetProjectBackupAddressAnswer{apicall.Empty(403)}
+}
+
+// OpSetProjectBackupAddress is the operation setProjectBackupAddress.
+var OpSetProjectBackupAddress = apicall.Operation{ID: "setProjectBackupAddress", Pattern: "PUT /githost/api/projects/{project}/backup-address"}
+
+// SetProjectBackupAddressCall is a call of setProjectBackupAddress.
+type SetProjectBackupAddressCall struct{ isSetProjectBackupAddressCall apicall.Call }
+
+// Project is the path parameter project. The project: its slug, or its id
+func (c SetProjectBackupAddressCall) Project() string {
+	return c.isSetProjectBackupAddressCall.Text("path", "project")
+}
+
+// Body is the call's body, of at most limit bytes.
+func (c SetProjectBackupAddressCall) Body(limit int64) (SetProjectBackupAddress, error) {
+	return apicall.Body[SetProjectBackupAddress](c.isSetProjectBackupAddressCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c SetProjectBackupAddressCall) ContentType() string {
+	return c.isSetProjectBackupAddressCall.ContentType()
+}
+
+// SetProjectBackupAddressAnswer is an answer of setProjectBackupAddress. Only the functions below make one.
+type SetProjectBackupAddressAnswer struct{ isSetProjectBackupAddressAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a SetProjectBackupAddressAnswer) With(name, value string) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{a.isSetProjectBackupAddressAnswer.With(name, value)}
+}
+
+// SetProjectBackupAddress200 answers 200. What was done, or would be
+func SetProjectBackupAddress200(body ProjectBackupAddressChanged) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.JSON(200, body)}
+}
+
+// SetProjectBackupAddress400 answers 400. A missing or blank reason, a malformed body or a
+// project without a wrapper (bad-request), or an address that is refused (backup-url-refused)
+func SetProjectBackupAddress400(body PrimitiveError) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.JSON(400, body)}
+}
+
+// SetProjectBackupAddress403 answers 403. None of the roles, or (forbidden) neither a
+// verified person (a qits CLI token with qits:admin or qits:admin-agent), an admin agent, the
+// platform's delivery desk nor qits:system.
+func SetProjectBackupAddress403(body PrimitiveError) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.JSON(403, body)}
+}
+
+// SetProjectBackupAddress404 answers 404. No such project (no-such-project)
+func SetProjectBackupAddress404(body PrimitiveError) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.JSON(404, body)}
+}
+
+// SetProjectBackupAddress409 answers 409. The copy needs a sign-in (backup-sign-in-needed),
+// cannot be reached (backup-copy-unreachable), takes no push (backup-copy-not-writable),
+// holds something else (backup-copy-not-empty, backup-copy-unrelated, twin-ahead,
+// twin-diverged) or is another repository's (backup-address-taken); nothing to back up
+// (no-main); backups are off (backups-disabled); or the address changed meanwhile
+// (backup-address-moved). Nothing was changed.
+func SetProjectBackupAddress409(body PrimitiveError) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.JSON(409, body)}
+}
+
+// SetProjectBackupAddress422 answers 422. The wrapper's .gitmodules does not parse
+// (malformed-gitmodules)
+func SetProjectBackupAddress422(body PrimitiveError) SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.JSON(422, body)}
+}
+
+// SetProjectBackupAddress401 answers 401. Not Authorized
+func SetProjectBackupAddress401() SetProjectBackupAddressAnswer {
+	return SetProjectBackupAddressAnswer{apicall.Empty(401)}
+}
+
+// OpRemoveProjectBackupAddress is the operation removeProjectBackupAddress.
+var OpRemoveProjectBackupAddress = apicall.Operation{ID: "removeProjectBackupAddress", Pattern: "DELETE /githost/api/projects/{project}/backup-address"}
+
+// RemoveProjectBackupAddressCall is a call of removeProjectBackupAddress.
+type RemoveProjectBackupAddressCall struct{ isRemoveProjectBackupAddressCall apicall.Call }
+
+// Project is the path parameter project. The project: its slug, or its id
+func (c RemoveProjectBackupAddressCall) Project() string {
+	return c.isRemoveProjectBackupAddressCall.Text("path", "project")
+}
+
+// Body is the call's body, of at most limit bytes.
+func (c RemoveProjectBackupAddressCall) Body(limit int64) (RemoveProjectBackupAddress, error) {
+	return apicall.Body[RemoveProjectBackupAddress](c.isRemoveProjectBackupAddressCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c RemoveProjectBackupAddressCall) ContentType() string {
+	return c.isRemoveProjectBackupAddressCall.ContentType()
+}
+
+// RemoveProjectBackupAddressAnswer is an answer of removeProjectBackupAddress. Only the functions below make one.
+type RemoveProjectBackupAddressAnswer struct{ isRemoveProjectBackupAddressAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a RemoveProjectBackupAddressAnswer) With(name, value string) RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{a.isRemoveProjectBackupAddressAnswer.With(name, value)}
+}
+
+// RemoveProjectBackupAddress200 answers 200. What was done, or would be
+func RemoveProjectBackupAddress200(body ProjectBackupAddressChanged) RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{apicall.JSON(200, body)}
+}
+
+// RemoveProjectBackupAddress400 answers 400. A missing or blank reason, a malformed body, or
+// a project without a wrapper (bad-request)
+func RemoveProjectBackupAddress400(body PrimitiveError) RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{apicall.JSON(400, body)}
+}
+
+// RemoveProjectBackupAddress403 answers 403. None of the roles, or (forbidden) neither a
+// verified person (a qits CLI token with qits:admin or qits:admin-agent), an admin agent, the
+// platform's delivery desk nor qits:system.
+func RemoveProjectBackupAddress403(body PrimitiveError) RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{apicall.JSON(403, body)}
+}
+
+// RemoveProjectBackupAddress404 answers 404. No such project (no-such-project)
+func RemoveProjectBackupAddress404(body PrimitiveError) RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{apicall.JSON(404, body)}
+}
+
+// RemoveProjectBackupAddress409 answers 409. No repository of the project has a backup
+// address (no-backup-url)
+func RemoveProjectBackupAddress409(body PrimitiveError) RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{apicall.JSON(409, body)}
+}
+
+// RemoveProjectBackupAddress401 answers 401. Not Authorized
+func RemoveProjectBackupAddress401() RemoveProjectBackupAddressAnswer {
+	return RemoveProjectBackupAddressAnswer{apicall.Empty(401)}
 }
 
 // OpResolveRepositoryRecordName is the operation resolveRepositoryRecordName.
@@ -4596,6 +4947,15 @@ type RepositoryCatalogResourceEndpoints interface {
 	// ReconcileProjectRepositories answers POST /githost/api/projects/{project}/repositories/reconcile.
 	// Bring the project's repository rows in line with its wrapper
 	ReconcileProjectRepositories(ctx context.Context, call ReconcileProjectRepositoriesCall) (ReconcileProjectRepositoriesAnswer, error)
+	// GetProjectBackupAddress answers GET /githost/api/projects/{project}/backup-address.
+	// Where the project's wrapper is backed up
+	GetProjectBackupAddress(ctx context.Context, call GetProjectBackupAddressCall) (GetProjectBackupAddressAnswer, error)
+	// SetProjectBackupAddress answers PUT /githost/api/projects/{project}/backup-address.
+	// Set where the project's wrapper is backed up, and with it the project's other repositories
+	SetProjectBackupAddress(ctx context.Context, call SetProjectBackupAddressCall) (SetProjectBackupAddressAnswer, error)
+	// RemoveProjectBackupAddress answers DELETE /githost/api/projects/{project}/backup-address.
+	// End the copies of the project's repositories
+	RemoveProjectBackupAddress(ctx context.Context, call RemoveProjectBackupAddressCall) (RemoveProjectBackupAddressAnswer, error)
 	// RenameProjectRepository answers PATCH /githost/api/repositories/{repoId}.
 	// Rename a repository
 	RenameProjectRepository(ctx context.Context, call RenameProjectRepositoryCall) (RenameProjectRepositoryAnswer, error)
@@ -4636,6 +4996,18 @@ func RegisterRepositoryCatalogResource(mux apicall.Mux, h RepositoryCatalogResou
 	mux.Handle(OpReconcileProjectRepositories.Pattern, gate(OpReconcileProjectRepositories, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ReconcileProjectRepositories(ctx, ReconcileProjectRepositoriesCall{c})
 		return a.isReconcileProjectRepositoriesAnswer, err
+	}, options...)))
+	mux.Handle(OpGetProjectBackupAddress.Pattern, gate(OpGetProjectBackupAddress, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.GetProjectBackupAddress(ctx, GetProjectBackupAddressCall{c})
+		return a.isGetProjectBackupAddressAnswer, err
+	}, options...)))
+	mux.Handle(OpSetProjectBackupAddress.Pattern, gate(OpSetProjectBackupAddress, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.SetProjectBackupAddress(ctx, SetProjectBackupAddressCall{c})
+		return a.isSetProjectBackupAddressAnswer, err
+	}, options...)))
+	mux.Handle(OpRemoveProjectBackupAddress.Pattern, gate(OpRemoveProjectBackupAddress, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.RemoveProjectBackupAddress(ctx, RemoveProjectBackupAddressCall{c})
+		return a.isRemoveProjectBackupAddressAnswer, err
 	}, options...)))
 	mux.Handle(OpRenameProjectRepository.Pattern, gate(OpRenameProjectRepository, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.RenameProjectRepository(ctx, RenameProjectRepositoryCall{c})

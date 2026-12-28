@@ -63,6 +63,48 @@
       ]
     },
     {
+      "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryBackupAddress",
+      "table": "repository_backup_address",
+      "marking": "domain",
+      "reason": null,
+      "projectionOf": null,
+      "knownGap": null,
+      "dtos": [
+        {
+          "type": "qits.wohlben.eu/qits-githost-goservice/internal/repositories.AddressChange",
+          "kind": "declared",
+          "via": null,
+          "site": null
+        }
+      ],
+      "operations": [
+        {
+          "operationId": "getProjectBackupAddress",
+          "method": "GET",
+          "path": "/githost/api/projects/{project}/backup-address",
+          "dto": "ProjectBackupAddress",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "removeProjectBackupAddress",
+          "method": "DELETE",
+          "path": "/githost/api/projects/{project}/backup-address",
+          "dto": "ProjectBackupAddressChanged",
+          "kind": "schema",
+          "cardinality": "single"
+        },
+        {
+          "operationId": "setProjectBackupAddress",
+          "method": "PUT",
+          "path": "/githost/api/projects/{project}/backup-address",
+          "dto": "ProjectBackupAddressChanged",
+          "kind": "schema",
+          "cardinality": "single"
+        }
+      ]
+    },
+    {
       "entity": "qits.wohlben.eu/qits-githost-goservice/internal/store.RepositoryBackupReset",
       "table": "repository_backup_reset",
       "marking": "domain",

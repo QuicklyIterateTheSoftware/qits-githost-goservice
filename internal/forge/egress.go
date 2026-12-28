@@ -31,6 +31,8 @@ type EgressRoute struct {
 	Target  string   `yaml:"target"`
 	For     string   `yaml:"for"`
 	Methods []string `yaml:"methods"`
+	// Secret names the token qits-egress adds to a call.
+	Secret string `yaml:"secret"`
 }
 
 type egressConfigFile struct {
@@ -104,48 +106,47 @@ func validateEgressURL(raw string) error {
 	return nil
 }
 
-// MatchEgressRoute finds the route for EgressApplicationPrincipal whose target
-// (stripped of trailing `/`) is the longest prefix matching targetURL (exact match
-// or followed by `/`) and returns the rewritten qits-egress gateway URL.
+// MatchEgressRoute finds the route for EgressApplicationPrincipal that targetURL
+// takes (RouteOf) and returns the rewritten qits-egress gateway URL.
 func MatchEgressRoute(egressBaseURL, projectID string, routes []EgressRoute, targetURL string) (string, bool) {
 	base := strings.TrimRight(strings.TrimSpace(egressBaseURL), "/")
 	projectID = strings.TrimSpace(projectID)
 	targetURL = strings.TrimSpace(targetURL)
-	if base == "" || projectID == "" || targetURL == "" {
+	if base == "" || projectID == "" {
 		return "", false
 	}
+	best, ok := RouteOf(routes, targetURL)
+	if !ok {
+		return "", false
+	}
+	return base + "/project-" + projectID + "-" + best.Name + strings.TrimPrefix(targetURL, best.Target), true
+}
+
+// RouteOf finds the route for EgressApplicationPrincipal whose target
+// (stripped of trailing `/`) is the longest prefix matching targetURL (exact match
+// or followed by `/`).
+func RouteOf(routes []EgressRoute, targetURL string) (EgressRoute, bool) {
+	var best EgressRoute
 	u, err := url.Parse(targetURL)
 	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
 		(!strings.EqualFold(u.Scheme, "https") && !strings.EqualFold(u.Scheme, "http")) {
-		return "", false
+		return best, false
 	}
-
-	var best EgressRoute
-	bestTarget := ""
 	matched := false
 	for _, rt := range routes {
 		if strings.TrimSpace(rt.For) != EgressApplicationPrincipal {
 			continue
 		}
-		name := strings.TrimSpace(rt.Name)
-		target := strings.TrimRight(strings.TrimSpace(rt.Target), "/")
-		if !validEgressRouteName(name) || target == "" {
+		rt.Name = strings.TrimSpace(rt.Name)
+		rt.Target = strings.TrimRight(strings.TrimSpace(rt.Target), "/")
+		if !validEgressRouteName(rt.Name) || rt.Target == "" {
 			continue
 		}
-		if targetURL == target || strings.HasPrefix(targetURL, target+"/") {
-			if !matched || len(target) > len(bestTarget) {
-				best = rt
-				best.Name = name
-				bestTarget = target
-				matched = true
-			}
+		if (targetURL == rt.Target || strings.HasPrefix(targetURL, rt.Target+"/")) && (!matched || len(rt.Target) > len(best.Target)) {
+			best, matched = rt, true
 		}
 	}
-	if !matched {
-		return "", false
-	}
-	suffix := strings.TrimPrefix(targetURL, bestTarget)
-	return base + "/project-" + projectID + "-" + best.Name + suffix, true
+	return best, matched
 }
 
 // EgressResolver resolves external URLs to qits-egress-goservice gateway routes
@@ -157,41 +158,50 @@ type EgressResolver struct {
 	Log     *slog.Logger
 }
 
-// Resolve looks up projectID's wrapper repository on disk, reads
-// refs/heads/main:.config/qits/egress.yml, and returns the matching gateway URL
-// for targetURL. Missing wrapper, missing file, unconfigured BaseURL, or no
-// matching route returns ("", false).
+// Resolve returns the gateway URL for targetURL by the routes of projectID
+// (Routes); no matching route returns ("", false).
 func (r *EgressResolver) Resolve(ctx context.Context, projectID, targetURL string) (string, bool) {
+	routes := r.Routes(ctx, projectID)
+	if len(routes) == 0 {
+		return "", false
+	}
+	return MatchEgressRoute(r.BaseURL, projectID, routes, targetURL)
+}
+
+// Routes looks up projectID's wrapper repository on disk and reads the routes
+// granted to this service from refs/heads/main:.config/qits/egress.yml. Missing
+// wrapper, missing file or unconfigured BaseURL is none.
+func (r *EgressResolver) Routes(ctx context.Context, projectID string) []EgressRoute {
 	if r == nil || strings.TrimRight(strings.TrimSpace(r.BaseURL), "/") == "" ||
 		strings.TrimSpace(projectID) == "" || r.DB == nil || r.Repos == nil {
-		return "", false
+		return nil
 	}
 	wrapperID, ok := r.wrapperID(ctx, projectID)
 	if !ok {
-		return "", false
+		return nil
 	}
 	repo, err := r.Repos.Open(wrapperID)
 	if err != nil {
 		r.warn("could not open the project wrapper for egress resolution", "project", projectID, "error", err)
 	}
 	if repo == nil {
-		return "", false
+		return nil
 	}
 	raw, over, err := repo.RunCapped(ctx, maxEgressConfigBytes, "show", "refs/heads/main:"+EgressConfigPath)
 	if err != nil {
 		// Absent refs/heads/main or absent .config/qits/egress.yml -> no routes, no error.
-		return "", false
+		return nil
 	}
 	if over {
 		r.warn("wrapper egress config exceeded size limit", "project", projectID, "wrapper", wrapperID, "limit", maxEgressConfigBytes)
-		return "", false
+		return nil
 	}
 	routes, err := ParseEgressConfig(raw)
 	if err != nil {
 		r.warn("wrapper egress config could not be parsed", "project", projectID, "wrapper", wrapperID, "error", err)
-		return "", false
+		return nil
 	}
-	return MatchEgressRoute(r.BaseURL, projectID, routes, targetURL)
+	return routes
 }
 
 func (r *EgressResolver) wrapperID(ctx context.Context, projectID string) (string, bool) {

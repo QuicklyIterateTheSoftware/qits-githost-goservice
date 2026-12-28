@@ -24,6 +24,8 @@ var entityDocs = entitydocs.Options{
 		"repository_loc":          entitydocs.Domain("getLoc", "listLoc").Through(loc.Summary{}),
 		"repository_protection":   entitydocs.Domain("listRepositories"),
 		"repository_backup_reset": entitydocs.Domain("listRepositoryBackupResets", "backupResetRepository").Through(backup.Reset{}),
+		"repository_backup_address": entitydocs.Domain("getProjectBackupAddress", "setProjectBackupAddress", "removeProjectBackupAddress").
+			Through(repositories.AddressChange{}),
 		"repository": entitydocs.Domain("listRepositoryRecords", "getRepositoryRecord",
 			"listProjectRepositoryRecords", "resolveRepositoryRecordName").Through(repositories.Repository{}),
 	},

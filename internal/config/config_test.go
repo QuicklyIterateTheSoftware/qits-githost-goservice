@@ -207,7 +207,7 @@ func TestTheBackupSettings(t *testing.T) {
 	clean(t)
 	c, err := Load()
 	if err != nil || c.Backup != (Backup{Enabled: true, Interval: time.Hour, Debounce: 2 * time.Second, TwinCheckTimeout: 30 * time.Second,
-		SignInLinger: time.Minute}) {
+		Forge: "https://github.com", SignInLinger: time.Minute}) {
 		t.Fatalf("%+v %v", c.Backup, err)
 	}
 	if c.CredentialsFile() != "/data/credentials/git-credentials" {
@@ -218,10 +218,17 @@ func TestTheBackupSettings(t *testing.T) {
 	t.Setenv("QITS_GITHOST_BACKUP_DEBOUNCE", "5s")
 	t.Setenv("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", "10S")
 	t.Setenv("QITS_GITHOST_SIGNIN_LINGER", "2m")
+	t.Setenv("QITS_GITHOST_BACKUP_FORGE", "https://git.example.test:8443/")
 	c, err = Load()
 	if err != nil || c.Backup != (Backup{Interval: 30 * time.Minute, Debounce: 5 * time.Second, TwinCheckTimeout: 10 * time.Second,
-		SignInLinger: 2 * time.Minute}) {
+		Forge: "https://git.example.test:8443", SignInLinger: 2 * time.Minute}) {
 		t.Fatalf("%+v %v", c.Backup, err)
+	}
+	for _, wrong := range []string{"http://git.example.test", "git.example.test", "https://", "https://git.example.test/org", "https://bot@git.example.test"} {
+		t.Setenv("QITS_GITHOST_BACKUP_FORGE", wrong)
+		if _, err := Load(); err == nil {
+			t.Errorf("%q was taken as a forge", wrong)
+		}
 	}
 }
 

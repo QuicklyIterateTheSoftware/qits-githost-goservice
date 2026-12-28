@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/loc"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
@@ -580,6 +581,12 @@ func (s *states) byID() map[string]func() params {
 			}
 			return params{"projectId": project, "repositoryId": id}
 		},
+		// Where a project's wrapper is backed up (qits-5776): asked what would
+		// be copied, given its address, asked where it is, and its copies ended.
+		"a project whose wrapper can get a copy": func() params { return s.copyable(false) },
+		"a project whose wrapper gets its copy":  func() params { return s.copyable(false) },
+		"a project whose wrapper has a copy":     func() params { return s.copyable(true) },
+		"a project whose wrapper loses its copy": func() params { return s.copyable(true) },
 		// One repository archived in the catalog and one active: asked for
 		// what it already is, each answers 200 unchanged without calling peer
 		// services.
@@ -807,6 +814,53 @@ func (s *states) seeded(id, readme string) string {
 	return c
 }
 
+// copyable is project contract, whose wrapper declares qits-ci-service and
+// qits-release-service. The forge has an empty repository for the wrapper and
+// for the first; that of the second holds another history. With addressed the
+// wrapper and the first are backed up there, as ada decided.
+func (s *states) copyable(addressed bool) params {
+	ctx := context.Background()
+	project, wrapperID, ciID, releaseID := uuid(), uuid(), uuid(), uuid()
+	outside := testkit.StartForge(s.t, "bot", "contract-forge-secret")
+	s.restore = append(s.restore, s.env.BackUpTo(s.t, outside, projectSlug, nil))
+	ci, release := s.seeded(ciID, "# CI\n"), s.seeded(releaseID, "# Release\n")
+	const releaseName = "qits-release-service"
+	const releasePath = "components/qits-release/" + releaseName
+	s.create(wrapperID)
+	w := testkit.Repo(s.t, s.env.Deps.Repos, wrapperID)
+	testkit.SetRef(s.t, w, "refs/heads/main", testkit.Commit(s.t, w, "", testkit.Text(map[string]string{
+		".gitmodules":          gitmodules + "[submodule \"" + releaseName + "\"]\n\tpath = " + releasePath + "\n\turl = ../" + releaseName + ".git\n",
+		forge.EgressConfigPath: testkit.EgressFile(projectSlug),
+	}), map[string]string{submodulePath: ci, releasePath: release}, "feat(contract-1): pin the components\n"))
+	const wrapperName = "contract-contract"
+	for _, r := range []struct{ id, name, archetype, component string }{
+		{wrapperID, wrapperName, "PROJECT", ""}, {ciID, submoduleName, "SERVICE", "qits-ci"}, {releaseID, releaseName, "SERVICE", "qits-release"},
+	} {
+		in := repositories.Input{ProjectID: project, ProjectSlug: projectSlug, Name: ptr(r.name), MainBranch: ptr("main"),
+			Archetype: ptr(r.archetype), Names: []string{r.name}, NamesRevision: 1}
+		if r.component != "" {
+			in.Component = ptr(r.component)
+		}
+		if addressed && r.id == ciID {
+			in.BackupURL = ptr(testkit.ForgeAddress + "/" + projectSlug + "/" + r.name + ".git")
+		}
+		if _, err := s.rows().Upsert(ctx, r.id, in); err != nil {
+			s.t.Fatal(err)
+		}
+		outside.Create(s.t, projectSlug+"/"+r.name+".git")
+	}
+	other := outside.Repo(s.t, projectSlug+"/"+releaseName+".git")
+	testkit.SetRef(s.t, other, "refs/heads/main", testkit.Commit(s.t, other, "", testkit.Text(map[string]string{"README.md": "# Someone else\n"}),
+		nil, "feat(contract-1): another history\n"))
+	if addressed {
+		d := repositories.Decision{By: "ada", At: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC), Reason: "a copy outside of the platform"}
+		if err := s.rows().SetWrapperAddress(ctx, project, wrapperID, testkit.ForgeAddress+"/"+projectSlug+"/"+wrapperName+".git", nil, d); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	return params{"projectId": project, "projectSlug": projectSlug, "wrapperRepoName": wrapperName, "repoName": submoduleName, "refusedRepoName": releaseName}
+}
+
 // backedUp records row id's backups: one pushed main at sha on 2026-01-01;
 // unless failed is "", one an hour later failed so, unsynced commits behind.
 func (s *states) backedUp(id, sha, failed string, unsynced int32) {
@@ -890,7 +944,7 @@ func (s *states) reset() {
 			s.t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc", "repository_backup_reset", "repository"} {
+	for _, table := range []string{"repository_name", "repository_names_revision", "project", "repository_protection", "repository_loc", "repository_backup_reset", "repository_backup_address", "repository"} {
 		if _, err := s.env.Deps.DB.Exec(ctx, "delete from "+table); err != nil {
 			s.t.Fatal(err)
 		}

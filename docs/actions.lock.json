@@ -25,6 +25,30 @@
         }
       ]
     },
+    "repositories backup remove": {
+      "args": [
+        {
+          "names": [
+            "--confirm"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--reason"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
     "repositories backup reset": {
       "args": [
         {
@@ -44,6 +68,48 @@
         {
           "names": [
             "--repository"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories backup set": {
+      "args": [
+        {
+          "names": [
+            "--backup-url"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--confirm"
+          ],
+          "type": "boolean"
+        },
+        {
+          "names": [
+            "--project"
+          ],
+          "type": "string",
+          "required": true
+        },
+        {
+          "names": [
+            "--reason"
+          ],
+          "type": "string",
+          "required": true
+        }
+      ]
+    },
+    "repositories backup show": {
+      "args": [
+        {
+          "names": [
+            "--project"
           ],
           "type": "string",
           "required": true

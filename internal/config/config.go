@@ -111,6 +111,11 @@ type Backup struct {
 	// TwinCheckTimeout bounds the probe of a twin before its url is stored
 	// (QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT, default 30s).
 	TwinCheckTimeout time.Duration
+	// Forge is the outside forge (https://<host>) the platform keeps its
+	// copies on: the only one a project's wrapper may be copied to while it
+	// has no backup url yet (QITS_GITHOST_BACKUP_FORGE, default
+	// https://github.com).
+	Forge string
 	// SignInLinger is how long a sign-in terminal with no client lives on
 	// (QITS_GITHOST_SIGNIN_LINGER, default 60s; qits-projects'
 	// qits.repositories.remote-login-linger-ms).
@@ -231,6 +236,9 @@ func Load() (Config, error) {
 	if c.Backup.TwinCheckTimeout, err = duration("QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT", 30*time.Second); err != nil {
 		return c, err
 	}
+	if c.Backup.Forge, err = forge("QITS_GITHOST_BACKUP_FORGE", "https://github.com"); err != nil {
+		return c, err
+	}
 	if c.Backup.SignInLinger, err = duration("QITS_GITHOST_SIGNIN_LINGER", time.Minute); err != nil {
 		return c, err
 	}
@@ -268,6 +276,16 @@ func origin(configured, host, domain string) string {
 		return "https://" + host + ".qits." + d
 	}
 	return ""
+}
+
+// forge is an https origin: a host, with a port or without, and nothing else.
+func forge(name, def string) (string, error) {
+	v := strings.TrimRight(get(name, def), "/")
+	host, ok := strings.CutPrefix(v, "https://")
+	if !ok || host == "" || strings.ContainsAny(host, "/@?#% ") {
+		return "", fmt.Errorf("%s: %q is not the address of a forge such as https://github.com", name, v)
+	}
+	return v, nil
 }
 
 func get(name, def string) string {

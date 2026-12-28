@@ -32,3 +32,21 @@ on conflict (id) do nothing;
 select id, repository_id, kind, twin_sha_before, pushed_sha, decided_by, decided_at, reason
 from repository_backup_reset where repository_id = $1
 order by decided_at desc, id desc;
+
+-- name: SetBackupAddress :execrows
+-- Where a repository is backed up from now on. What is known of the backups to
+-- the old address goes.
+update repository set backup_url = $2, last_backup_at = null, last_backup_outcome = null, last_backup_detail = null,
+    last_backup_succeeded_at = null, last_backup_sha = null, last_backup_unsynced = null, updated_at = now()
+where id = $1;
+
+-- name: InsertBackupAddress :exec
+insert into repository_backup_address (id, project_id, repository_id, backup_url, previous_backup_url, decided_by, decided_at, reason)
+values ($1, $2, $3, $4, $5, $6, $7, $8);
+
+-- name: ListBackupAddresses :many
+-- The decisions about a project's backup addresses, newest first.
+select a.id, a.repository_id, r.name, a.backup_url, a.previous_backup_url, a.decided_by, a.decided_at, a.reason
+from repository_backup_address a left join repository r on r.id = a.repository_id
+where a.project_id = $1
+order by a.decided_at desc, r.name, a.id;

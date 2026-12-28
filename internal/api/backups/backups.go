@@ -128,7 +128,7 @@ func (a *api) reset(ctx context.Context, call apigen.BackupResetRepositoryCall) 
 	if err != nil {
 		return none, err
 	}
-	actor, err := a.decider(ctx)
+	actor, err := a.d.Decider(ctx)
 	if err != nil {
 		return none, err
 	}
@@ -146,29 +146,6 @@ func (a *api) reset(ctx context.Context, call apigen.BackupResetRepositoryCall) 
 	}
 	reset, err := resetOf(out, rep.Name)
 	return apigen.BackupResetRepository200(reset), err
-}
-
-// decider is who decides a reset (qits-projects' PersonCheck.requireAdminOrDesk):
-// a verified person, else an admin agent (qits-5558), else the system, else the platform's delivery desk, in
-// every project (qits-5058), named by its subject. Anyone else answers 403,
-// another project's desk too.
-func (a *api) decider(ctx context.Context) (string, error) {
-	id := access.From(ctx)
-	if name, ok := id.Person(); ok {
-		return name, nil
-	}
-	if name, ok := id.AdminAgent(); ok {
-		return name, nil
-	}
-	if id.HasRole(access.MachineRole) {
-		return id.Name(), nil
-	}
-	if !id.IsDeskToken() || !a.d.IsPlatformDesk(ctx, id) {
-		return "", app.Refuse(http.StatusForbidden, "forbidden", "Only a person, an admin agent or the platform's delivery desk may make this decision, verified here:"+
-			" a person's qits CLI holding qits:admin, or the own token of the admin agent or the desk. Service clients, other agents, CI, workstation"+
-			" tokens and another project's desk do not count.")
-	}
-	return id.Subject(), nil
 }
 
 // reasonOf is the reason in the body, which may be missing.

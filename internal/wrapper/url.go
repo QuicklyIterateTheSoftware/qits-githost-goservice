@@ -116,6 +116,38 @@ func forgeOf(wrapperURL string) (forge, bool) {
 	return f, true
 }
 
+// WrapperTarget is the backup url a person states for a project's wrapper, in
+// the form that is stored, or why it is refused (a *BackupURLError). It is
+// as strict as BackupTarget: a plain https url of <organisation>/<repository>
+// on the forge of current, the wrapper's backup url. A wrapper without a
+// usable one is held to platform, the forge this platform is configured for
+// (https://<host>).
+func WrapperTarget(current, platform, raw string) (string, error) {
+	u := strings.TrimSpace(raw)
+	g, path, ok := parsePlain(u)
+	switch {
+	case !ok || g.scheme != "https":
+		return "", refused("the url is not a plain https url: no credentials, query, fragment, percent-encoding," +
+			" empty, . or .. segments, and no slash at its end.")
+	case HostURL(u):
+		return "", refused("the url '" + u + "' is on a qits git host, and a repository cannot be its own backup.")
+	case strings.Count(path, "/") < 2:
+		return "", refused("the url '" + u + "' names no repository of an organisation: https://<forge>/<organisation>/<repository>.git.")
+	}
+	f, usable := forgeOf(current)
+	whose := "the forge of the wrapper's present backup url"
+	if !usable {
+		whose = "the forge this platform is configured for"
+		if f, _, ok = parsePlain(platform + "/x"); !ok || f.scheme != "https" {
+			return "", refused("the platform is configured for no forge, so there is nothing to hold the url to.")
+		}
+	}
+	if g.host != f.host {
+		return "", refused("the url '" + u + "' is not on " + whose + " (https://" + f.host + ").")
+	}
+	return g.scheme + "://" + g.host + path, nil
+}
+
 // BackupTarget is the backup twin an entry's url implies (qits-projects'
 // WrapperReconcileService syncTargetFor, made stricter because the target
 // is where this repository's content is pushed). It fails closed:

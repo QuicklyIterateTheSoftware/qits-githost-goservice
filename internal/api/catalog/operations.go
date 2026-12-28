@@ -48,3 +48,15 @@ func (a *api) ReconcileProjectRepositories(ctx context.Context, call apigen.Reco
 func (a *api) DeleteRepositoryBranch(ctx context.Context, call apigen.DeleteRepositoryBranchCall) (apigen.DeleteRepositoryBranchAnswer, error) {
 	return app.Refusals[apigen.DeleteRepositoryBranchAnswer]{400: apigen.DeleteRepositoryBranch400, 404: apigen.DeleteRepositoryBranch404, 409: apigen.DeleteRepositoryBranch409, 503: apigen.DeleteRepositoryBranch503}.Of(a.deleteBranch(ctx, call))
 }
+
+func (a *api) GetProjectBackupAddress(ctx context.Context, call apigen.GetProjectBackupAddressCall) (apigen.GetProjectBackupAddressAnswer, error) {
+	return app.Refusals[apigen.GetProjectBackupAddressAnswer]{400: apigen.GetProjectBackupAddress400, 404: apigen.GetProjectBackupAddress404}.Of(a.backupAddress(ctx, call))
+}
+
+func (a *api) SetProjectBackupAddress(ctx context.Context, call apigen.SetProjectBackupAddressCall) (apigen.SetProjectBackupAddressAnswer, error) {
+	return app.Refusals[apigen.SetProjectBackupAddressAnswer]{400: apigen.SetProjectBackupAddress400, 403: apigen.SetProjectBackupAddress403, 404: apigen.SetProjectBackupAddress404, 409: apigen.SetProjectBackupAddress409, 422: apigen.SetProjectBackupAddress422}.Of(a.setBackupAddress(ctx, call))
+}
+
+func (a *api) RemoveProjectBackupAddress(ctx context.Context, call apigen.RemoveProjectBackupAddressCall) (apigen.RemoveProjectBackupAddressAnswer, error) {
+	return app.Refusals[apigen.RemoveProjectBackupAddressAnswer]{400: apigen.RemoveProjectBackupAddress400, 403: apigen.RemoveProjectBackupAddress403, 404: apigen.RemoveProjectBackupAddress404, 409: apigen.RemoveProjectBackupAddress409}.Of(a.removeBackupAddress(ctx, call))
+}

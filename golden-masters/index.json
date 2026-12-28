@@ -188,6 +188,156 @@
       ]
     },
     {
+      "name": "a project whose wrapper can get a copy",
+      "slug": "a-project-whose-wrapper-can-get-a-copy",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "refusedRepoName": "qits-release-service",
+        "repoName": "qits-ci-service",
+        "wrapperRepoName": "contract-contract"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getProjectBackupAddress",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectSlug}/backup-address",
+          "status": 200,
+          "file": "a-project-whose-wrapper-can-get-a-copy/getProjectBackupAddress.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "setProjectBackupAddress",
+          "method": "PUT",
+          "path": "/githost/api/projects/{projectSlug}/backup-address",
+          "body": {
+            "backupUrl": "https://forge.example.test/contract/contract-contract.git",
+            "reason": "a copy outside of the platform"
+          },
+          "status": 200,
+          "file": "a-project-whose-wrapper-can-get-a-copy/setProjectBackupAddress.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a project whose wrapper gets its copy",
+      "slug": "a-project-whose-wrapper-gets-its-copy",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "refusedRepoName": "qits-release-service",
+        "repoName": "qits-ci-service",
+        "wrapperRepoName": "contract-contract"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "setProjectBackupAddress",
+          "method": "PUT",
+          "path": "/githost/api/projects/{projectSlug}/backup-address",
+          "body": {
+            "backupUrl": "https://forge.example.test/contract/contract-contract.git",
+            "reason": "a copy outside of the platform",
+            "confirm": true
+          },
+          "status": 200,
+          "file": "a-project-whose-wrapper-gets-its-copy/setProjectBackupAddress.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a project whose wrapper has a copy",
+      "slug": "a-project-whose-wrapper-has-a-copy",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "refusedRepoName": "qits-release-service",
+        "repoName": "qits-ci-service",
+        "wrapperRepoName": "contract-contract"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getProjectBackupAddress",
+          "method": "GET",
+          "path": "/githost/api/projects/{projectSlug}/backup-address",
+          "status": 200,
+          "file": "a-project-whose-wrapper-has-a-copy/getProjectBackupAddress.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "removeProjectBackupAddress",
+          "method": "DELETE",
+          "path": "/githost/api/projects/{projectSlug}/backup-address",
+          "body": {
+            "reason": "the organisation closes"
+          },
+          "status": 200,
+          "file": "a-project-whose-wrapper-has-a-copy/removeProjectBackupAddress.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "a project whose wrapper loses its copy",
+      "slug": "a-project-whose-wrapper-loses-its-copy",
+      "params": {
+        "projectId": "00000000-0000-4000-8000-000000000001",
+        "projectSlug": "contract",
+        "refusedRepoName": "qits-release-service",
+        "repoName": "qits-ci-service",
+        "wrapperRepoName": "contract-contract"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "removeProjectBackupAddress",
+          "method": "DELETE",
+          "path": "/githost/api/projects/{projectSlug}/backup-address",
+          "body": {
+            "reason": "the organisation closes",
+            "confirm": true
+          },
+          "status": 200,
+          "file": "a-project-whose-wrapper-loses-its-copy/removeProjectBackupAddress.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
       "name": "a project with a frontend repository",
       "slug": "a-project-with-a-frontend-repository",
       "params": {

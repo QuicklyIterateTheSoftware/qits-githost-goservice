@@ -5,6 +5,9 @@
 //	POST   /githost/api/projects/{project}/repositories             create a blank repository in the project and its wrapper
 //	POST   /githost/api/projects/{project}/repositories/adopt       register a repository this host already holds (qits:system)
 //	POST   /githost/api/projects/{project}/repositories/reconcile   bring the rows in line with the wrapper
+//	GET    /githost/api/projects/{project}/backup-address            where the wrapper is backed up, and who decided it
+//	PUT    /githost/api/projects/{project}/backup-address            set it, and with it that of the other repositories
+//	DELETE /githost/api/projects/{project}/backup-address            end the project's copies
 //	POST   /githost/api/projects/{project}/agent-config-repository  the project's qits-agent-config, made when missing
 //	POST   /githost/api/projects/{project}/wrapper-repository        make a new project's wrapper
 //	DELETE /githost/api/projects/{project}/repositories             delete every repository of a project
@@ -21,6 +24,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"qits.wohlben.eu/qits-githost-goservice/internal/access"
 	"qits.wohlben.eu/qits-githost-goservice/internal/apigen"
@@ -58,6 +62,22 @@ type api struct {
 	twins  Twins
 	// renames refuses a rename while a release request is open.
 	renames *archive.RenameCheck
+	// writers are the projects whose backup addresses are being written.
+	writers sync.Map
+}
+
+// writing waits until nobody else gives the project's repositories their
+// backup address, so that none gets one from a wrapper's address that is gone
+// by then. release ends it.
+func (a *api) writing(ctx context.Context, projectID string) (release func(), _ error) {
+	held, _ := a.writers.LoadOrStore(projectID, make(chan struct{}, 1))
+	turn := held.(chan struct{})
+	select {
+	case turn <- struct{}{}:
+		return func() { <-turn }, nil
+	case <-ctx.Done():
+		return nil, app.Fault("wait for a project's backup addresses", ctx.Err())
+	}
 }
 
 // Register adds the routes with the forge's twin check: the twin must
@@ -86,6 +106,9 @@ var (
 	people   = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.DeskRole}
 	creators = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole}
 	admins   = []string{access.AdminRole, access.AdminAgentRole}
+	// deciders say where code is published: app.Deps.Decider narrows them.
+	deciders = []string{access.AdminRole, access.AdminAgentRole, access.DeskRole}
+	readers  = []string{access.AdminRole, access.AdminAgentRole, access.DeskAdminRole, access.AgentRole}
 )
 
 // roles are who may call the operations.
@@ -100,6 +123,9 @@ var roles = map[apicall.Operation][]string{
 	apigen.OpSetProjectRepositoryMainBranch: people,
 	apigen.OpDeleteProjectRepository:        admins,
 	apigen.OpDeleteRepositoryBranch:         admins,
+	apigen.OpGetProjectBackupAddress:        readers,
+	apigen.OpSetProjectBackupAddress:        deciders,
+	apigen.OpRemoveProjectBackupAddress:     deciders,
 }
 
 // desk refuses a delivery desk acting where it may

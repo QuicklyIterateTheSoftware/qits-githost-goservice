@@ -136,6 +136,90 @@ func (s *Service) resetTwin(ctx context.Context, id, reason, actor string) (Rese
 	return r, nil
 }
 
+// The refusals of CheckCopy.
+const (
+	CopyNeedsSignIn = "backup-sign-in-needed"
+	CopyUnreachable = "backup-copy-unreachable"
+	CopyNotEmpty    = "backup-copy-not-empty"
+	CopyUnrelated   = "backup-copy-unrelated"
+	CopyNotWritable = "backup-copy-not-writable"
+)
+
+// copyCheckTimeout bounds the first question to a forge that may not answer.
+const copyCheckTimeout = 30 * time.Second
+
+// CheckCopy answers nil when id may be backed up to copyURL, which is not
+// stored yet: the forge answers, the copy is empty or its main is ours or
+// behind it, and the forge takes a push there with the sign-in the backups
+// have. That last question is a push that sends nothing (--dry-run), because a
+// public repository answers every reader. Else a *Refusal says why.
+func (s *Service) CheckCopy(ctx context.Context, id, copyURL string) error {
+	row, err := s.Rows.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	t := target{row: row, url: copyURL}
+	if s.Git.Check(copyURL) != nil {
+		return refuse(http.StatusBadRequest, "backup-url-refused", "The url is not one this host pushes to.")
+	}
+	if t.repo, err = s.Repos.Open(id); err != nil {
+		return err
+	}
+	if t.repo == nil {
+		return refuse(http.StatusConflict, "no-main", "The git host holds nothing of the repository; there is nothing to back up.")
+	}
+	if t.branch, err = mainBranch(ctx, t.repo, row); err != nil {
+		return err
+	}
+	mainRef := "refs/heads/" + t.branch
+	ours, err := t.repo.RefSHA(ctx, mainRef)
+	if err != nil {
+		return err
+	}
+	if ours == "" {
+		return refuse(http.StatusConflict, "no-main", "The git host holds no "+t.branch+" of the repository; there is nothing to back up.")
+	}
+	quick := *s.Git
+	quick.Timeout = copyCheckTimeout
+	refs, err := quick.LsRemoteForProject(ctx, row.ProjectID, t.repo.Dir, copyURL)
+	if err != nil {
+		return copyRefused(copyURL, CopyUnreachable, "could not be read", err)
+	}
+	twin := refs[mainRef]
+	delete(refs, "HEAD")
+	switch {
+	case twin == "" && len(refs) > 0:
+		return refuse(http.StatusConflict, CopyNotEmpty, copyURL+" is not empty and has no "+t.branch+
+			", so it is not a copy of this repository. Take an empty one.")
+	case twin != "" && twin != ours:
+		kind, err := s.classify(ctx, t, ours, twin)
+		if err != nil {
+			return err
+		}
+		if kind == apigen.RepositoryBackupResetKindUnrelatedReset {
+			return refuse(http.StatusConflict, CopyUnrelated, copyURL+" has a "+t.branch+
+				" that shares no history with ours, so it is another repository or was created with a first commit. Take an empty one.")
+		}
+	}
+	if _, err := quick.RunRemote(ctx, row.ProjectID, t.repo.Dir, copyURL, []string{"push", "--dry-run", "--end-of-options"}, ours+":"+mainRef); err != nil {
+		return copyRefused(copyURL, CopyNotWritable, "takes no push", err)
+	}
+	return nil
+}
+
+// copyRefused is the refusal of a copy whose forge answered with err.
+func copyRefused(copyURL, code, what string, err error) error {
+	why := err.Error()
+	var f *forge.Failure
+	if errors.As(err, &f) {
+		why = forge.FirstErrorLine(f)
+	}
+	if forge.IsAuthFailure(err.Error()) {
+		return refuse(http.StatusConflict, CopyNeedsSignIn, "The forge refuses "+copyURL+" to the sign-in the backups have here, or the repository does not exist. git: "+why)
+	}
+	return refuse(http.StatusConflict, code, copyURL+" "+what+". git: "+why)
+}
+
 func orNone(sha string) string {
 	if sha == "" {
 		return "(no main)"

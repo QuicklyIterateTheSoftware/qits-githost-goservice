@@ -202,6 +202,8 @@ func TestRoles(t *testing.T) {
 		},
 		Exceptions: map[string]string{
 			"backupResetRepository qits:desk":       "the delivery desk decides with a token that holds qits:agent too",
+			"setProjectBackupAddress qits:desk":     "the delivery desk decides with a token that holds qits:agent too",
+			"removeProjectBackupAddress qits:desk":  "the delivery desk decides with a token that holds qits:agent too",
 			"backupResetRepository qits:desk-admin": "the route admits it, but only a person, the project's delivery desk and qits:system may decide",
 		},
 	})

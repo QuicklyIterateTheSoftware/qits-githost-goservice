@@ -140,6 +140,9 @@ Bodies are capped at 64 KiB.
 | `POST /githost/api/projects/<project>/repositories/reconcile` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Rows against the catalog: adopts a row for each declared repository whose bare this project's names index names (`ADOPTED`; a bare is never claimed because its storage id equals the name), gives each declared row its component, its backup url and the `archetype` and `archived` of its `.config/qits/repository.yml` (`KEPT`, `COMPONENT_UPDATED`, `SYNC_TARGET_UPDATED`, with a warning when they changed), reports rows no entry declares (`UNDECLARED`) and entries it cannot act on (`SKIPPED`, with why). qits-projects' answer without its configuration part. |
 | `POST /githost/api/projects/<project>/agent-config-repository` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | No body. The project's `qits-agent-config` (archetype `AGENT_CONFIG`), as qits-projects' `ensureAgentConfigRepository`: 201 with the bare row when this call made it, 200 with the row as it stands when a repository of the project already answers to the name. A new one is a bare seeded from the agent configuration template (`internal/wrapper/template/agent-config`, subject `chore(platform): initialize the agent configuration template skeleton`) and its row; no wrapper entry, no backup twin. |
 | `POST /githost/api/projects/<project-id>/wrapper-repository` | `qits:admin`, `qits:admin-agent` | `{"slug"}`: a new project's wrapper, the last step of a project's creation (qits-projects' `createWrapperRepository`, greenfield). A bare `<slug>-<slug>` whose main holds qits-projects' project template (`internal/wrapper/template/project`, `CLAUDE.md` committed as a link to `AGENTS.md`, subject `chore(platform): initialize the project template skeleton`), and its row, archetype `PROJECT`, no backup twin. 201 with the bare row; 200 with the row when the project already has that wrapper, so a retry is safe. Refused: an `upstream` (400: the brownfield clone is not ported), a project this host knows under another slug (409 `slug-mismatch`), a slug another project with repositories holds (409 `slug-taken`: taking it would move their clone urls), a wrapper of another name (409 `wrapper-exists`), a repository already named `<slug>-<slug>` (409 `name-taken`). |
+| `GET /githost/api/projects/<project>/backup-address` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | Where the project's wrapper is backed up, with which sign-in, and who set or removed that, newest first (qits-5776). |
+| `PUT /githost/api/projects/<project>/backup-address` | a verified person, an admin agent, the platform's delivery desk, `qits:system` | `{"backupUrl", "reason", "confirm"?}`: where the wrapper is backed up, and so the project's other repositories. See "The address of a project's copies". |
+| `DELETE /githost/api/projects/<project>/backup-address` | the same | `{"reason", "confirm"?}`: ends the project's copies. |
 | `DELETE /githost/api/projects/<project>/repositories` | `qits:admin`, `qits:admin-agent` | `{"confirm": "<slug>"}`: every repository of the project goes, bare, names and row, the wrapper last; what qits-projects' project delete does to them (`deleteInternal` on each). Each one publishes `RepositoryDeleted`, the same event as deleting it alone; qits-projects' `ProjectDeleted` follows when all are gone (qits-5139). Answers `{"repositories": [names]}`, null for one without a name. `confirm` must be the project's slug (400 `confirmation-mismatch`). Refused with nothing deleted (409 `still-referenced`) while this host sees something using one of them: an open remote sign-in terminal, or an entry of another project's wrapper `.gitmodules` whose url, folded against that wrapper's clone url, is `/git/<slug>/<name>` or `/git/<id>` on a qits git host (a wrapper whose `.gitmodules` cannot be read refers to nothing). No other project's repository is touched. A delete cut short has announced what it deleted; the next call deletes and announces the rest. |
 | `PATCH /githost/api/repositories/<id>` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | `{"name"}`: the repository answers to the new name alone; the entry and its gitlink move to the new path in one commit; publishes `RepositoryRenamed` with qits-projects' payload. Refused while a release request of the repository is open (below); its own name again changes nothing. |
 | `PUT /githost/api/repositories/<id>/main-branch` | the same | `{"branch"}`: the branch must exist (400 `unknown-branch`). |
@@ -155,6 +158,31 @@ url a relative entry gives none and an absolute one is refused. A refused entry 
 reconcile; adopt answers 400 `backup-url-refused`. Before any new backup url is stored (create,
 adopt, the reconcile) the backup twin check is asked; its refusal is the same SKIPPED line or 400
 (create: `backup-twin-refused`). The check is the backup feature's (below).
+
+**The address of a project's copies** (qits-5776, `internal/api/catalog/backupaddress.go`). The
+wrapper is declared nowhere, so a person states its address, and the others follow from the
+`.gitmodules`. This publishes a project's code, so it fails closed:
+
+- **Who.** Those who may reset a backup twin (`app.Deps.Decider`); a plain agent gets 403. Who
+  decided, when and why is in `repository_backup_address`: a row for the wrapper when it is set, one
+  for each repository that had an address when it is removed.
+- **Nothing without `confirm`.** Without it the answer is a preview: every repository of the project
+  with `COPIED` and its address, or `NOT_COPIED` and why. It asks the forge the same questions.
+- **The address** is a plain https url of `<organisation>/<repository>` (as above) on the forge of the
+  wrapper's present address. A wrapper without one is held to `QITS_GITHOST_BACKUP_FORGE`. No other
+  repository may have it as its copy (409 `backup-address-taken`).
+- **The copy** (`backup.Service.CheckCopy`) answers `ls-remote`, is empty, or its main is ours or
+  behind ours, and takes a push: `git push --dry-run`, which sends nothing, because a public
+  repository answers every reader. The refusals are 409 with git's words, and with what to do when a
+  sign-in is missing. With backups off nothing can be checked: 409 `backups-disabled`.
+- **With `confirm`** the wrapper's address is stored, a reconcile gives the declared repositories
+  theirs, and a first backup of each is queued. A repository whose copy fails the check gets no
+  address; once its copy is right, set the address again.
+- **Removing** takes the address of every repository of the project, archived ones too, in one
+  transaction. Nothing on the forge is deleted. A push that runs already ends.
+- **The sign-in** is the project's route in its wrapper's `.config/qits/egress.yml`
+  (`PROJECT_TOKEN`), else the git host's own sign-in for the forge, which every such project shares
+  (`SHARED`), else `NONE`. Each answer says which, and how to give the project a token.
 
 `qits:system` may call each of them. A desk (`qits:desk` without an admin role) acts only in the
 project of its `project` claim (403), except the platform's one delivery desk: that of the project
@@ -565,6 +593,7 @@ subject come from the record, so a replay sends the very same events, which qits
 | `QITS_GITHOST_BACKUP_ENABLED` | The backups, the sweep and the twin check. Default `true`. |
 | `QITS_GITHOST_BACKUP_INTERVAL`, `QITS_GITHOST_BACKUP_DEBOUNCE` | How often every twin is backed up (default `1h`), and how long a backup waits after a push (default `2s`). |
 | `QITS_GITHOST_BACKUP_TWIN_CHECK_TIMEOUT` | How long the twin check waits for the forge. Default `30s`. |
+| `QITS_GITHOST_BACKUP_FORGE` | The forge (`https://<host>`) this platform keeps its copies on: the only one a wrapper without a backup url may be given. Default `https://github.com`. |
 | `QITS_GITHOST_SIGNIN_LINGER` | How long a sign-in terminal lives with no client. Default `1m`. |
 | `QITS_GITHOST_GC_TAGS_KEEP_NEWEST`, `QITS_GITHOST_GC_TAGS_MIN_AGE` | The newest release tags always kept (default `5`), and the youngest a tag may be to go (default `24h`). |
 | `QITS_REPOSITORIES_GIT_PROTECT_DEFAULT_BRANCH`, `QITS_REPOSITORIES_GIT_PUSH_TOKEN` | The seatbelt. |

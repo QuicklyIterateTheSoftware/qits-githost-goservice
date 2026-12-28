@@ -1,0 +1,26 @@
+{
+  "preview": true,
+  "backupUrl": null,
+  "previousBackupUrl": "https://forge.example.test/contract/contract-contract.git",
+  "signIn": {
+    "kind": "PROJECT_TOKEN",
+    "route": "backup-git",
+    "detail": "The copies use the project's own token, by the route 'backup-git' of the wrapper's .config/qits/egress.yml. The token is the setting QITS_EGRESS_SECRET_PROJECT_CONTRACT_GITHUB_BACKUP of qits-egress-goservice, which reads it when it starts. It has to be allowed to write to every repository that is copied."
+  },
+  "repositories": [
+    {
+      "repository": "contract-contract",
+      "outcome": "STOPPED",
+      "backupUrl": null,
+      "previousBackupUrl": "https://forge.example.test/contract/contract-contract.git",
+      "detail": null
+    },
+    {
+      "repository": "qits-ci-service",
+      "outcome": "STOPPED",
+      "backupUrl": null,
+      "previousBackupUrl": "https://forge.example.test/contract/qits-ci-service.git",
+      "detail": null
+    }
+  ]
+}

@@ -95,6 +95,11 @@ func (a *api) create(ctx context.Context, call apigen.CreateProjectRepositoryCal
 	if err := free(p.Slug, name); err != nil {
 		return none, err
 	}
+	release, err := a.writing(ctx, p.ID)
+	if err != nil {
+		return none, err
+	}
+	defer release()
 	rows, err := a.rows.ListProject(ctx, p.ID)
 	if err != nil {
 		return none, app.Fault("list a project's repository rows", err)
@@ -226,6 +231,11 @@ func (a *api) adopt(ctx context.Context, call apigen.AdoptProjectRepositoryCall)
 	if err := free(p.Slug, body.Name); err != nil {
 		return none, err
 	}
+	release, err := a.writing(ctx, p.ID)
+	if err != nil {
+		return none, err
+	}
+	defer release()
 	backupURL, err := a.adoptBackupURL(ctx, p.ID, body.URL)
 	if err != nil {
 		return none, err

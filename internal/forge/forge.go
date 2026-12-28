@@ -177,7 +177,7 @@ func (g *Git) RunRemote(ctx context.Context, projectID, gitDir, rawURL string, b
 	}
 	if g.Egress != nil && g.Egress.Resolve != nil && strings.TrimSpace(projectID) != "" {
 		if gatewayURL, ok := g.Egress.Resolve(ctx, projectID, rawURL); ok {
-			return g.runViaEgress(ctx, gitDir, gatewayURL, beforeURL, afterURL...)
+			return g.runViaEgress(ctx, gitDir, rawURL, gatewayURL, beforeURL, afterURL...)
 		}
 	}
 	args := make([]string, 0, len(beforeURL)+1+len(afterURL))
@@ -187,7 +187,7 @@ func (g *Git) RunRemote(ctx context.Context, projectID, gitDir, rawURL string, b
 	return g.Run(ctx, gitDir, args...)
 }
 
-func (g *Git) runViaEgress(ctx context.Context, gitDir, gatewayURL string, beforeURL []string, afterURL ...string) (string, error) {
+func (g *Git) runViaEgress(ctx context.Context, gitDir, rawURL, gatewayURL string, beforeURL []string, afterURL ...string) (string, error) {
 	u, err := url.Parse(gatewayURL)
 	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" ||
 		(!strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https")) {
@@ -212,7 +212,13 @@ func (g *Git) runViaEgress(ctx context.Context, gitDir, gatewayURL string, befor
 	args = append(args, beforeURL...)
 	args = append(args, gatewayURL)
 	args = append(args, afterURL...)
-	return g.runWithEnv(ctx, gitDir, g.egressEnv(origin, scheme, bearer), bearer, args...)
+	out, err := g.runWithEnv(ctx, gitDir, g.egressEnv(origin, scheme, bearer), bearer, args...)
+	// A reader knows the repository by its own url, not by the gateway's.
+	var f *Failure
+	if errors.As(err, &f) {
+		f.Output = strings.ReplaceAll(f.Output, gatewayURL, rawURL)
+	}
+	return strings.ReplaceAll(out, gatewayURL, rawURL), err
 }
 
 func (g *Git) egressEnv(origin, protocol, bearer string) []string {

@@ -43,22 +43,16 @@ func (a *api) reconcile(ctx context.Context, call apigen.ReconcileProjectReposit
 	if err := a.desk(ctx, p.ID); err != nil {
 		return none, err
 	}
-	rows, err := a.rows.ListProject(ctx, p.ID)
-	if err != nil {
-		return none, app.Fault("list a project's repository rows", err)
-	}
-	c, err := a.readCatalog(ctx, rows)
+	release, err := a.writing(ctx, p.ID)
 	if err != nil {
 		return none, err
 	}
-	if c.wrapperRow == nil {
-		return none, app.BadRequest("The project has no wrapper repository on this host, so there is no catalog to reconcile against.")
+	defer release()
+	rows, c, err := a.wrapperOf(ctx, p.ID)
+	if err != nil {
+		return none, err
 	}
-	run := &reconcileRun{a: a, project: p, wrapper: *c.wrapperRow, byID: map[string]repositories.Repository{},
-		matched: map[string]bool{c.wrapperRow.ID: true}, seen: map[string]bool{}}
-	for _, row := range rows {
-		run.byID[row.ID] = row
-	}
+	run := a.newRun(p, *c.wrapperRow, rows)
 	out := []outcome{}
 	for _, e := range c.entries {
 		out = append(out, run.entry(ctx, e))
@@ -85,6 +79,30 @@ func (a *api) reconcile(ctx context.Context, call apigen.ReconcileProjectReposit
 	return apigen.ReconcileProjectRepositories200(reconcileResponse{Branch: c.branch, Entries: out}), nil
 }
 
+// wrapperOf reads the project's rows and its catalog. A project with no
+// wrapper here is refused.
+func (a *api) wrapperOf(ctx context.Context, projectID string) ([]repositories.Repository, catalogOf, error) {
+	rows, err := a.rows.ListProject(ctx, projectID)
+	if err != nil {
+		return nil, catalogOf{}, app.Fault("list a project's repository rows", err)
+	}
+	c, err := a.readCatalog(ctx, rows)
+	if err == nil && c.wrapperRow == nil {
+		err = app.BadRequest("The project has no wrapper repository on this host, so there is no catalog to reconcile against.")
+	}
+	return rows, c, err
+}
+
+func (a *api) newRun(p repositories.Project, wr repositories.Repository, rows []repositories.Repository) *reconcileRun {
+	run := &reconcileRun{a: a, project: p, wrapper: wr, byID: map[string]repositories.Repository{},
+		matched: map[string]bool{wr.ID: true}, seen: map[string]bool{},
+		check: func(ctx context.Context, _, target, name string) error { return a.twins.Admit(ctx, p.ID, target, name) }}
+	for _, row := range rows {
+		run.byID[row.ID] = row
+	}
+	return run
+}
+
 type reconcileRun struct {
 	a       *api
 	project repositories.Project
@@ -92,6 +110,19 @@ type reconcileRun struct {
 	byID    map[string]repositories.Repository
 	matched map[string]bool
 	seen    map[string]bool
+	// check asks whether a new backup url may be stored for repository id.
+	check func(ctx context.Context, id, target, name string) error
+	// preview writes nothing.
+	preview bool
+	// applied is told of each entry that leads to a repository, once it is
+	// reconciled: the backup url its row has then, nil for none.
+	applied func(id string, backupURL *string)
+}
+
+func (x *reconcileRun) reconciled(id string, backupURL *string) {
+	if x.applied != nil {
+		x.applied(id, backupURL)
+	}
 }
 
 func skipped(e wrapper.Entry, component *string, warning string) outcome {
@@ -206,14 +237,17 @@ func (x *reconcileRun) adjust(ctx context.Context, row repositories.Repository, 
 	}
 	retargeted := target != "" && !same(row.BackupURL, &target)
 	if retargeted {
-		if refused := x.admit(ctx, e, p, target); refused != nil {
+		if refused := x.admit(ctx, row.ID, e, p, target); refused != nil {
 			return *refused
 		}
 		c.BackupURL = &target
 	}
-	if err := x.a.rows.SetCatalog(ctx, row.ID, c); err != nil {
-		return x.failed(ctx, e, p, err)
+	if !x.preview {
+		if err := x.a.rows.SetCatalog(ctx, row.ID, c); err != nil {
+			return x.failed(ctx, e, p, err)
+		}
 	}
+	x.reconciled(row.ID, c.BackupURL)
 	result := Kept
 	switch {
 	case !same(row.Component, &p.Component):
@@ -244,18 +278,24 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 	in := repositories.Input{ProjectID: x.project.ID, ProjectSlug: x.project.Slug, Name: &p.Name, MainBranch: &head,
 		Archetype: cfg.Archetype, Component: &p.Component, ConfigWarning: configWarning}
 	if target != "" {
-		if refused := x.admit(ctx, e, p, target); refused != nil {
+		if refused := x.admit(ctx, id, e, p, target); refused != nil {
 			return *refused
 		}
 		in.BackupURL = &target
 	}
-	switch err := x.a.rows.Create(ctx, id, in); {
+	if x.preview {
+		err = nil
+	} else {
+		err = x.a.rows.Create(ctx, id, in)
+	}
+	switch {
 	case errors.Is(err, repositories.ErrNameTaken), errors.Is(err, repositories.ErrExists):
 		return skipped(e, &p.Component, "'"+p.Name+"' could not be registered: "+err.Error())
 	case err != nil:
 		return x.failed(ctx, e, p, err)
 	}
 	x.matched[id] = true
+	x.reconciled(id, in.BackupURL)
 	var notes []string
 	if targetWarning != "" {
 		notes = append(notes, targetWarning)
@@ -265,8 +305,8 @@ func (x *reconcileRun) adopt(ctx context.Context, e wrapper.Entry, id string, p 
 
 // admit asks the backup twin check before a new backup url is stored; a
 // refusal is the entry's SKIPPED line, and nothing is written.
-func (x *reconcileRun) admit(ctx context.Context, e wrapper.Entry, p wrapper.Path, target string) *outcome {
-	if err := x.a.twins.Admit(ctx, x.project.ID, target, p.Name); err != nil {
+func (x *reconcileRun) admit(ctx context.Context, id string, e wrapper.Entry, p wrapper.Path, target string) *outcome {
+	if err := x.check(ctx, id, target, p.Name); err != nil {
 		o := skipped(e, &p.Component, "The backup target this entry implies ("+target+") was refused, so the entry was not applied: "+err.Error())
 		return &o
 	}

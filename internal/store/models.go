@@ -35,6 +35,17 @@ type Repository struct {
 	ArchivedAt            pgtype.Timestamptz
 }
 
+type RepositoryBackupAddress struct {
+	ID                string
+	ProjectID         string
+	RepositoryID      string
+	BackupUrl         pgtype.Text
+	PreviousBackupUrl pgtype.Text
+	DecidedBy         string
+	DecidedAt         pgtype.Timestamptz
+	Reason            string
+}
+
 type RepositoryBackupReset struct {
 	ID            string
 	RepositoryID  string

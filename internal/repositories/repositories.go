@@ -418,3 +418,6 @@ func instant(at *string) json.RawMessage {
 	}
 	return json.RawMessage(`"` + *at + `"`)
 }
+
+// HasName reports whether the repository answers to name.
+func (r Repository) HasName(name string) bool { return slices.Contains(r.Names, name) }

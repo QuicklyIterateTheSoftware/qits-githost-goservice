@@ -1495,6 +1495,146 @@ components:
           type:
           - string
           - "null"
+    SetProjectBackupAddress:
+      type: object
+      required: [backupUrl, reason]
+      properties:
+        backupUrl:
+          type: string
+          description: "Where the project's wrapper is copied to: https://<forge>/<organisation>/<repository>.git. The other repositories go next to it, each under the name its .gitmodules entry has"
+        reason:
+          type: string
+          description: Why, in a sentence. It is recorded with who decided it
+        confirm:
+          type: boolean
+          description: "Store the address and copy. Without it nothing is changed: the answer says what would be copied"
+    RemoveProjectBackupAddress:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          description: Why, in a sentence. It is recorded with who decided it
+        confirm:
+          type: boolean
+          description: "Take the addresses away. Without it nothing is changed: the answer says which copies would stop"
+    ProjectBackupSignIn:
+      type: object
+      description: The sign-in the project's copies are pushed with. That one is there does not say that the forge takes it.
+      required: [kind, route, detail]
+      properties:
+        kind:
+          type: string
+          description: "PROJECT_TOKEN: a route of the wrapper's .config/qits/egress.yml, with the project's own token. SHARED: the sign-in for this forge that the git host keeps for every project without such a route. NONE: neither"
+          enum:
+          - PROJECT_TOKEN
+          - SHARED
+          - NONE
+        route:
+          type:
+          - string
+          - "null"
+          description: The name of the route, for PROJECT_TOKEN
+        detail:
+          type: string
+          description: Which sign-in it is, and what to do when there is none
+    ProjectBackupAddressChange:
+      type: object
+      description: One repository whose address a person, an admin agent or the desk changed
+      required: [repository, backupUrl, previousBackupUrl, decidedBy, decidedAt, reason]
+      properties:
+        repository:
+          type:
+          - string
+          - "null"
+          description: The repository's name; null when it is gone or has none
+        backupUrl:
+          type:
+          - string
+          - "null"
+          description: Null when its copies ended
+        previousBackupUrl:
+          type:
+          - string
+          - "null"
+        decidedBy:
+          type: string
+        decidedAt:
+          type: string
+          format: date-time
+          x-qits-raw: true
+        reason:
+          type: string
+    ProjectBackupAddress:
+      type: object
+      required: [wrapper, backupUrl, signIn, changes]
+      properties:
+        wrapper:
+          type:
+          - string
+          - "null"
+          description: The name of the project's wrapper
+        backupUrl:
+          type:
+          - string
+          - "null"
+          description: Where the wrapper is copied to; null when it is copied nowhere
+        signIn:
+          $ref: "#/components/schemas/ProjectBackupSignIn"
+        changes:
+          type: array
+          description: Who set or removed the address, newest first
+          items:
+            $ref: "#/components/schemas/ProjectBackupAddressChange"
+    ProjectBackupCopy:
+      type: object
+      description: What becomes of one repository of the project
+      required: [repository, outcome, backupUrl, previousBackupUrl, detail]
+      properties:
+        repository:
+          type: string
+        outcome:
+          type: string
+          description: "COPIED: it is copied to backupUrl. NOT_COPIED: it is not, detail says why. STOPPED: its copies end"
+          enum:
+          - COPIED
+          - NOT_COPIED
+          - STOPPED
+        backupUrl:
+          type:
+          - string
+          - "null"
+          description: Its address after the change
+        previousBackupUrl:
+          type:
+          - string
+          - "null"
+        detail:
+          type:
+          - string
+          - "null"
+    ProjectBackupAddressChanged:
+      type: object
+      required: [preview, backupUrl, previousBackupUrl, signIn, repositories]
+      properties:
+        preview:
+          type: boolean
+          description: "True: nothing was changed, this is what confirm would do"
+        backupUrl:
+          type:
+          - string
+          - "null"
+        previousBackupUrl:
+          type:
+          - string
+          - "null"
+        signIn:
+          $ref: "#/components/schemas/ProjectBackupSignIn"
+        repositories:
+          type: array
+          description: The repositories of the project, the wrapper first
+          items:
+            $ref: "#/components/schemas/ProjectBackupCopy"
     RenameProjectRepository:
       type: object
       required: [name]
@@ -2643,6 +2783,233 @@ paths:
         - qits:admin
         - qits:admin-agent
         - qits:desk-admin
+        - qits:desk
+        - qits:system
+  /githost/api/projects/{project}/backup-address:
+    get:
+      summary: "Where the project's wrapper is backed up"
+      description: "The address of the wrapper's copy, the sign-in the project's copies use, and who set or removed the address."
+      operationId: getProjectBackupAddress
+      x-qits-action:
+        version: 1
+        command: repositories backup show
+        summary: "Show where a project's wrapper is copied to outside of the platform, with which sign-in, and who decided it when and why."
+        notes:
+        - "The other repositories of the project take their address from the wrapper's. `qits repositories list` shows how each one's last backup went."
+        - "The table has the decisions; -o json has the address and the sign-in too, with what to do when there is none."
+        examples:
+        - "qits repositories backup show --project qits -o json"
+        args:
+          project: { completes: projects list }
+        output:
+          columns: [wrapper, backupUrl, signIn.kind, signIn.route, signIn.detail, changes]
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: "The project: its slug, or its id"
+        schema:
+          type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectBackupAddress"
+        "400":
+          description: "The project has no wrapper repository on this host (bad-request)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such project (no-such-project)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk-admin
+        - qits:agent
+        - qits:system
+    put:
+      summary: "Set where the project's wrapper is backed up, and with it the project's other repositories"
+      description: "Without confirm nothing is changed and the answer says what would be copied. The address is checked as\
+        \ a repository's is (a plain https url, no credentials, query or dot segments) and has to be on the forge of the\
+        \ wrapper's present address, or without one on the forge the platform is configured for. The copy has to be\
+        \ reachable, empty or of our history, and take a push. With confirm the address is stored with who decided it and\
+        \ why, each repository the wrapper declares gets its own next to it when its copy passes the same check, and a\
+        \ first backup of each is queued."
+      operationId: setProjectBackupAddress
+      x-qits-action:
+        version: 1
+        command: repositories backup set
+        summary: "Set where a project's wrapper is copied to outside of the platform. The project's other repositories follow from it. This publishes code: the forge decides who can read the copies."
+        notes:
+        - "Without --confirm nothing is changed: the answer lists the repositories that would be copied, and where to. Run it again with --confirm to store the address and queue a first backup of each."
+        - "Create the repositories on the forge first, empty: one for the wrapper and one for each repository the wrapper declares, in the same organisation. One whose copy is missing or refused is listed as NOT_COPIED with the reason and gets no address."
+        - "The address has to be https, on the forge of the present address or else the one the platform is configured for, and hold no credentials, query or dot segments. A copy that cannot be reached, needs a sign-in, or holds something else is refused (HTTP 409) with the reason and what to do."
+        - "Only a person (qits:admin, signed in as a person), an admin agent or the platform's delivery desk may do this. Other agents, CI and another project's desk are refused (HTTP 403). Who did it, when and why is recorded: `qits repositories backup show`."
+        examples:
+        - "qits repositories backup set --project qits --backup-url https://github.com/example-org/qits-qits.git --reason \"A copy outside of the platform\""
+        - "qits repositories backup set --project qits --backup-url https://github.com/example-org/qits-qits.git --reason \"A copy outside of the platform\" --confirm"
+        args:
+          project: { completes: projects list }
+          "body.backupUrl": {}
+          "body.reason": {}
+          "body.confirm": {}
+        timeout: 600s
+        output:
+          rows: repositories
+          columns: [repository, outcome, backupUrl, previousBackupUrl, detail]
+          warn: { preview: "Nothing was changed. Run it again with --confirm to do this." }
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: "The project: its slug, or its id"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetProjectBackupAddress"
+      responses:
+        "200":
+          description: What was done, or would be
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectBackupAddressChanged"
+        "400":
+          description: "A missing or blank reason, a malformed body or a project without a wrapper (bad-request), or an address that is refused (backup-url-refused)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "403":
+          description: "None of the roles, or (forbidden) neither a verified person (a qits CLI token with qits:admin or qits:admin-agent), an admin agent, the platform's delivery desk nor qits:system."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such project (no-such-project)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "The copy needs a sign-in (backup-sign-in-needed), cannot be reached (backup-copy-unreachable), takes no push (backup-copy-not-writable), holds something else (backup-copy-not-empty, backup-copy-unrelated, twin-ahead, twin-diverged) or is another repository's (backup-address-taken); nothing to back up (no-main); backups are off (backups-disabled); or the address changed meanwhile (backup-address-moved). Nothing was changed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "422":
+          description: "The wrapper's .gitmodules does not parse (malformed-gitmodules)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
+        - qits:desk
+        - qits:system
+    delete:
+      summary: "End the copies of the project's repositories"
+      description: "Without confirm nothing is changed and the answer says which copies would stop. With it every repository\
+        \ of the project loses its backup address, archived ones too, with who decided it and why recorded for each. Nothing is\
+        \ deleted on the forge. A backup that runs already ends."
+      operationId: removeProjectBackupAddress
+      x-qits-action:
+        version: 1
+        command: repositories backup remove
+        summary: "End the copies of a project's repositories outside of the platform. What is on the forge stays there."
+        notes:
+        - "Without --confirm nothing is changed: the answer lists the repositories whose copies would stop."
+        - "It takes the address of every repository of the project, archived ones too. The old addresses stay readable with `qits repositories backup show`."
+        - "Only a person (qits:admin, signed in as a person), an admin agent or the platform's delivery desk may do this. Other agents, CI and another project's desk are refused (HTTP 403). Who did it, when and why is recorded: `qits repositories backup show`."
+        examples:
+        - "qits repositories backup remove --project qits --reason \"The organisation closes\""
+        - "qits repositories backup remove --project qits --reason \"The organisation closes\" --confirm"
+        args:
+          project: { completes: projects list }
+          "body.reason": {}
+          "body.confirm": {}
+        output:
+          rows: repositories
+          columns: [repository, outcome, previousBackupUrl]
+          warn: { preview: "Nothing was changed. Run it again with --confirm to do this." }
+      parameters:
+      - name: project
+        in: path
+        required: true
+        description: "The project: its slug, or its id"
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RemoveProjectBackupAddress"
+      responses:
+        "200":
+          description: What was done, or would be
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectBackupAddressChanged"
+        "400":
+          description: "A missing or blank reason, a malformed body, or a project without a wrapper (bad-request)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "403":
+          description: "None of the roles, or (forbidden) neither a verified person (a qits CLI token with qits:admin or qits:admin-agent), an admin agent, the platform's delivery desk nor qits:system."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "404":
+          description: "No such project (no-such-project)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "No repository of the project has a backup address (no-backup-url)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+      tags:
+      - Repository Catalog Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:admin-agent
         - qits:desk
         - qits:system
   /githost/api/projects/{project}/repositories/{repoName}:
@@ -4892,8 +5259,9 @@ x-qits-action-groups:
       and is not archived (HTTP 409, archive-first), and on an archived one it destroys
       the history for good."
   repositories backup:
-    summary: "A repository's backup twin, the copy on the forge the project's backups push\
-      \ to: reset makes the twin's main ours when it shares no history with ours."
+    summary: "The copies of a project's repositories on a forge outside of the platform: set says\
+      \ where the wrapper is copied to and the others follow, show tells where and with which\
+      \ sign-in, remove ends the copies, reset makes one copy's main ours when it shares no history with ours."
 x-qits-subtrees:
   /git/:
     get:
