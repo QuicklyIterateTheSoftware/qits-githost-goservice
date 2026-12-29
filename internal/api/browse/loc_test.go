@@ -139,7 +139,7 @@ func TestTheLocList(t *testing.T) {
 		}
 	})
 
-	t.Run("unfiltered, every repository is listed sorted by id", func(t *testing.T) {
+	t.Run("unfiltered, nameless repositories tie-break by id", func(t *testing.T) {
 		l := f.locList(t, "")
 		if len(l.Entries) != 3 || *l.Entries[0].CommitSHA != tip || *l.Entries[1].CommitSHA != olderTip || l.Entries[2].CommitSHA != nil {
 			t.Fatalf("got %+v", l)
@@ -237,7 +237,7 @@ func TestTheLocListByName(t *testing.T) {
 	ofApp, ofFar, ofLib := entry(`"app"`, `"qits"`), entry(`"app"`, `"other"`), entry(`"archived_lib"`, `"qits"`)
 	nameless := entry("null", "null")
 	for _, c := range []struct{ query, want string }{
-		{"", ofApp + "," + ofFar + "," + ofLib + "," + nameless + "," + nameless},
+		{"", ofFar + "," + ofApp + "," + ofLib + "," + nameless + "," + nameless},
 		{"?repositoryId=app&project=qits", ofApp},
 		{"?repositoryId=app&project=" + other, ofFar},
 		{"?repositoryId=archived_lib&repositoryId=" + far, ofFar + "," + ofLib},
@@ -258,5 +258,67 @@ func TestTheLocListByName(t *testing.T) {
 	defer testkit.Unreadable(t, f.Deps.Repos, old)()
 	if l := f.locList(t, "?repositoryId="+old); len(l.Entries) != 1 || l.Entries[0].Status != "UNREADABLE" {
 		t.Errorf("unreadable: %+v", l)
+	}
+}
+
+// The loc list orders by project slug, then repository name, with missing
+// slugs or names last and storage id breaking ties.
+func TestTheLocListOrder(t *testing.T) {
+	f := start(t, nil)
+	const (
+		r1 = "00000000-0000-4000-8000-000000000001" // zeta / beta
+		r2 = "00000000-0000-4000-8000-000000000002" // alpha / zeta
+		r3 = "00000000-0000-4000-8000-000000000003" // alpha / alpha
+		r4 = "00000000-0000-4000-8000-000000000004" // alpha / nil
+		r5 = "00000000-0000-4000-8000-000000000005" // no row (tie-break before r6)
+		r6 = "00000000-0000-4000-8000-000000000006" // no row
+		p1 = "00000000-0000-4000-8000-0000000000a1" // zeta
+		p2 = "00000000-0000-4000-8000-0000000000a2" // alpha
+	)
+	rows := &repositories.Rows{DB: f.Deps.DB}
+	for _, id := range []string{r1, r2, r3, r4, r5, r6} {
+		f.create(t, id)
+	}
+	// Give r5 and r6 distinct commits so we can verify tie-breaking order.
+	sha5 := f.pushToDisk(t, f.worktree(t), r5, map[string]string{"a.go": "package a\n"})
+	sha6 := f.pushToDisk(t, f.worktree(t), r6, map[string]string{"b.go": "package b\n"})
+	strPtr := func(s string) *string { return &s }
+	for _, row := range []struct {
+		id, project, slug string
+		name              *string
+	}{
+		{r1, p1, "zeta", strPtr("beta")},
+		{r2, p2, "alpha", strPtr("zeta")},
+		{r3, p2, "alpha", strPtr("alpha")},
+		{r4, p2, "alpha", nil},
+	} {
+		if _, err := rows.Upsert(t.Context(), row.id, repositories.Input{ProjectID: row.project, ProjectSlug: row.slug, Name: row.name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	l := f.locList(t, "")
+	if len(l.Entries) != 6 {
+		t.Fatalf("got %d entries, want 6: %+v", len(l.Entries), l.Entries)
+	}
+	type wantEntry struct {
+		name *string
+		sha  *string
+	}
+	want := []wantEntry{
+		{strPtr("alpha"), nil}, // r3: alpha / alpha
+		{strPtr("zeta"), nil},  // r2: alpha / zeta
+		{nil, nil},             // r4: alpha / nil
+		{strPtr("beta"), nil},  // r1: zeta / beta
+		{nil, &sha5},           // r5: nil / nil (id ...0005)
+		{nil, &sha6},           // r6: nil / nil (id ...0006)
+	}
+	for i, w := range want {
+		e := l.Entries[i]
+		nameOK := (w.name == nil && e.Repository == nil) || (w.name != nil && e.Repository != nil && *w.name == *e.Repository)
+		shaOK := (w.sha == nil && e.CommitSHA == nil) || (w.sha != nil && e.CommitSHA != nil && *w.sha == *e.CommitSHA)
+		if !nameOK || !shaOK {
+			t.Fatalf("entry[%d]: got (%v, %v), want (%v, %v)", i, e.Repository, e.CommitSHA, w.name, w.sha)
+		}
 	}
 }

@@ -185,7 +185,7 @@ select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.arch
 from repository r
 left join project p on p.project_id = r.project_id
 left join repository_names_revision nr on nr.repository_id = r.id
-order by r.project_id, r.name nulls last, r.id
+order by p.slug nulls last, r.name nulls last, r.id
 `
 
 type ListRepositoriesRow struct {
@@ -209,7 +209,7 @@ type ListRepositoriesRow struct {
 	NamesRevision         pgtype.Int8
 }
 
-// Every row, by project, then name (a row with no name last), then id.
+// Every row, by project slug, then name (nulls last), then id.
 func (q *Queries) ListRepositories(ctx context.Context) ([]ListRepositoriesRow, error) {
 	rows, err := q.db.Query(ctx, listRepositories)
 	if err != nil {

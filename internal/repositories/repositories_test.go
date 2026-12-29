@@ -185,6 +185,45 @@ func TestListsAndProjectLists(t *testing.T) {
 	}
 }
 
+// List orders by project slug, then repository name, with missing slugs or
+// names sorted last and storage id breaking ties — independent of project id order.
+func TestListOrdersByProjectSlugThenNameNullsLast(t *testing.T) {
+	ctx := context.Background()
+	x, pool := rows(t)
+	upsert := func(id, project, slug string, name *string) {
+		t.Helper()
+		if _, err := x.Upsert(ctx, id, repositories.Input{ProjectID: project, ProjectSlug: slug, Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Project IDs are in reverse order of their slugs: p1 -> "zeta", p2 -> "alpha".
+	upsert("r1", "p1", "zeta", ptr("beta"))
+	upsert("r2", "p2", "alpha", ptr("zeta"))
+	upsert("r3", "p2", "alpha", ptr("alpha"))
+	upsert("r4", "p2", "alpha", nil) // nameless in "alpha"
+	upsert("r5", "p2", "alpha", nil) // tie-break by id with r4
+	// Rows whose project has no slug row in the project table sort last, by name then id.
+	if _, err := pool.Exec(ctx, `insert into repository (id, project_id, name, created_at, updated_at) values
+		('r6', 'p0', 'aaa', now(), now()),
+		('r8', 'p0', null, now(), now()),
+		('r7', 'p0', null, now(), now())`); err != nil {
+		t.Fatal(err)
+	}
+
+	all, err := x.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(all))
+	for i, r := range all {
+		got[i] = r.ID
+	}
+	want := []string{"r3", "r2", "r4", "r5", "r1", "r6", "r7", "r8"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("order: got %v, want %v", got, want)
+	}
+}
+
 func TestEmptyListsAreEmpty(t *testing.T) {
 	x, _ := rows(t)
 	if got, err := x.List(context.Background()); err != nil || len(got) != 0 {

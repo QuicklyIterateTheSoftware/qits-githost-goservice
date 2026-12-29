@@ -202,7 +202,7 @@ func TestAProjectDeleteFails(t *testing.T) {
 	k.fixture(t)
 	k.db.broken.Store("where r.project_id = $1")
 	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusInternalServerError)
-	k.db.broken.Store("order by r.project_id")
+	k.db.broken.Store("order by p.slug")
 	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusInternalServerError)
 	k.db.broken.Store("begin")
 	k.call(t, "DELETE", allOf(project), k.admin, `{"confirm":"qits"}`, http.StatusInternalServerError)

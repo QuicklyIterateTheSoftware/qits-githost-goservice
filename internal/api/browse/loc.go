@@ -1,6 +1,7 @@
 package browse
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -62,7 +63,8 @@ type (
 )
 
 // locList answers the line count of every repository's default branch, or
-// of each asked repository this host holds, sorted by id. It answers from
+// of each asked repository this host holds, sorted by project slug, then
+// repository name (nulls last), then id. It answers from
 // stored counts only and queues every tip that is not counted, so the
 // request never waits for a scan. A repository whose directory cannot be
 // read keeps its row, marked. Every other read here is strict: a failed one
@@ -136,6 +138,16 @@ func (a *api) locList(ctx context.Context, call apigen.ListLocCall) (none apigen
 	for _, row := range rows {
 		rowOf[row.ID] = row
 	}
+	slices.SortFunc(tips, func(a, b tip) int {
+		ra, rb := rowOf[a.id], rowOf[b.id]
+		if c := compareText(ra.ProjectSlug, rb.ProjectSlug); c != 0 {
+			return c
+		}
+		if c := compareText(ra.Name, rb.Name); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.id, b.id)
+	})
 	entry := func(id string, sha *string, status apigen.LocStatus, languages []loc.LanguageLoc) locEntry {
 		row := rowOf[id]
 		return locEntry{Repository: textPtr(row.Name), ProjectSlug: textPtr(row.ProjectSlug), CommitSha: sha, Status: status, Languages: languages}
@@ -184,4 +196,17 @@ func textPtr(t pgtype.Text) *string {
 		return nil
 	}
 	return &t.String
+}
+
+func compareText(a, b pgtype.Text) int {
+	if a.Valid != b.Valid {
+		if a.Valid {
+			return -1
+		}
+		return 1
+	}
+	if !a.Valid {
+		return 0
+	}
+	return cmp.Compare(a.String, b.String)
 }

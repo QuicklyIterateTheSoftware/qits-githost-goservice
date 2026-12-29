@@ -92,8 +92,8 @@ func TestARowReadsBackEveryWay(t *testing.T) {
 		t.Fatalf("by id %+v", got)
 	}
 	all := many(t, k.call(t, "GET", "/githost/api/repository-records", k.desk, "", http.StatusOK))
-	if len(all) != 2 || all[0].ID != repoA || all[1].ID != repoB || all[1].Name != nil || all[1].CloneURL != nil ||
-		all[1].LastBackup != nil || all[1].NamesRevision != -1 || all[1].Names == nil {
+	if len(all) != 2 || all[0].ID != repoB || all[1].ID != repoA || all[0].Name != nil || all[0].CloneURL != nil ||
+		all[0].LastBackup != nil || all[0].NamesRevision != -1 || all[0].Names == nil {
 		t.Fatalf("all %+v", all)
 	}
 	for _, p := range []string{project, "qits"} {

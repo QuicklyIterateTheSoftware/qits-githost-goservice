@@ -1,6 +1,13 @@
 {
   "entries": [
     {
+      "repository": "contract-old-service",
+      "projectSlug": "contract",
+      "commitSha": null,
+      "status": "UNREADABLE",
+      "languages": []
+    },
+    {
       "repository": "qits-ci-service",
       "projectSlug": "contract",
       "commitSha": "0000000000000000000000000000000000000001",
@@ -31,13 +38,6 @@
           "testLines": 0
         }
       ]
-    },
-    {
-      "repository": "contract-old-service",
-      "projectSlug": "contract",
-      "commitSha": null,
-      "status": "UNREADABLE",
-      "languages": []
     }
   ]
 }

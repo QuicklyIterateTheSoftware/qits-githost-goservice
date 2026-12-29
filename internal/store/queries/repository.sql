@@ -9,7 +9,7 @@ left join repository_names_revision nr on nr.repository_id = r.id
 where r.id = $1;
 
 -- name: ListRepositories :many
--- Every row, by project, then name (a row with no name last), then id.
+-- Every row, by project slug, then name (nulls last), then id.
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,
        r.short_slug, r.archived, r.archived_at, r.config_warning, r.backup_url, r.last_backup_at,
        r.last_backup_outcome, r.last_backup_detail, r.last_backup_succeeded_at, r.last_backup_unsynced,
@@ -17,7 +17,7 @@ select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.arch
 from repository r
 left join project p on p.project_id = r.project_id
 left join repository_names_revision nr on nr.repository_id = r.id
-order by r.project_id, r.name nulls last, r.id;
+order by p.slug nulls last, r.name nulls last, r.id;
 
 -- name: ListProjectRepositories :many
 select r.id, r.project_id, p.slug as project_slug, r.name, r.main_branch, r.archetype, r.component,

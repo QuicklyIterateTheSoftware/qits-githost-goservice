@@ -63,8 +63,8 @@ func TestRepositoryQueriesReadWhatTheyWrite(t *testing.T) {
 
 	all, err := q.ListRepositories(ctx)
 	must("list", err)
-	if got := ids(all, func(r store.ListRepositoriesRow) string { return r.ID }); got != "r0 r2 r1 r3" {
-		t.Fatalf("list order (project, name, unnamed last): %s", got)
+	if got := ids(all, func(r store.ListRepositoriesRow) string { return r.ID }); got != "r2 r1 r3 r0" {
+		t.Fatalf("list order (project slug, name, nulls last): %s", got)
 	}
 	inP1, err := q.ListProjectRepositories(ctx, "p1")
 	must("list project", err)
