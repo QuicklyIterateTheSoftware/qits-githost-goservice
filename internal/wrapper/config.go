@@ -57,7 +57,7 @@ func ReadConfig(ctx context.Context, repo *gitrepo.Repo, branch string) (Config,
 		case name == apigen.RepositoryArchetypeProject.String():
 			return Config{}, fmt.Errorf("%w: repository.archetype PROJECT is the project's wrapper's alone", ErrConfig)
 		case name == apigen.RepositoryArchetypeAgentConfig.String():
-			return Config{}, fmt.Errorf("%w: repository.archetype AGENT_CONFIG is the project's qits-agent-config's alone", ErrConfig)
+			return Config{}, fmt.Errorf("%w: repository.archetype AGENT_CONFIG is that of a retired kind of repository, which no repository takes any more", ErrConfig)
 		}
 		out.Archetype = &name
 	}

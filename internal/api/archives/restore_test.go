@@ -320,7 +320,6 @@ func TestRestoreRefusals(t *testing.T) {
 		`{"name":"qits-x","archetype":"PROJECT"}`} {
 		k.post(t, k.admin, body, http.StatusBadRequest, "bad-request")
 	}
-	k.post(t, k.admin, `{"name":"qits-agent-config"}`, http.StatusBadRequest, "reserved-name")
 	k.post(t, k.admin, `{"name":"qits-qits"}`, http.StatusBadRequest, "reserved-name")
 	if res, raw := k.env.Request(t, "POST", "/githost/api/projects/nobody/repositories/restore", k.admin, `{"name":"qits-x"}`); res.StatusCode != 404 ||
 		!strings.Contains(raw, "no-such-project") {

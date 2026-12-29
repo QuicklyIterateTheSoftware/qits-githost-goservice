@@ -7,27 +7,24 @@ import (
 )
 
 // The templates are qits-projects' template resources, carried over
-// verbatim: the first commit of a blank component (repository), of a
-// project's wrapper (project) and of a project's qits-agent-config
-// (agent-config). The project's release.yml, release-steps.yml and
+// verbatim: the first commit of a blank component (repository) and of a
+// project's wrapper (project). The project's release.yml, release-steps.yml and
 // maintenance.yml are this host's own (qits-5048, qits-5053). As there, a path segment dot-<x> is committed as .<x>,
 // and a file <name>.symlink as a symlink <name> to its trimmed content.
 //
-//go:embed template/repository template/project template/agent-config
+//go:embed template/repository template/project
 var templateFS embed.FS
 
 // The templates by name.
 const (
-	RepositoryTemplate  = "repository"
-	ProjectTemplate     = "project"
-	AgentConfigTemplate = "agent-config"
+	RepositoryTemplate = "repository"
+	ProjectTemplate    = "project"
 )
 
 // The template commits' messages, as qits-projects writes them.
 const (
-	SeedMessage            = "chore(platform): initialize the repository template skeleton"
-	ProjectSeedMessage     = "chore(platform): initialize the project template skeleton"
-	AgentConfigSeedMessage = "chore(platform): initialize the agent configuration template skeleton"
+	SeedMessage        = "chore(platform): initialize the repository template skeleton"
+	ProjectSeedMessage = "chore(platform): initialize the project template skeleton"
 )
 
 const symlinkSuffix = ".symlink"

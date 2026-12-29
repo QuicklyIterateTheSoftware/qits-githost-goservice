@@ -23,7 +23,7 @@ It serves `githost.qits.<domain>`, the Java githost's (`qits-githost-service`) n
 | `/githost/api/…` | The REST API: repositories, browse, lines of code and the git primitives (merges, tags, commits, branches, contains). |
 | `/githost/api/repositories/<id>/branches`, `…/commits`, `…/commits/<commit>/…`, `…/commit-subjects`, `…/introductions` | The history reads (below). |
 | `/githost/api/repository-records[/<id>]`, `/githost/api/projects/<project>/repositories[/<name>]` | The repository rows (below). |
-| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `POST …/<project>/agent-config-repository\|wrapper-repository`, `DELETE …/<project>/repositories`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below). |
+| `POST /githost/api/projects/<project>/repositories[/adopt\|/reconcile]`, `POST …/<project>/wrapper-repository`, `DELETE …/<project>/repositories`, `PATCH`, `DELETE /githost/api/repositories/<id>[/branches?branch=]`, `PUT …/<id>/main-branch` | The githost's own writes of repositories and the wrapper catalog (below). |
 | `POST …/<id>/backup-sync`, `POST /githost/api/projects/<project>/repositories/backup-sync`, `POST …/<id>/backup-reset`, `GET …/<id>/backup-resets`, `GET …/<id>/sync-status`, `GET …/<id>/remote-login` | The backups to the twins on the outside forge (below). |
 | `POST /githost/api/repositories/<id>/archive`, `…/unarchive` | Archive and unarchive through a release request (below). |
 | `POST /githost/api/projects/<project>/repositories/restore` | Restore a deleted repository from its backup twin into the archive (below). |
@@ -138,7 +138,6 @@ Bodies are capped at 64 KiB.
 | `POST /githost/api/projects/<project>/repositories` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | `{"name", "component"?, "archetype"?}`: a blank repository. Makes the bare, seeds it with the repository template (`internal/wrapper/template/repository`, qits-projects' own, subject `chore(platform): initialize the repository template skeleton`), writes the row with a proposed short slug, and mounts it in the wrapper: one commit on the wrapper's main adds the gitlink and the entry (`chore(platform): add components/<component>/<name> to the project`). Answers `{repository, wrapperPath}`. A `url` (attach an existing remote) is refused. |
 | `POST /githost/api/projects/<project>/repositories/adopt` | `qits:system` | `{"repositoryId", "name", "url"?, "archetype"?}`: a row for a bare this host holds; again, the row unchanged. |
 | `POST /githost/api/projects/<project>/repositories/reconcile` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk` | Rows against the catalog: adopts a row for each declared repository whose bare this project's names index names (`ADOPTED`; a bare is never claimed because its storage id equals the name), gives each declared row its component, its backup url and the `archetype` and `archived` of its `.config/qits/repository.yml` (`KEPT`, `COMPONENT_UPDATED`, `SYNC_TARGET_UPDATED`, with a warning when they changed), reports rows no entry declares (`UNDECLARED`) and entries it cannot act on (`SKIPPED`, with why). qits-projects' answer without its configuration part. |
-| `POST /githost/api/projects/<project>/agent-config-repository` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:agent` | No body. The project's `qits-agent-config` (archetype `AGENT_CONFIG`), as qits-projects' `ensureAgentConfigRepository`: 201 with the bare row when this call made it, 200 with the row as it stands when a repository of the project already answers to the name. A new one is a bare seeded from the agent configuration template (`internal/wrapper/template/agent-config`, subject `chore(platform): initialize the agent configuration template skeleton`) and its row; no wrapper entry, no backup twin. |
 | `POST /githost/api/projects/<project-id>/wrapper-repository` | `qits:admin`, `qits:admin-agent` | `{"slug"}`: a new project's wrapper, the last step of a project's creation (qits-projects' `createWrapperRepository`, greenfield). A bare `<slug>-<slug>` whose main holds qits-projects' project template (`internal/wrapper/template/project`, `CLAUDE.md` committed as a link to `AGENTS.md`, subject `chore(platform): initialize the project template skeleton`), and its row, archetype `PROJECT`, no backup twin. 201 with the bare row; 200 with the row when the project already has that wrapper, so a retry is safe. Refused: an `upstream` (400: the brownfield clone is not ported), a project this host knows under another slug (409 `slug-mismatch`), a slug another project with repositories holds (409 `slug-taken`: taking it would move their clone urls), a wrapper of another name (409 `wrapper-exists`), a repository already named `<slug>-<slug>` (409 `name-taken`). |
 | `GET /githost/api/projects/<project>/backup-address` | `qits:admin`, `qits:admin-agent`, `qits:desk-admin`, `qits:desk`, `qits:agent` | Where the project's wrapper is backed up, with which sign-in, and who set or removed that, newest first (qits-5776). |
 | `PUT /githost/api/projects/<project>/backup-address` | a verified person, an admin agent, the platform's delivery desk, `qits:system` | `{"backupUrl", "reason", "confirm"?}`: where the wrapper is backed up, and so the project's other repositories. See "The address of a project's copies". |
@@ -200,14 +199,13 @@ for every write that takes away the name the row shows: `PATCH /githost/api/repo
 away from) and an adopt of a bare that still answers to another name. A write that keeps the name asks nobody,
 and neither do a new repository, a reconcile, an unarchive and a restore.
 
-Two names are reserved: the wrapper's, `<slug>-<slug>`, and the agent configuration's,
-`qits-agent-config`. Create, adopt and rename refuse them (400 `reserved-name`), the reconcile skips
-an entry under one, and no path but their own APIs gives a row the archetype `PROJECT` or
-`AGENT_CONFIG` (a committed `.config/qits/repository.yml` stating either is a configuration warning).
-The agent configuration repository keeps its name. `POST …/agent-config-repository` answers an
-existing repository only when its archetype is `AGENT_CONFIG`; any other under the name is 409
-`agent-config-name-taken`, so nobody can hand the platform an agent configuration of their own.
-qits-projects has none of these guards.
+One name is reserved: the wrapper's, `<slug>-<slug>`. Create, adopt and rename refuse it (400
+`reserved-name`), the reconcile skips an entry under it, and no path but its own API gives a row the
+archetype `PROJECT`. qits-projects has none of these guards.
+
+`AGENT_CONFIG` is the archetype of a project's `qits-agent-config`, which is retired (qits-5845): nothing
+gives it to a row any more, and a committed `.config/qits/repository.yml` stating it, or `PROJECT`, is a
+configuration warning. A row that has it keeps it, and is archived, unarchived and renamed like any other.
 
 **The wrapper commit** is git plumbing on the bare, with no working tree: a private index from the
 tip's tree, the new `.gitmodules` blob and the gitlinks, `write-tree`, `commit-tree`, then

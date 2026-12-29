@@ -29,10 +29,6 @@ func (a *api) DeleteProjectRepository(ctx context.Context, call apigen.DeletePro
 	return app.Refusals[apigen.DeleteProjectRepositoryAnswer]{400: apigen.DeleteProjectRepository400, 404: apigen.DeleteProjectRepository404, 409: apigen.DeleteProjectRepository409, 422: apigen.DeleteProjectRepository422}.Of(a.delete(ctx, call))
 }
 
-func (a *api) EnsureAgentConfigRepository(ctx context.Context, call apigen.EnsureAgentConfigRepositoryCall) (apigen.EnsureAgentConfigRepositoryAnswer, error) {
-	return app.Refusals[apigen.EnsureAgentConfigRepositoryAnswer]{403: apigen.EnsureAgentConfigRepository403, 404: apigen.EnsureAgentConfigRepository404, 409: apigen.EnsureAgentConfigRepository409}.Of(a.ensureAgentConfig(ctx, call))
-}
-
 func (a *api) CreateProjectWrapperRepository(ctx context.Context, call apigen.CreateProjectWrapperRepositoryCall) (apigen.CreateProjectWrapperRepositoryAnswer, error) {
 	return app.Refusals[apigen.CreateProjectWrapperRepositoryAnswer]{400: apigen.CreateProjectWrapperRepository400, 409: apigen.CreateProjectWrapperRepository409}.Of(a.createWrapper(ctx, call))
 }

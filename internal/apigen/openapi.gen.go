@@ -1767,8 +1767,8 @@ func CreateProjectRepository200(body ProjectRepositoryCreated) CreateProjectRepo
 }
 
 // CreateProjectRepository400 answers 400. A malformed body, no wrapper repository, the backup
-// twin refused (backup-twin-refused), or a name reserved for the wrapper (<slug>-<slug>) or
-// the agent configuration (qits-agent-config) (reserved-name)
+// twin refused (backup-twin-refused), or the name reserved for the wrapper, <slug>-<slug>
+// (reserved-name)
 func CreateProjectRepository400(body PrimitiveError) CreateProjectRepositoryAnswer {
 	return CreateProjectRepositoryAnswer{apicall.JSON(400, body)}
 }
@@ -1898,8 +1898,8 @@ func AdoptProjectRepository200(body ProjectRepositoryAdopted) AdoptProjectReposi
 }
 
 // AdoptProjectRepository400 answers 400. A malformed body (bad-request), a url that is not on
-// the wrapper's forge (backup-url-refused), or a name reserved for the wrapper or the agent
-// configuration (reserved-name)
+// the wrapper's forge (backup-url-refused), or the name reserved for the wrapper
+// (reserved-name)
 func AdoptProjectRepository400(body PrimitiveError) AdoptProjectRepositoryAnswer {
 	return AdoptProjectRepositoryAnswer{apicall.JSON(400, body)}
 }
@@ -1936,57 +1936,6 @@ func AdoptProjectRepository401() AdoptProjectRepositoryAnswer {
 // AdoptProjectRepository403 answers 403. Not Allowed
 func AdoptProjectRepository403() AdoptProjectRepositoryAnswer {
 	return AdoptProjectRepositoryAnswer{apicall.Empty(403)}
-}
-
-// OpEnsureAgentConfigRepository is the operation ensureAgentConfigRepository.
-var OpEnsureAgentConfigRepository = apicall.Operation{ID: "ensureAgentConfigRepository", Pattern: "POST /githost/api/projects/{project}/agent-config-repository"}
-
-// EnsureAgentConfigRepositoryCall is a call of ensureAgentConfigRepository.
-type EnsureAgentConfigRepositoryCall struct{ isEnsureAgentConfigRepositoryCall apicall.Call }
-
-// Project is the path parameter project. The project: its slug, or its id
-func (c EnsureAgentConfigRepositoryCall) Project() string {
-	return c.isEnsureAgentConfigRepositoryCall.Text("path", "project")
-}
-
-// EnsureAgentConfigRepositoryAnswer is an answer of ensureAgentConfigRepository. Only the functions below make one.
-type EnsureAgentConfigRepositoryAnswer struct{ isEnsureAgentConfigRepositoryAnswer apicall.Answer }
-
-// With is a with the header name set to value.
-func (a EnsureAgentConfigRepositoryAnswer) With(name, value string) EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{a.isEnsureAgentConfigRepositoryAnswer.With(name, value)}
-}
-
-// EnsureAgentConfigRepository201 answers 201. Created and seeded
-func EnsureAgentConfigRepository201(body RepositoryRow) EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{apicall.JSON(201, body)}
-}
-
-// EnsureAgentConfigRepository200 answers 200. The project already had it
-func EnsureAgentConfigRepository200(body RepositoryRow) EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{apicall.JSON(200, body)}
-}
-
-// EnsureAgentConfigRepository404 answers 404. No such project (no-such-project)
-func EnsureAgentConfigRepository404(body PrimitiveError) EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{apicall.JSON(404, body)}
-}
-
-// EnsureAgentConfigRepository409 answers 409. A repository that is not an agent configuration
-// repository holds the name (agent-config-name-taken)
-func EnsureAgentConfigRepository409(body PrimitiveError) EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{apicall.JSON(409, body)}
-}
-
-// EnsureAgentConfigRepository401 answers 401. Not Authorized
-func EnsureAgentConfigRepository401() EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{apicall.Empty(401)}
-}
-
-// EnsureAgentConfigRepository403 answers 403. Not Allowed, or a desk that is not the
-// platform's, outside its own project (forbidden)
-func EnsureAgentConfigRepository403(body PrimitiveError) EnsureAgentConfigRepositoryAnswer {
-	return EnsureAgentConfigRepositoryAnswer{apicall.JSON(403, body)}
 }
 
 // OpCreateProjectWrapperRepository is the operation createProjectWrapperRepository.
@@ -2524,8 +2473,8 @@ func RenameProjectRepository200(body ProjectRepositoryRenamed) RenameProjectRepo
 	return RenameProjectRepositoryAnswer{apicall.JSON(200, body)}
 }
 
-// RenameProjectRepository400 answers 400. A malformed name, the wrapper or the agent
-// configuration repository, or a name reserved for either (reserved-name)
+// RenameProjectRepository400 answers 400. A malformed name, the wrapper repository, or the
+// name reserved for it (reserved-name)
 func RenameProjectRepository400(body PrimitiveError) RenameProjectRepositoryAnswer {
 	return RenameProjectRepositoryAnswer{apicall.JSON(400, body)}
 }
@@ -4334,11 +4283,10 @@ func ArchiveRepository404(body PrimitiveError) ArchiveRepositoryAnswer {
 	return ArchiveRepositoryAnswer{apicall.JSON(404, body)}
 }
 
-// ArchiveRepository409 answers 409. One or more blockers prevent archiving
-// (wrapper/agent-config repository, active deployments, open release requests, live
-// dependents, target name taken, diverged wrapper branch, purge requested on an
-// already-archived repository, or purge requested while the project's slug is not known
-// (project-slug-unknown)).
+// ArchiveRepository409 answers 409. One or more blockers prevent archiving (the wrapper
+// repository, active deployments, open release requests, live dependents, target name taken,
+// diverged wrapper branch, purge requested on an already-archived repository, or purge
+// requested while the project's slug is not known (project-slug-unknown)).
 func ArchiveRepository409(body PrimitiveError) ArchiveRepositoryAnswer {
 	return ArchiveRepositoryAnswer{apicall.JSON(409, body)}
 }
@@ -4938,9 +4886,6 @@ type RepositoryCatalogResourceEndpoints interface {
 	// AdoptProjectRepository answers POST /githost/api/projects/{project}/repositories/adopt.
 	// Register a row for a bare this host already holds
 	AdoptProjectRepository(ctx context.Context, call AdoptProjectRepositoryCall) (AdoptProjectRepositoryAnswer, error)
-	// EnsureAgentConfigRepository answers POST /githost/api/projects/{project}/agent-config-repository.
-	// Create the project's qits-agent-config, or answer the one it has
-	EnsureAgentConfigRepository(ctx context.Context, call EnsureAgentConfigRepositoryCall) (EnsureAgentConfigRepositoryAnswer, error)
 	// CreateProjectWrapperRepository answers POST /githost/api/projects/{project}/wrapper-repository.
 	// Make a new project's wrapper repository
 	CreateProjectWrapperRepository(ctx context.Context, call CreateProjectWrapperRepositoryCall) (CreateProjectWrapperRepositoryAnswer, error)
@@ -4984,10 +4929,6 @@ func RegisterRepositoryCatalogResource(mux apicall.Mux, h RepositoryCatalogResou
 	mux.Handle(OpAdoptProjectRepository.Pattern, gate(OpAdoptProjectRepository, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.AdoptProjectRepository(ctx, AdoptProjectRepositoryCall{c})
 		return a.isAdoptProjectRepositoryAnswer, err
-	}, options...)))
-	mux.Handle(OpEnsureAgentConfigRepository.Pattern, gate(OpEnsureAgentConfigRepository, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
-		a, err := h.EnsureAgentConfigRepository(ctx, EnsureAgentConfigRepositoryCall{c})
-		return a.isEnsureAgentConfigRepositoryAnswer, err
 	}, options...)))
 	mux.Handle(OpCreateProjectWrapperRepository.Pattern, gate(OpCreateProjectWrapperRepository, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.CreateProjectWrapperRepository(ctx, CreateProjectWrapperRepositoryCall{c})

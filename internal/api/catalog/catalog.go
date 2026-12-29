@@ -8,7 +8,6 @@
 //	GET    /githost/api/projects/{project}/backup-address            where the wrapper is backed up, and who decided it
 //	PUT    /githost/api/projects/{project}/backup-address            set it, and with it that of the other repositories
 //	DELETE /githost/api/projects/{project}/backup-address            end the project's copies
-//	POST   /githost/api/projects/{project}/agent-config-repository  the project's qits-agent-config, made when missing
 //	POST   /githost/api/projects/{project}/wrapper-repository        make a new project's wrapper
 //	DELETE /githost/api/projects/{project}/repositories             delete every repository of a project
 //	PATCH  /githost/api/repositories/{repoId}                       rename
@@ -116,7 +115,6 @@ var roles = map[apicall.Operation][]string{
 	apigen.OpCreateProjectRepository:        creators,
 	apigen.OpAdoptProjectRepository:         {access.MachineRole},
 	apigen.OpReconcileProjectRepositories:   people,
-	apigen.OpEnsureAgentConfigRepository:    creators,
 	apigen.OpCreateProjectWrapperRepository: admins,
 	apigen.OpDeleteProjectRepositories:      admins,
 	apigen.OpRenameProjectRepository:        people,

@@ -270,6 +270,43 @@ func (h *harness) seedWrapper(id, projectID, slug, name, gitmodules string, gitl
 
 func ptr(s string) *string { return &s }
 
+// The repository of the retired archetype AGENT_CONFIG is archived like any
+// other, and the archive can be undone under its old name (qits-5845).
+func TestArchiveAndUnarchiveTheAgentConfigRepository(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t)
+	const name = "qits-agent-config"
+	h.seedWrapper("w1", "p1", "qits", "qits-qits", "", nil)
+	repo := h.seedRepo("ac1", "p1", "qits", name, apigen.RepositoryArchetypeAgentConfig.String(), map[string]string{"memory/MEMORY.md": "# notes\n"}, nil)
+	tip, err := testkit.Repo(t, h.repos, "ac1").RefSHA(ctx, "refs/heads/main")
+	if err != nil || tip == "" {
+		t.Fatalf("%q %v", tip, err)
+	}
+
+	ans, err := h.svc.Archive(ctx, repo, false)
+	if err != nil || ans.Outcome != apigen.RepositoryArchiveOutcomeArchived || *ans.Name != "archived_"+name || ans.Branch != nil {
+		t.Fatalf("archive: %+v %v", ans, err)
+	}
+	archived, err := h.rows.Get(ctx, "ac1")
+	if err != nil || !archived.Archived || *archived.Archetype != "AGENT_CONFIG" {
+		t.Fatalf("%+v %v", archived, err)
+	}
+	if len(h.releases.openCalls) != 0 {
+		t.Fatalf("the wrapper does not declare it: %v", h.releases.openCalls)
+	}
+	if now, err := testkit.Repo(t, h.repos, "ac1").RefSHA(ctx, "refs/heads/main"); err != nil || now != tip {
+		t.Fatalf("the commits stay: %q %v", now, err)
+	}
+
+	ans, err = h.svc.Unarchive(ctx, archived)
+	if err != nil || ans.Outcome != apigen.RepositoryArchiveOutcomeUnarchived || *ans.Name != name {
+		t.Fatalf("unarchive: %+v %v", ans, err)
+	}
+	if id, ok, _ := h.names.Resolve(ctx, "p1", name); !ok || id != "ac1" {
+		t.Fatalf("the old name leads to %q %v", id, ok)
+	}
+}
+
 func TestArchiveHappyPathAndUnarchive(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
@@ -479,16 +516,12 @@ func TestArchiveNamesNoProjectWhoseSlugItDoesNotHave(t *testing.T) {
 	}
 }
 
-func TestArchiveRefusesSpecialArchetypesAndFailsClosed(t *testing.T) {
+func TestArchiveRefusesTheWrapperAndFailsClosed(t *testing.T) {
 	ctx := context.Background()
 	h := newHarness(t)
 	wr := h.seedRepo("w1", "p1", "qits", "qits-qits", apigen.RepositoryArchetypeProject.String(), nil, nil)
 	if statusOf(errOnly(h.svc.Archive(ctx, wr, false))) != http.StatusConflict {
 		t.Fatal("wrapper should be refused with 409")
-	}
-	ac := h.seedRepo("ac1", "p1", "qits", repositories.AgentConfigName, apigen.RepositoryArchetypeAgentConfig.String(), nil, nil)
-	if statusOf(errOnly(h.svc.Archive(ctx, ac, false))) != http.StatusConflict {
-		t.Fatal("agent-config should be refused with 409")
 	}
 
 	svcRepo := h.seedRepo("r1", "p1", "qits", "qits-a-service", "SERVICE", nil, nil)

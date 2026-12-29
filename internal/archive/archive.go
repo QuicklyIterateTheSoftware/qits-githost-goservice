@@ -172,7 +172,7 @@ type renamedPayload struct {
 //
 // Pre-checks (collected completely before refusing with 409; upstream failures
 // fail closed with 502/503):
-//  1. Refuse PROJECT (wrapper) and AGENT_CONFIG repositories.
+//  1. Refuse the PROJECT (wrapper) repository.
 //  2. If already archived: 409 when purge is true, 200 unchanged when false.
 //  3. Derive archived_<name> and check availability in the project.
 //  4. qits-deployments active deployments and pending deployment requests, in the repository's project.
@@ -192,10 +192,6 @@ func (s *Service) Archive(ctx context.Context, row repositories.Repository, purg
 	if sameStr(row.Archetype, apigen.RepositoryArchetypeProject.String()) {
 		return Answer{}, failure(http.StatusConflict, "wrapper-repository",
 			"Cannot archive the project's wrapper repository ("+label(row)+"); archive individual component repositories instead.")
-	}
-	if sameStr(row.Archetype, apigen.RepositoryArchetypeAgentConfig.String()) {
-		return Answer{}, failure(http.StatusConflict, "agent-config-repository",
-			"Cannot archive the project's agent configuration repository ("+label(row)+").")
 	}
 
 	if row.Archived {

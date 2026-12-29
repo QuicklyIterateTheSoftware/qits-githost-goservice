@@ -344,19 +344,14 @@ func TestTemplateIsQitsProjectsRepositoryTemplate(t *testing.T) {
 	}
 }
 
-// The project and agent configuration templates are qits-projects' too:
+// The project template is qits-projects' too:
 // dot- segments become dotfiles, CLAUDE.md is a link to AGENTS.md.
-func TestTheProjectAndAgentConfigTemplates(t *testing.T) {
+func TestTheProjectTemplate(t *testing.T) {
 	project := wrapper.Template(wrapper.ProjectTemplate)
 	if len(project.Files) != 9 || !strings.Contains(string(project.Files[".config/qits/maintenance.yml"]), "\nignore: [gitlink]\n") || project.Links["CLAUDE.md"] != "AGENTS.md" || len(project.Links) != 1 ||
 		project.Files[".gitignore"] == nil || project.Files[".qits-config.yml"] == nil || project.Files[".config/qits/project.yml"] == nil ||
 		project.Files["components/README.md"] == nil || project.Files["AGENTS.md"] == nil {
 		t.Fatalf("%v", project)
-	}
-	agents := wrapper.Template(wrapper.AgentConfigTemplate)
-	if len(agents.Files) != 6 || len(agents.Links) != 0 || agents.Files[".claude-plugin/plugin.json"] == nil ||
-		agents.Files["skills/.gitkeep"] == nil || agents.Files["memory/MEMORY.md"] == nil || agents.Files[".config/qits/release-requests.yml"] == nil {
-		t.Fatalf("%v", agents)
 	}
 	if none := wrapper.Template("none"); len(none.Files)+len(none.Links) != 0 {
 		t.Fatal(none)

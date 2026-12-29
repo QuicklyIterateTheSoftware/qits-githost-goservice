@@ -17,8 +17,8 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/wrapper"
 )
 
-// free refuses as reserved-name a name the
-// wrapper or the agent configuration holds by right in the project of slug.
+// free refuses as reserved-name the name the wrapper holds by right in the
+// project of slug.
 func free(slug, name string) error {
 	if why := repositories.ReservedName(slug, name); why != "" {
 		return app.Refuse(http.StatusBadRequest, "reserved-name", why)
@@ -364,9 +364,6 @@ func (a *api) rename(ctx context.Context, call apigen.RenameProjectRepositoryCal
 	name := strings.TrimSpace(body.Name)
 	if same(rep.Archetype, ptr(apigen.RepositoryArchetypeProject.String())) {
 		return none, app.BadRequest("This is the project's wrapper repository, whose name comes from the project's slug; rename the project instead.")
-	}
-	if same(rep.Archetype, ptr(apigen.RepositoryArchetypeAgentConfig.String())) {
-		return none, app.BadRequest("This is the project's agent configuration repository, which keeps the name " + repositories.AgentConfigName + ".")
 	}
 	if err := free(show(rep.ProjectSlug), name); err != nil {
 		return none, err

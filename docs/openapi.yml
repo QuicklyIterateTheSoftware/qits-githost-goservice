@@ -2314,7 +2314,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryCreated"
         "400":
-          description: "A malformed body, no wrapper repository, the backup twin refused (backup-twin-refused), or a name reserved for the wrapper (<slug>-<slug>) or the agent configuration (qits-agent-config) (reserved-name)"
+          description: "A malformed body, no wrapper repository, the backup twin refused (backup-twin-refused), or the name reserved for the wrapper, <slug>-<slug> (reserved-name)"
           content:
             application/json:
               schema:
@@ -2442,8 +2442,8 @@ paths:
                 $ref: "#/components/schemas/ProjectRepositoryAdopted"
         "400":
           description: "A malformed body (bad-request), a url that is not on the\
-            \ wrapper's forge (backup-url-refused), or a name reserved for the wrapper\
-            \ or the agent configuration (reserved-name)"
+            \ wrapper's forge (backup-url-refused), or the name reserved for the\
+            \ wrapper (reserved-name)"
           content:
             application/json:
               schema:
@@ -2480,64 +2480,6 @@ paths:
       - Repository Catalog Resource
       security:
       - SecurityScheme:
-        - qits:system
-  /githost/api/projects/{project}/agent-config-repository:
-    post:
-      summary: "Create the project's qits-agent-config, or answer the one it has"
-      description: "qits-projects' ensureAgentConfigRepository. The repository a project's\
-        \ agents inherit memories, skills and enabled plugins from, archetype AGENT_CONFIG.\
-        \ Seeded from the agent configuration template as one commit on main; never\
-        \ added to the wrapper, never given a backup twin. Idempotent on the name:\
-        \ 201 when this call made it, 200 with the row as it stands otherwise. No body."
-      operationId: ensureAgentConfigRepository
-      parameters:
-      - name: project
-        in: path
-        required: true
-        description: "The project: its slug, or its id"
-        schema:
-          type: string
-      responses:
-        "201":
-          description: Created and seeded
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepositoryRow"
-        "200":
-          description: The project already had it
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RepositoryRow"
-        "404":
-          description: No such project (no-such-project)
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
-        "409":
-          description: "A repository that is not an agent configuration repository holds the name (agent-config-name-taken)"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
-        "401":
-          description: Not Authorized
-        "403":
-          description: "Not Allowed, or a desk that is not the platform's, outside its own project (forbidden)"
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PrimitiveError"
-      tags:
-      - Repository Catalog Resource
-      security:
-      - SecurityScheme:
-        - qits:admin
-        - qits:admin-agent
-        - qits:desk-admin
-        - qits:agent
         - qits:system
   /githost/api/projects/{project}/wrapper-repository:
     post:
@@ -3149,7 +3091,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ProjectRepositoryRenamed"
         "400":
-          description: "A malformed name, the wrapper or the agent configuration repository, or a name reserved for either (reserved-name)"
+          description: "A malformed name, the wrapper repository, or the name reserved for it (reserved-name)"
           content:
             application/json:
               schema:
@@ -4746,7 +4688,7 @@ paths:
         command: repositories archive
         summary: "Archive a repository in the catalog: rename it to archived_<name> and hide it from default lists."
         notes:
-        - "Runs safety checks first: wrapper and agent-config repositories cannot be archived, no active deployments, open release requests or live pact or artifact-pin dependents may exist, and archived_<name> must be free (HTTP 409). Then it renames any GitHub backup twin to archived_<name>, archives the repository, and opens a wrapper release request on archive/<name> to remove the submodule entry when the wrapper declares it."
+        - "Runs safety checks first: the wrapper repository cannot be archived, no active deployments, open release requests or live pact or artifact-pin dependents may exist, and archived_<name> must be free (HTTP 409). Then it renames any GitHub backup twin to archived_<name>, archives the repository, and opens a wrapper release request on archive/<name> to remove the submodule entry when the wrapper declares it."
         - "Published packages are kept. Pass --purge to also purge them from qits-artifacts (irreversible)."
         - "Changes nothing (outcome unchanged) when it is already archived and --purge is not set."
         - "Needs qits:admin, qits:admin-agent, qits:desk-admin, or the platform's delivery desk (qits:desk) in every project; qits:agent alone is refused (HTTP 403)."
@@ -4795,7 +4737,7 @@ paths:
                 $ref: "#/components/schemas/PrimitiveError"
         "409":
           description: "One or more\
-            \ blockers prevent archiving (wrapper/agent-config repository, active deployments,\
+            \ blockers prevent archiving (the wrapper repository, active deployments,\
             \ open release requests, live dependents, target name taken, diverged wrapper\
             \ branch, purge requested on an already-archived repository, or purge requested\
             \ while the project's slug is not known (project-slug-unknown))."
