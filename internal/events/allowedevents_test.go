@@ -15,7 +15,7 @@ func TestWhatMayGoOnQitsEvents(t *testing.T) {
 		events.PublishTag:    {Kind: eventrule.Change, ActedOnBy: "the web app, which lists the tags"},
 		events.DeleteBranch:  {Kind: eventrule.Change, ActedOnBy: "qits-release, whose requests may lose a branch; the CLI, which clears up worktrees"},
 		// About 180 in 12 hours on 2026-12-28, nearly all from the removal of old tags.
-		events.DeleteTag:            {Kind: eventrule.Change, ActedOnBy: "nobody found"},
+		events.DeleteTag:            {Kind: eventrule.Change, ActedOnBy: "qits-mirror-node-godaemon on every node, keeping its copy of the repository up to date (qits-5603)"},
 		events.RepositoryArchived:   {Kind: eventrule.Change, ActedOnBy: "qits-maintenance, which leaves it out"},
 		events.RepositoryUnarchived: {Kind: eventrule.Change, ActedOnBy: "qits-maintenance, which takes it in again"},
 		events.RepositoryRenamed:    {Kind: eventrule.Change, ActedOnBy: "every service that keeps a repository's name"},
