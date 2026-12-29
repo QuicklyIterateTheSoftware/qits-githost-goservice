@@ -190,9 +190,10 @@ func (r *Repacker) unpacked(id string) (bool, error) {
 // reaches into a commit-graph. A repository that is gone or has no objects
 // is left alone.
 func (r *Repacker) Repack(ctx context.Context, id string) error {
+	parentCtx := ctx
 	repo, err := r.Store.Open(id)
 	if err != nil {
-		r.log().Warn("repack failed", "repo", id, "err", err)
+		r.logFailure(parentCtx, id, "repack failed; check the repository on disk — the next sweep tries again", err)
 		return err
 	}
 	if repo == nil {
@@ -223,20 +224,28 @@ func (r *Repacker) Repack(ctx context.Context, id string) error {
 		args = append(args, "-c", kv[0]+"="+kv[1])
 	}
 	if _, err := repo.Run(ctx, nil, append(args, "pack-refs", "--all", "--prune")...); err != nil {
-		r.log().Warn("pack-refs failed", "repo", id, "err", err)
+		r.logFailure(parentCtx, id, "pack-refs failed; check the repository on disk — the next sweep tries again", err)
 		return err
 	}
 	if _, err := repo.Run(ctx, nil, append(args, "repack", "-a", "-d", "-b", "-q",
 		"--cruft", "--cruft-expiration="+CruftExpiration)...); err != nil {
-		r.log().Warn("repack failed", "repo", id, "err", err)
+		r.logFailure(parentCtx, id, "repack failed; check the repository on disk — the next sweep tries again", err)
 		return err
 	}
 	if _, err := repo.Run(ctx, nil, append(args, "commit-graph", "write", "--reachable")...); err != nil {
-		r.log().Warn("commit-graph write failed", "repo", id, "err", err)
+		r.logFailure(parentCtx, id, "commit-graph write failed; check the repository on disk — the next sweep tries again", err)
 		return err
 	}
 	r.log().Info("repacked", "repo", id, "took", time.Since(start).Round(time.Millisecond))
 	return nil
+}
+
+func (r *Repacker) logFailure(parentCtx context.Context, id, warnMsg string, err error) {
+	if parentCtx.Err() != nil {
+		r.log().Info("repack stopped on shutdown", "repo", id, "err", err)
+		return
+	}
+	r.log().Warn(warnMsg, "repo", id, "err", err)
 }
 
 func (r *Repacker) log() *slog.Logger {

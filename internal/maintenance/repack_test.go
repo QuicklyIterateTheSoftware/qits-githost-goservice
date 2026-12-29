@@ -1,8 +1,10 @@
 package maintenance
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -255,5 +257,81 @@ func TestALockHeldElsewhereDefersTheRepack(t *testing.T) {
 	held = false
 	if err := r.Repack(ctx, "r1"); err != nil || needsRepack(t, repo) {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestRepackShutdownCancellationLogsInfoAndFailuresLogWarn(t *testing.T) {
+	ctx := context.Background()
+	s := store(t)
+	repo, err := s.Create(ctx, "r1", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	commits(t, repo, 1, "")
+
+	// Shutdown cancellation while git repack is running logs at INFO with no WARN.
+	started := filepath.Join(t.TempDir(), "started")
+	s.Git = fakeGit(t, fmt.Sprintf(`case "$*" in *" repack "*) touch %q; exec sleep 30;; esac; exec git "$@"`, started))
+	var logs bytes.Buffer
+	r := &Repacker{Store: s, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	shutdownCtx, cancel := context.WithCancel(ctx)
+	errCh := make(chan error, 1)
+	go func() { errCh <- r.Repack(shutdownCtx, "r1") }()
+	waitFor(t, func() bool { _, err := os.Stat(started); return err == nil })
+	cancel()
+	if err := <-errCh; err == nil {
+		t.Fatal("expected error when parent context is canceled")
+	}
+	out := logs.String()
+	if !strings.Contains(out, "level=INFO") || !strings.Contains(out, `msg="repack stopped on shutdown"`) {
+		t.Errorf("expected INFO shutdown log, got: %s", out)
+	}
+	if strings.Contains(out, "level=WARN") {
+		t.Errorf("expected no WARN on shutdown cancellation, got: %s", out)
+	}
+
+	// Pre-canceled parent context on pack-refs also logs INFO with no WARN.
+	logs.Reset()
+	if err := r.Repack(shutdownCtx, "r1"); err == nil {
+		t.Fatal("expected error with canceled parent context")
+	}
+	out = logs.String()
+	if !strings.Contains(out, "level=INFO") || !strings.Contains(out, `msg="repack stopped on shutdown"`) {
+		t.Errorf("expected INFO shutdown log for pack-refs, got: %s", out)
+	}
+	if strings.Contains(out, "level=WARN") {
+		t.Errorf("expected no WARN for pre-canceled parent context, got: %s", out)
+	}
+
+	// Genuine failures (pack-refs, repack, commit-graph) log actionable WARN.
+	for name, tc := range map[string]struct {
+		body string
+		want string
+	}{
+		"pack-refs":    {`case "$*" in *pack-refs*) exit 1;; esac; exec git "$@"`, "pack-refs failed; check the repository on disk"},
+		"repack":       {`case "$*" in *" repack "*) exit 1;; esac; exec git "$@"`, "repack failed; check the repository on disk"},
+		"commit-graph": {`case "$*" in *commit-graph*) exit 1;; esac; exec git "$@"`, "commit-graph write failed; check the repository on disk"},
+	} {
+		logs.Reset()
+		s.Git = fakeGit(t, tc.body)
+		if err := r.Repack(ctx, "r1"); err == nil {
+			t.Fatalf("%s: expected error", name)
+		}
+		out = logs.String()
+		if !strings.Contains(out, "level=WARN") || !strings.Contains(out, tc.want) {
+			t.Errorf("%s: expected actionable WARN %q, got: %s", name, tc.want, out)
+		}
+	}
+
+	// Per-repack timeout with a live parent context still logs actionable WARN.
+	logs.Reset()
+	s.Git = fakeGit(t, `case "$*" in *" repack "*) exec sleep 30;; esac; exec git "$@"`)
+	rTimed := &Repacker{Store: s, Timeout: 50 * time.Millisecond, Log: slog.New(slog.NewTextHandler(&logs, nil))}
+	if err := rTimed.Repack(ctx, "r1"); err == nil {
+		t.Fatal("expected timeout error")
+	}
+	out = logs.String()
+	if !strings.Contains(out, "level=WARN") || !strings.Contains(out, "repack failed; check the repository on disk") {
+		t.Errorf("expected actionable WARN on repack timeout, got: %s", out)
 	}
 }
