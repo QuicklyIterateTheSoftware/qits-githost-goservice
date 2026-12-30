@@ -1,5 +1,5 @@
 {
-  "formatVersion": 2,
+  "formatVersion": 3,
   "application": "qits-githost",
   "entities": [
     {
@@ -9,6 +9,8 @@
       "reason": null,
       "projectionOf": "qits-projects:Project",
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -19,6 +21,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [
         {
           "type": "qits.wohlben.eu/qits-githost-goservice/internal/repositories.Repository",
@@ -69,6 +73,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [
         {
           "type": "qits.wohlben.eu/qits-githost-goservice/internal/repositories.AddressChange",
@@ -111,6 +117,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [
         {
           "type": "qits.wohlben.eu/qits-githost-goservice/internal/backup.Reset",
@@ -145,6 +153,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [
         {
           "type": "qits.wohlben.eu/qits-githost-goservice/internal/apigen.LocResponse",
@@ -179,6 +189,8 @@
       "reason": null,
       "projectionOf": "qits-projects:RepositoryName",
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -189,6 +201,8 @@
       "reason": "Revision and lock row ordering qits-projects' name-set writes so a stale or duplicated PUT changes nothing; sync bookkeeping, not product data",
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": []
     },
@@ -199,6 +213,8 @@
       "reason": null,
       "projectionOf": null,
       "knownGap": null,
+      "backedUp": true,
+      "backupExcludedReason": null,
       "dtos": [],
       "operations": [
         {
