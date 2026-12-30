@@ -1147,6 +1147,51 @@ components:
           type: string
         detail:
           type: string
+    RepackPauseRequest:
+      type: object
+      properties:
+        ttlSeconds:
+          type: integer
+          description: "How long the pause lease stays active before automatic expiry (1..3600; default 600)."
+        waitSeconds:
+          type: integer
+          description: "How long to wait for an in-flight repack to finish before answering 409 (0..30; default 5)."
+        reason:
+          type: string
+          description: "Optional reason for pausing repacks (up to 256 characters)."
+    RepackPauseLease:
+      type: object
+      required: [leaseId, acquiredAt, expiresAt, ttlSeconds]
+      properties:
+        leaseId:
+          type: string
+          description: "Identifier of the active repack-pause lease, passed to DELETE to release it."
+        acquiredAt:
+          type: string
+          format: date-time
+          description: "When the pause lease was acquired."
+        expiresAt:
+          type: string
+          format: date-time
+          description: "When the pause lease expires automatically if not released."
+        ttlSeconds:
+          type: integer
+          description: "Requested lease duration in seconds."
+        reason:
+          type: string
+          description: "Optional caller-supplied reason for the pause."
+    RepackPauseStatus:
+      type: object
+      required: [paused, repackActive]
+      properties:
+        paused:
+          type: boolean
+          description: "True while a repack-pause lease is held."
+        repackActive:
+          type: boolean
+          description: "True when a background repack currently holds the repack lock."
+        lease:
+          $ref: "#/components/schemas/RepackPauseLease"
     RepositoryArchetype:
       type: string
       enum: [PROJECT, SERVICE, DAEMON, LIBRARY, FRONTEND, APP, CLI, IMAGE, SERVICE_TEMPLATE, FORK, AGENT_CONFIG]
@@ -4965,6 +5010,120 @@ paths:
       - SecurityScheme:
         - qits:admin
         - qits:admin-agent
+        - qits:system
+  /githost/api/maintenance/repack-pause:
+    get:
+      summary: Read whether background repacks are paused or running
+      description: "Reports whether a repack-pause advisory lease is currently held, its\
+        \ lease metadata when held, and whether a background repack currently holds the\
+        \ shared repack lock."
+      operationId: getRepackPause
+      responses:
+        "200":
+          description: Current repack-pause state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepackPauseStatus"
+        "500":
+          description: The repack lock state could not be checked (database)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Maintenance Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:system
+    post:
+      summary: Acquire a short-lived advisory lease that pauses background repacks
+      description: "Takes the shared Postgres repack advisory lock so background git\
+        \ pack-refs, git repack, and git commit-graph runs defer while live bare-repository\
+        \ backups read the storage volume. If a repack is already in flight, waits up to\
+        \ waitSeconds for it to finish before answering 409 (repack-in-progress). Expires\
+        \ automatically after ttlSeconds (default 600, max 3600) so a crashed caller never\
+        \ leaves repacks paused indefinitely."
+      operationId: acquireRepackPause
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RepackPauseRequest"
+      responses:
+        "201":
+          description: Repack-pause lease acquired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RepackPauseLease"
+        "400":
+          description: "Invalid JSON or out-of-range ttlSeconds (1..3600), waitSeconds (0..30), or reason (bad-request)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "409":
+          description: "Another pause lease is already held (repack-pause-held) or an in-flight repack did not finish within waitSeconds (repack-in-progress)"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "500":
+          description: The repack lock could not be acquired (database)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Maintenance Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
+        - qits:system
+  /githost/api/maintenance/repack-pause/{leaseId}:
+    delete:
+      summary: Release an active repack-pause advisory lease
+      description: "Releases the active repack-pause lease matching leaseId and unlocks\
+        \ the shared Postgres repack advisory lock. Idempotent when no lease is active\
+        \ (already released or expired); answers 404 (no-such-lease) when a different\
+        \ lease is currently held."
+      operationId: releaseRepackPause
+      parameters:
+      - name: leaseId
+        in: path
+        required: true
+        description: Identifier returned by acquireRepackPause
+        schema:
+          type: string
+      responses:
+        "204":
+          description: Released (or already expired/absent)
+        "404":
+          description: A different repack-pause lease is currently active (no-such-lease)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrimitiveError"
+        "401":
+          description: Not Authorized
+        "403":
+          description: Not Allowed
+      tags:
+      - Maintenance Resource
+      security:
+      - SecurityScheme:
+        - qits:admin
         - qits:system
   /githost/api/repository-records:
     get:

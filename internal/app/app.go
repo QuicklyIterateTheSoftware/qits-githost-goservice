@@ -18,6 +18,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/events"
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
+	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/signin"
 	"qits.wohlben.eu/qits-githost-goservice/internal/store"
@@ -56,6 +57,8 @@ type Deps struct {
 	Backups *backup.Service
 	// SignIn runs the remote sign-in terminals.
 	SignIn *signin.Sessions
+	// RepackPause coordinates short-lived advisory leases pausing background repacks.
+	RepackPause *maintenance.PauseManager
 	// Workspaces answers what qits-workspaces holds on a branch; nil is
 	// workspaces.Unknown, which tells nothing.
 	Workspaces workspaces.Lookup

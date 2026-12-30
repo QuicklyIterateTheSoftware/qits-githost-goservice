@@ -194,6 +194,16 @@ func (s *states) slugOf(project string) string {
 // byID are the states a consumer asks by id in, and those of neither.
 func (s *states) byID() map[string]func() params {
 	return map[string]func() params{
+		"no repack pause is active": func() params {
+			return params{}
+		},
+		"repacks are paused": func() params {
+			lease, err := s.env.Deps.RepackPause.Acquire(context.Background(), 10*time.Minute, 0, "backup")
+			if err != nil {
+				s.t.Fatal(err)
+			}
+			return params{"leaseId": lease.LeaseID}
+		},
 		"a repository with counted lines": func() params {
 			id := uuid()
 			s.count(id, s.seed(id))
@@ -931,6 +941,9 @@ func (noWorkspaces) Cleanable(context.Context, string, string) (bool, error)   {
 func (s *states) reset() {
 	ctx := context.Background()
 	s.env.Deps.Workspaces = nil
+	if s.env.Deps.RepackPause != nil {
+		s.env.Deps.RepackPause.Close()
+	}
 	for _, restore := range s.restore {
 		restore() // an unreadable repository cannot be deleted
 	}

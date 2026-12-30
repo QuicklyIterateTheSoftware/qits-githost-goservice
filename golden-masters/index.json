@@ -4500,6 +4500,72 @@
           }
         }
       ]
+    },
+    {
+      "name": "no repack pause is active",
+      "slug": "no-repack-pause-is-active",
+      "params": {},
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "getRepackPause",
+          "method": "GET",
+          "path": "/githost/api/maintenance/repack-pause",
+          "status": 200,
+          "file": "no-repack-pause-is-active/getRepackPause.json",
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        },
+        {
+          "operationId": "acquireRepackPause",
+          "method": "POST",
+          "path": "/githost/api/maintenance/repack-pause",
+          "body": {
+            "ttlSeconds": 600,
+            "reason": "backup"
+          },
+          "status": 201,
+          "file": "no-repack-pause-is-active/acquireRepackPause.json",
+          "frozen": {
+            "ids": [
+              "$.leaseId"
+            ],
+            "instants": [
+              "$.acquiredAt",
+              "$.expiresAt"
+            ],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
+    },
+    {
+      "name": "repacks are paused",
+      "slug": "repacks-are-paused",
+      "params": {
+        "leaseId": "00000000-0000-4000-8000-000000000001"
+      },
+      "dependsOn": [],
+      "operations": [
+        {
+          "operationId": "releaseRepackPause",
+          "method": "DELETE",
+          "path": "/githost/api/maintenance/repack-pause/{leaseId}",
+          "status": 204,
+          "file": null,
+          "frozen": {
+            "ids": [],
+            "instants": [],
+            "strings": [],
+            "listFilteredTo": null
+          }
+        }
+      ]
     }
   ],
   "scenarios": [
