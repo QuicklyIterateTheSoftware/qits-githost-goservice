@@ -153,11 +153,14 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 	if err != nil {
 		return err
 	}
+	lock := maintenance.PostgresLock(pool, maintenance.RepackLockKey)
 	repacker := &maintenance.Repacker{
 		Store: repos, Log: log, Debounce: cfg.RepackDebounce, Interval: cfg.RepackInterval,
-		Lock: repackLock(pool),
+		Lock: lock,
 	}
 	go repacker.Run(ctx)
+	repackPause := &maintenance.PauseManager{Lock: lock, Log: log}
+	defer repackPause.Close()
 
 	// The backups to the twins on the outside forge (qits-3386).
 	var egressResolver *forge.EgressResolver
@@ -191,18 +194,19 @@ func run(ctx context.Context, listening func(plain, secure net.Addr)) error {
 
 	index := &names.Index{DB: pool}
 	d := &app.Deps{
-		Config:    cfg,
-		Repos:     repos,
-		DB:        pool,
-		Names:     index,
-		Auth:      &access.Authenticator{Verifier: validator},
-		Announcer: &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{repacker, backups}},
-		Forge:     fg,
-		Egress:    egressResolver,
-		Backups:   backups,
-		SignIn:    sessions,
-		PeerHTTP:  peerHTTP,
-		Log:       log,
+		Config:      cfg,
+		Repos:       repos,
+		DB:          pool,
+		Names:       index,
+		Auth:        &access.Authenticator{Verifier: validator},
+		Announcer:   &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{repacker, backups}},
+		Forge:       fg,
+		Egress:      egressResolver,
+		Backups:     backups,
+		SignIn:      sessions,
+		RepackPause: repackPause,
+		PeerHTTP:    peerHTTP,
+		Log:         log,
 	}
 	d.Auth.Reach = d.Reaches
 	d.Auth.Resolve = d.ResolveRepository
@@ -329,21 +333,7 @@ func ingressOptions(cfg config.Config, certificate *tlscert.Holder, validator *a
 // every process of the service shares: one repack at a time across a
 // start-first deploy's two processes.
 func repackLock(pool *db.Pool) func(context.Context) (func(), bool, error) {
-	return func(ctx context.Context) (func(), bool, error) {
-		conn, err := pool.Acquire(ctx)
-		if err != nil {
-			return nil, false, err
-		}
-		var ok bool
-		if err := conn.QueryRow(ctx, "select pg_try_advisory_lock(hashtext('qits-githost-goservice:repack'))").Scan(&ok); err != nil || !ok {
-			conn.Release()
-			return nil, false, err
-		}
-		return func() {
-			_, _ = conn.Exec(context.Background(), "select pg_advisory_unlock(hashtext('qits-githost-goservice:repack'))")
-			conn.Release()
-		}, true, nil
-	}
+	return maintenance.PostgresLock(pool, maintenance.RepackLockKey)
 }
 
 // recoverInterval is how often the leftovers of crashed pushes are looked

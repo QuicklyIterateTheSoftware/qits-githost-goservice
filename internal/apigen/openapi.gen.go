@@ -1019,6 +1019,39 @@ type PrimitiveError struct {
 	Detail string `json:"detail,omitempty"`
 }
 
+// RepackPauseRequest is the document's schema.
+type RepackPauseRequest struct {
+	// How long the pause lease stays active before automatic expiry (1..3600; default 600).
+	TTLSeconds *int64 `json:"ttlSeconds,omitempty"`
+	// How long to wait for an in-flight repack to finish before answering 409 (0..30; default 5).
+	WaitSeconds *int64 `json:"waitSeconds,omitempty"`
+	// Optional reason for pausing repacks (up to 256 characters).
+	Reason string `json:"reason,omitempty"`
+}
+
+// RepackPauseLease is the document's schema.
+type RepackPauseLease struct {
+	// Identifier of the active repack-pause lease, passed to DELETE to release it.
+	LeaseID string `json:"leaseId"`
+	// When the pause lease was acquired.
+	AcquiredAt time.Time `json:"acquiredAt"`
+	// When the pause lease expires automatically if not released.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// Requested lease duration in seconds.
+	TTLSeconds int64 `json:"ttlSeconds"`
+	// Optional caller-supplied reason for the pause.
+	Reason string `json:"reason,omitempty"`
+}
+
+// RepackPauseStatus is the document's schema.
+type RepackPauseStatus struct {
+	// True while a repack-pause lease is held.
+	Paused bool `json:"paused"`
+	// True when a background repack currently holds the repack lock.
+	RepackActive bool              `json:"repackActive"`
+	Lease        *RepackPauseLease `json:"lease,omitempty"`
+}
+
 // RepositoryArchetype is the document's schema.
 type RepositoryArchetype struct{ isRepositoryArchetype string }
 
@@ -4488,6 +4521,130 @@ func ListBaselinePins401() ListBaselinePinsAnswer { return ListBaselinePinsAnswe
 // ListBaselinePins403 answers 403. Not Allowed
 func ListBaselinePins403() ListBaselinePinsAnswer { return ListBaselinePinsAnswer{apicall.Empty(403)} }
 
+// OpGetRepackPause is the operation getRepackPause.
+var OpGetRepackPause = apicall.Operation{ID: "getRepackPause", Pattern: "GET /githost/api/maintenance/repack-pause"}
+
+// GetRepackPauseCall is a call of getRepackPause.
+type GetRepackPauseCall struct{ isGetRepackPauseCall apicall.Call }
+
+// GetRepackPauseAnswer is an answer of getRepackPause. Only the functions below make one.
+type GetRepackPauseAnswer struct{ isGetRepackPauseAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a GetRepackPauseAnswer) With(name, value string) GetRepackPauseAnswer {
+	return GetRepackPauseAnswer{a.isGetRepackPauseAnswer.With(name, value)}
+}
+
+// GetRepackPause200 answers 200. Current repack-pause state
+func GetRepackPause200(body RepackPauseStatus) GetRepackPauseAnswer {
+	return GetRepackPauseAnswer{apicall.JSON(200, body)}
+}
+
+// GetRepackPause500 answers 500. The repack lock state could not be checked (database)
+func GetRepackPause500(body PrimitiveError) GetRepackPauseAnswer {
+	return GetRepackPauseAnswer{apicall.JSON(500, body)}
+}
+
+// GetRepackPause401 answers 401. Not Authorized
+func GetRepackPause401() GetRepackPauseAnswer { return GetRepackPauseAnswer{apicall.Empty(401)} }
+
+// GetRepackPause403 answers 403. Not Allowed
+func GetRepackPause403() GetRepackPauseAnswer { return GetRepackPauseAnswer{apicall.Empty(403)} }
+
+// OpAcquireRepackPause is the operation acquireRepackPause.
+var OpAcquireRepackPause = apicall.Operation{ID: "acquireRepackPause", Pattern: "POST /githost/api/maintenance/repack-pause"}
+
+// AcquireRepackPauseCall is a call of acquireRepackPause.
+type AcquireRepackPauseCall struct{ isAcquireRepackPauseCall apicall.Call }
+
+// Body is the call's body, of at most limit bytes.
+func (c AcquireRepackPauseCall) Body(limit int64) (*RepackPauseRequest, error) {
+	return apicall.OptionalBody[RepackPauseRequest](c.isAcquireRepackPauseCall, limit)
+}
+
+// ContentType is the header of that name.
+func (c AcquireRepackPauseCall) ContentType() string { return c.isAcquireRepackPauseCall.ContentType() }
+
+// AcquireRepackPauseAnswer is an answer of acquireRepackPause. Only the functions below make one.
+type AcquireRepackPauseAnswer struct{ isAcquireRepackPauseAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a AcquireRepackPauseAnswer) With(name, value string) AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{a.isAcquireRepackPauseAnswer.With(name, value)}
+}
+
+// AcquireRepackPause201 answers 201. Repack-pause lease acquired
+func AcquireRepackPause201(body RepackPauseLease) AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{apicall.JSON(201, body)}
+}
+
+// AcquireRepackPause400 answers 400. Invalid JSON or out-of-range ttlSeconds (1..3600),
+// waitSeconds (0..30), or reason (bad-request)
+func AcquireRepackPause400(body PrimitiveError) AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{apicall.JSON(400, body)}
+}
+
+// AcquireRepackPause409 answers 409. Another pause lease is already held (repack-pause-held)
+// or an in-flight repack did not finish within waitSeconds (repack-in-progress)
+func AcquireRepackPause409(body PrimitiveError) AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{apicall.JSON(409, body)}
+}
+
+// AcquireRepackPause500 answers 500. The repack lock could not be acquired (database)
+func AcquireRepackPause500(body PrimitiveError) AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{apicall.JSON(500, body)}
+}
+
+// AcquireRepackPause401 answers 401. Not Authorized
+func AcquireRepackPause401() AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{apicall.Empty(401)}
+}
+
+// AcquireRepackPause403 answers 403. Not Allowed
+func AcquireRepackPause403() AcquireRepackPauseAnswer {
+	return AcquireRepackPauseAnswer{apicall.Empty(403)}
+}
+
+// OpReleaseRepackPause is the operation releaseRepackPause.
+var OpReleaseRepackPause = apicall.Operation{ID: "releaseRepackPause", Pattern: "DELETE /githost/api/maintenance/repack-pause/{leaseId}"}
+
+// ReleaseRepackPauseCall is a call of releaseRepackPause.
+type ReleaseRepackPauseCall struct{ isReleaseRepackPauseCall apicall.Call }
+
+// LeaseID is the path parameter leaseId. Identifier returned by acquireRepackPause
+func (c ReleaseRepackPauseCall) LeaseID() string {
+	return c.isReleaseRepackPauseCall.Text("path", "leaseId")
+}
+
+// ReleaseRepackPauseAnswer is an answer of releaseRepackPause. Only the functions below make one.
+type ReleaseRepackPauseAnswer struct{ isReleaseRepackPauseAnswer apicall.Answer }
+
+// With is a with the header name set to value.
+func (a ReleaseRepackPauseAnswer) With(name, value string) ReleaseRepackPauseAnswer {
+	return ReleaseRepackPauseAnswer{a.isReleaseRepackPauseAnswer.With(name, value)}
+}
+
+// ReleaseRepackPause204 answers 204. Released (or already expired/absent)
+func ReleaseRepackPause204() ReleaseRepackPauseAnswer {
+	return ReleaseRepackPauseAnswer{apicall.Empty(204)}
+}
+
+// ReleaseRepackPause404 answers 404. A different repack-pause lease is currently active
+// (no-such-lease)
+func ReleaseRepackPause404(body PrimitiveError) ReleaseRepackPauseAnswer {
+	return ReleaseRepackPauseAnswer{apicall.JSON(404, body)}
+}
+
+// ReleaseRepackPause401 answers 401. Not Authorized
+func ReleaseRepackPause401() ReleaseRepackPauseAnswer {
+	return ReleaseRepackPauseAnswer{apicall.Empty(401)}
+}
+
+// ReleaseRepackPause403 answers 403. Not Allowed
+func ReleaseRepackPause403() ReleaseRepackPauseAnswer {
+	return ReleaseRepackPauseAnswer{apicall.Empty(403)}
+}
+
 // OpListRepositoryRecords is the operation listRepositoryRecords.
 var OpListRepositoryRecords = apicall.Operation{ID: "listRepositoryRecords", Pattern: "GET /githost/api/repository-records"}
 
@@ -5242,5 +5399,35 @@ func RegisterGcResource(mux apicall.Mux, h GcResourceEndpoints, gate apicall.Gat
 	mux.Handle(OpListBaselinePins.Pattern, gate(OpListBaselinePins, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
 		a, err := h.ListBaselinePins(ctx, ListBaselinePinsCall{c})
 		return a.isListBaselinePinsAnswer, err
+	}, options...)))
+}
+
+// MaintenanceResourceEndpoints are the operations of the tag Maintenance Resource.
+type MaintenanceResourceEndpoints interface {
+	// GetRepackPause answers GET /githost/api/maintenance/repack-pause.
+	// Read whether background repacks are paused or running
+	GetRepackPause(ctx context.Context, call GetRepackPauseCall) (GetRepackPauseAnswer, error)
+	// AcquireRepackPause answers POST /githost/api/maintenance/repack-pause.
+	// Acquire a short-lived advisory lease that pauses background repacks
+	AcquireRepackPause(ctx context.Context, call AcquireRepackPauseCall) (AcquireRepackPauseAnswer, error)
+	// ReleaseRepackPause answers DELETE /githost/api/maintenance/repack-pause/{leaseId}.
+	// Release an active repack-pause advisory lease
+	ReleaseRepackPause(ctx context.Context, call ReleaseRepackPauseCall) (ReleaseRepackPauseAnswer, error)
+}
+
+// RegisterMaintenanceResource registers them on mux, each behind gate. fail is the body of a 500.
+// options, one at most, say how calls are read and answers written.
+func RegisterMaintenanceResource(mux apicall.Mux, h MaintenanceResourceEndpoints, gate apicall.Gate, fail apicall.Failure, options ...apicall.Options) {
+	mux.Handle(OpGetRepackPause.Pattern, gate(OpGetRepackPause, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.GetRepackPause(ctx, GetRepackPauseCall{c})
+		return a.isGetRepackPauseAnswer, err
+	}, options...)))
+	mux.Handle(OpAcquireRepackPause.Pattern, gate(OpAcquireRepackPause, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.AcquireRepackPause(ctx, AcquireRepackPauseCall{c})
+		return a.isAcquireRepackPauseAnswer, err
+	}, options...)))
+	mux.Handle(OpReleaseRepackPause.Pattern, gate(OpReleaseRepackPause, apicall.Handler(fail, func(ctx context.Context, c apicall.Call) (apicall.Answer, error) {
+		a, err := h.ReleaseRepackPause(ctx, ReleaseRepackPauseCall{c})
+		return a.isReleaseRepackPauseAnswer, err
 	}, options...)))
 }

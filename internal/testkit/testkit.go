@@ -37,6 +37,7 @@ import (
 	"qits.wohlben.eu/qits-githost-goservice/internal/forge"
 	"qits.wohlben.eu/qits-githost-goservice/internal/gitrepo"
 	"qits.wohlben.eu/qits-githost-goservice/internal/hooks"
+	"qits.wohlben.eu/qits-githost-goservice/internal/maintenance"
 	"qits.wohlben.eu/qits-githost-goservice/internal/names"
 	"qits.wohlben.eu/qits-githost-goservice/internal/repositories"
 	"qits.wohlben.eu/qits-githost-goservice/internal/server"
@@ -351,18 +352,24 @@ func Start(t testing.TB, opts Options) *Env {
 	t.Cleanup(backups.Wait)
 	sessions := &signin.Sessions{Rows: rows, Repos: repos, Git: fg, Linger: cfg.Backup.SignInLinger, Log: log}
 	t.Cleanup(sessions.Close)
+	repackPause := &maintenance.PauseManager{
+		Lock: maintenance.PostgresLock(pool, maintenance.RepackLockKey+":"+filepath.Base(data)),
+		Log:  log,
+	}
+	t.Cleanup(repackPause.Close)
 	index := &names.Index{DB: pool}
 	d := &app.Deps{
-		Config:    cfg,
-		Repos:     repos,
-		DB:        pool,
-		Names:     index,
-		Auth:      &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
-		Announcer: &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{backups}},
-		Forge:     fg,
-		Backups:   backups,
-		SignIn:    sessions,
-		Log:       log,
+		Config:      cfg,
+		Repos:       repos,
+		DB:          pool,
+		Names:       index,
+		Auth:        &access.Authenticator{Verifier: &auth.Validator{IdpURL: idp.URL}},
+		Announcer:   &events.Announcer{Bus: bus, Log: log, Slugs: index, Listeners: []events.PushListener{backups}},
+		Forge:       fg,
+		Backups:     backups,
+		SignIn:      sessions,
+		RepackPause: repackPause,
+		Log:         log,
 	}
 	d.Auth.Reach = d.Reaches
 	d.Auth.Resolve = d.ResolveRepository
