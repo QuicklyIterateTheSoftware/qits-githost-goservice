@@ -4,7 +4,7 @@
 archetype: go-service
 
 artifacts:
-  - { type: docker, name: qits/qits-githost-goservice, sbom: .sbom/sbom.json }
+  - { type: docker, name: qits/qits-githost-goservice, sbom: .sbom/sbom.json, build: { runtime-packages: [git-core], runtime-dirs: ["/data:0770"] } }
   # The OpenAPI document, under the githost's name since the cutover (qits-3156): this service
   # serves githost.qits.<domain> now. contracts.CheckOpenAPI (internal/contracts) keeps it in step
   # with the routes.
