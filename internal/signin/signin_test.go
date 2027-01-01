@@ -252,15 +252,27 @@ func TestReattachAndLinger(t *testing.T) {
 	}
 	h2.Detach()
 	deadline := time.Now().Add(10 * time.Second)
-	for f.s.Live(repoID) && time.Now().Before(deadline) {
+	for {
+		live := f.s.Live(repoID)
+		logs := f.log.String()
+		if !live &&
+			strings.Contains(logs, "ending an unattended sign-in terminal") &&
+			strings.Contains(logs, "sign-in terminal ended") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("an unattended session did not end (live=%v): %s", live, logs)
+		}
 		time.Sleep(20 * time.Millisecond)
-	}
-	if f.s.Live(repoID) || !strings.Contains(f.log.String(), "unattended") {
-		t.Fatalf("an unattended session lived on: %s", f.log.String())
 	}
 	select {
 	case <-end1:
-		t.Fatal("a detached client heard the end")
+		t.Fatal("first detached client heard the end")
+	default:
+	}
+	select {
+	case <-end2:
+		t.Fatal("second detached client heard the end")
 	default:
 	}
 }
