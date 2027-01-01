@@ -13,7 +13,7 @@
 # collapsing a project's environments is not something a misspelling should be able to do.
 supports_environments: true
 
-# There is no front desk to declare here: the platform has one desk and one UI builder for all
+# There is no front desk to declare here: the platform has one desk and one Refiner for all
 # projects, those of the project qits, and `front_desk` in another project's file starts nothing.
 
 # Where the names under this project's subdomain come from: a list of sources, each the application
